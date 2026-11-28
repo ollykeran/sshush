@@ -52,3 +52,14 @@ func TestAgentUUnlocksVaultWhenLocked(t *testing.T) {
 		t.Fatalf("passAction = %q, want unlock", a.passAction)
 	}
 }
+
+// TestGlobalUUnlocksAPendingKey covers u pressed as the app sees it, through
+// the Skeleton's global hotkey rather than the Agent page's own keys.
+func TestGlobalUUnlocksAPendingKey(t *testing.T) {
+	_, a := newAgentTestSkeleton()
+	a.pending = []agent.PendingKey{{Path: "/k", Reason: agent.PendingEncrypted, Comment: "k"}}
+	handled, _, _ := a.HandleGlobalKey("u", false)
+	if !handled || a.passAction != "key" || a.passKey.path != "/k" {
+		t.Fatalf("handled=%v action=%q key=%+v", handled, a.passAction, a.passKey)
+	}
+}

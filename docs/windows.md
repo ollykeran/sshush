@@ -109,6 +109,8 @@ Some limits:
 - **Requests and replies are limited to 8 KiB,** the most a PuTTY-family program has room for. That covers dozens of keys; an agent with too many keys to list in that space answers with a failure.
 - **Only the window is served,** not Pageant's newer named pipe. PuTTY 0.75 and later try the pipe first and then use the window.
 
+To bring your `.ppk` files over, run `sshush import pageant` or use **Add › Import from PuTTY / Pageant…** in the tray. sshush also reads `.ppk` files directly, so they can go in `[agent].key_paths`. To move keys out of Windows' own `ssh-agent` service, use `sshush import windows-agent`. See [Key files](key-files.md#importing-from-other-agents).
+
 ## Git Bash, MSYS2 and Cygwin
 
 Git for Windows comes with its own `ssh`, built for MSYS2. Git Bash runs it, and so does `git` itself unless told otherwise. That includes `git` run from VS Code, JetBrains IDEs and other tools. Cygwin's and MSYS2's `ssh` work the same way. None of them can use a named pipe or Pageant. They expect `SSH_AUTH_SOCK` to name a Unix socket, which Cygwin imitates with a small file pointing at a local network port.
@@ -168,7 +170,9 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 **Keys**
 
 - list the agent's keys, or the vault's, with the selected key's details beside them;
-- add a key file or create a new key;
+- add a key file, import keys from the Windows ssh-agent or from PuTTY / Pageant, or create a new key;
+- unlock a key from `key_paths` that needs its passphrase (its status reads **Needs passphrase**; **Unlock…** asks for it);
+- export a key with a file as a PuTTY `.ppk`;
 - remove, rename, load or unload a key, switch its autoload, and copy its fingerprint or public key.
 
 **Vault**

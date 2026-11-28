@@ -127,7 +127,7 @@ A locked vault tells whoever connects to its socket nothing, the same as it list
 
 ### `vault add`
 
-Adds **unencrypted** OpenSSH private key files through the **running** vault agent. Keys are encrypted and persisted to the vault.
+Adds private key files through the **running** vault agent: OpenSSH, PEM, PKCS#8 or PuTTY `.ppk`. A file protected by a passphrase is decrypted where you run the command, after asking for it, and the agent receives the plain key, which the vault then encrypts and persists. See [Key files](key-files.md).
 
 ```
 sshush vault add <key_paths...> [--no-autoload]

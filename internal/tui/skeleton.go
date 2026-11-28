@@ -1194,7 +1194,7 @@ func (s *Skeleton) View() tea.View {
 			st.HelpRow("x", "Stop daemon"),
 			st.HelpRow("r", "Reload daemon"),
 			st.HelpRow("L", "Lock vault"),
-			st.HelpRow("u", "Unlock vault"),
+			st.HelpRow("u", "Unlock vault, or a key waiting for its passphrase"),
 			"",
 			st.HelpRow("t", "Theme picker"),
 			"",

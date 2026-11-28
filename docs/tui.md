@@ -101,7 +101,8 @@ Messages flow from tea.Cmd functions to Update. Custom message types carry async
 
 | Message | Source Cmd | Purpose |
 |---------|------------|---------|
-| agentKeysMsg | fetchAgentKeysCmd | Keys loaded from socket (or error) |
+| agentKeysMsg | fetchAgentKeysCmd | Keys loaded from socket (or error), and in keys mode the key files the agent could not load (`OpPendingKeys`), shown under Loaded Keys |
+| keyNeedsPassphraseMsg | addKeyToAgentCmd, addKeyWithPassphraseCmd, `u` | Ask for a key file's passphrase in the passphrase modal (again, after a wrong one); `u` asks for the first key waiting unless the agent is locked |
 | agentStatusMsg | start/stop/reload/add/remove cmds | Status text for banner |
 | agentDaemonStateMsg | checkDaemonCmd | Daemon running/stopped |
 | foundKeysMsg | discoverKeysCmd | Key paths found in `~/.ssh`, the cwd and `[agent].search_dirs` (at Init, and on `f` / the re-scan control) |
