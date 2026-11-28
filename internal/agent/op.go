@@ -48,6 +48,12 @@ const (
 	// OpSetRecovery replaces the vault's recovery phrase, given its passphrase
 	// or recovery phrase.
 	OpSetRecovery byte = 12
+	// OpPendingKeys lists the key files in [agent].key_paths a keys-mode
+	// agent could not load, and why (see [PendingKey]).
+	OpPendingKeys byte = 13
+	// OpRescanPending replaces that list, given the key_paths of a reloaded
+	// config.
+	OpRescanPending byte = 14
 )
 
 // Reasons an operation failed. Callers compare with errors.Is rather than

@@ -58,7 +58,12 @@ type Config struct {
 	// expanded. The platform default when the file leaves it out; "" when the
 	// file sets it to "", which turns it off.
 	CygwinSocket string
-	Theme        ThemeSection
+	// EncryptedKeys is [agent].encrypted_keys: what the agent does at startup
+	// with a passphrase-protected file in key_paths: "prompt" (the default)
+	// records it for the front end to unlock, "deferred" lists it and asks on
+	// first use, "skip" records it but nothing prompts.
+	EncryptedKeys string
+	Theme         ThemeSection
 
 	ServerListenPort     int64  // From [server].listen_port.
 	ServerAuthorizedKeys string // From [server].authorized_keys.
@@ -108,6 +113,8 @@ type agentSection struct {
 	// CygwinSocket is a pointer so that leaving it out (the default path) and
 	// "" (off) differ.
 	CygwinSocket *string `toml:"cygwin_socket,omitempty"`
+	// EncryptedKeys is empty when left out, which means "prompt".
+	EncryptedKeys string `toml:"encrypted_keys,omitempty"`
 }
 
 // pageantEmulation is [agent].pageant_emulation, true when the file leaves it
@@ -163,6 +170,7 @@ func toDocument(cfg Config) configDocument {
 		SearchDirs: cfg.SearchDirs,
 
 		WindowsSSHush: cfg.WindowsSSHush,
+		EncryptedKeys: encryptedKeysForFile(cfg.EncryptedKeys),
 	}
 	if !cfg.PageantEmulation {
 		// Only false is written: left out, it is true.
@@ -332,6 +340,17 @@ func documentToConfig(doc *configDocument) (Config, error) {
 			AsError()
 	}
 
+	encryptedKeys := strings.TrimSpace(doc.Agent.EncryptedKeys)
+	switch encryptedKeys {
+	case "":
+		encryptedKeys = EncryptedKeysPrompt
+	case EncryptedKeysPrompt, EncryptedKeysDeferred, EncryptedKeysSkip:
+	default:
+		return Config{}, style.NewOutput().
+			Error("[agent].encrypted_keys must be \"prompt\", \"deferred\" or \"skip\"").
+			AsError()
+	}
+
 	vaultPath := doc.Vault.VaultPath
 	switch doc.Agent.Type {
 	case AgentTypeVault:
@@ -365,6 +384,7 @@ func documentToConfig(doc *configDocument) (Config, error) {
 		WindowsSSHush:        doc.Agent.WindowsSSHush,
 		PageantEmulation:     doc.Agent.pageantEmulation(),
 		CygwinSocket:         doc.Agent.cygwinSocket(),
+		EncryptedKeys:        encryptedKeys,
 		Theme:                doc.Theme,
 		ServerListenPort:     doc.Server.ListenPort,
 		ServerAuthorizedKeys: doc.Server.AuthorizedKeys,
@@ -417,4 +437,21 @@ func decodeConfigDocument(data []byte) (configDocument, error) {
 	var doc configDocument
 	_, err := toml.Decode(string(data), &doc)
 	return doc, err
+}
+
+// Values of [agent].encrypted_keys. They match the agent package's
+// Encrypted constants, which this package cannot import.
+const (
+	EncryptedKeysPrompt   = "prompt"
+	EncryptedKeysDeferred = "deferred"
+	EncryptedKeysSkip     = "skip"
+)
+
+// encryptedKeysForFile is [agent].encrypted_keys as written to a file: left
+// out when it is the default.
+func encryptedKeysForFile(v string) string {
+	if v == EncryptedKeysPrompt {
+		return ""
+	}
+	return v
 }
