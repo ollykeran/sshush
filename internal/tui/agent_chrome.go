@@ -53,7 +53,7 @@ func (s *AgentScreen) HeaderToolsUpdate(msg tea.Msg) tea.Cmd {
 	case KeyMatchesString(key, KeyDaemonLock):
 		return s.startLock()
 	case KeyMatchesString(key, KeyDaemonUnlock):
-		return s.startPassphrase("unlock")
+		return s.unlockAgentOrKey()
 	}
 	return nil
 }
@@ -88,7 +88,7 @@ func (s *AgentScreen) HandleGlobalKey(key string, pageActive bool) (bool, tea.Cm
 		cmd := s.startLock()
 		return true, cmd, ActivateHeaderToolsMsg{PageID: agentPageID, EnsureOnly: true, ScreenFocus: s.HasModal()}
 	case KeyMatchesString(key, KeyDaemonUnlock):
-		cmd := s.startPassphrase("unlock")
+		cmd := s.unlockAgentOrKey()
 		return true, cmd, ActivateHeaderToolsMsg{PageID: agentPageID, EnsureOnly: true, ScreenFocus: true}
 	case KeyMatchesString(key, KeyDaemonFocus):
 		if pageActive && s.focus == agentFocusTable && !s.HasModal() {

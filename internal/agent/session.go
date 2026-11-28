@@ -6,6 +6,7 @@ import (
 	"net"
 	"sync/atomic"
 
+	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/transport"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
@@ -134,4 +135,11 @@ func (s *Session) RemoveByFingerprint(fingerprint string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// AddKeyFromPathWithPassphrase is [Session.AddKeyFromPath] for a file that may
+// be protected by a passphrase, which ask supplies. The key is decrypted
+// here; the agent receives the plain key, as from ssh-add.
+func (s *Session) AddKeyFromPathWithPassphrase(path string, ask keys.PassphraseFunc) error {
+	return AddKeyFromPathWithPassphrase(s.client, path, ask)
 }

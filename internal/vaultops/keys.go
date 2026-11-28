@@ -30,7 +30,7 @@ func Add(env Env, paths []string, autoload bool) (AddResult, error) {
 
 	res := AddResult{Before: c.agentKeys()}
 	for _, path := range paths {
-		if err := vault.AddPrivateKeyFile(c.session, path, autoload); err != nil {
+		if err := vault.AddPrivateKeyFileWithPassphrase(c.session, path, autoload, env.AskKeyPassphrase); err != nil {
 			return res, c.describe(err, path)
 		}
 		res.Added = append(res.Added, path)

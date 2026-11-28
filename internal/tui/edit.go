@@ -1,7 +1,7 @@
 package tui
 
 import (
-	"fmt"
+	"errors"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -11,6 +11,7 @@ import (
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/editcomment"
 	"github.com/ollykeran/sshush/internal/keys"
+	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/utils"
 	ssh "golang.org/x/crypto/ssh"
 )
@@ -469,8 +470,8 @@ func editLoadKeyCmd(path string) tea.Cmd {
 	return func() tea.Msg {
 		parsed, rawKey, signer, err := keys.LoadKeyMaterial(path)
 		if err != nil {
-			if strings.Contains(err.Error(), "encrypted keys not supported") {
-				return editKeyLoadedMsg{filePath: path, err: fmt.Errorf("is not an unencrypted OpenSSH key")}
+			if errors.Is(err, openssh.ErrEncryptedPrivateKey) {
+				return editKeyLoadedMsg{filePath: path, err: keys.ErrNotEditable}
 			}
 			return editKeyLoadedMsg{filePath: path, err: err}
 		}

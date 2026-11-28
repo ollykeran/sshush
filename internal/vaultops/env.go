@@ -1,6 +1,7 @@
 package vaultops
 
 import (
+	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 )
@@ -55,6 +56,11 @@ type Env struct {
 	// own event loop and cannot block inside a tea.Cmd — and a locked agent is
 	// then reported rather than unlocked.
 	AskPassphrase PassphraseFunc
+
+	// AskKeyPassphrase prompts for the passphrase of a key file being added
+	// (see [keys.PassphraseFunc]). Nil means an encrypted key file is
+	// refused with [CodeEncryptedKey].
+	AskKeyPassphrase keys.PassphraseFunc
 }
 
 // vaultFile returns VaultPath expanded and resolved to the vault JSON file, or

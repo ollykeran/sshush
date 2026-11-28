@@ -27,6 +27,10 @@ func Probe(socketPath string) Snapshot {
 	if err != nil {
 		return Snapshot{Err: err}
 	}
+	if backend.Mode != "vault" {
+		// An agent that keeps no such list says so; that is no error here.
+		snap.Pending, _ = s.PendingKeys()
+	}
 	return snap
 }
 

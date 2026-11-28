@@ -33,7 +33,7 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 ## Features
 
 - **Agent**: start/stop, add/remove, list, reload from config, Unix socket (`SSH_AUTH_SOCK`).
-- **Keys**: create, edit comment, find, export public key, validate. Editing a key's comment (`sshush edit`, or the TUI's `e` key on a loaded agent key) also updates its `.pub` companion file when one exists alongside the private key, so the two stay in sync.
+- **Keys**: create, edit comment, find, export (public key, OpenSSH or PuTTY .ppk), validate. Key files may be OpenSSH, PEM, PKCS#8 or PuTTY .ppk, with or without a passphrase, which is asked for where you run the command, as with `ssh-add`. See [docs/key-files.md](docs/key-files.md). Editing a key's comment (`sshush edit`, or the TUI's `e` key on a loaded agent key) also updates its `.pub` companion file when one exists alongside the private key, so the two stay in sync.
 - **Selftest**: `sshush selftest` checks agent connectivity — env, socket, key list, and signing. `sshush selftest --extended` (`-x`) also logs in over SSH to a temporary sshush server on 127.0.0.1, proving the agent can complete a real login.
 - **TUI**: `sshush tui` for interactive key management. The Agent tab offers keys found in `~/.ssh`, the current directory and any `[agent].search_dirs`; press `f` to search again.
 - **Vault**: Encrypted on-disk key store with lock/unlock and recovery. See [docs/vault.md](docs/vault.md).
@@ -53,6 +53,8 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 | `sshush tui` | interactive UI |
 | `sshush create` / `edit` / `export` / `find` | key file operations |
 | `sshush validate` | validate and inspect a key file (private or public) |
+| `sshush unlock-key` | unlock key files in `key_paths` that need their passphrase |
+| `sshush import windows-agent` / `pageant` / `ppk FILE` | bring keys over from the Windows ssh-agent, Pageant or PuTTY |
 | `sshush selftest [-x]` | test agent connectivity (env, socket, list, sign); `-x` also logs in over SSH to a temporary local server |
 | `sshush vault …` / `lock` / `unlock` | optional encrypted vault (see [docs/vault.md](docs/vault.md)) |
 | `sshush server` / `server status` / `server logs` | optional TCP SSH server, off until enabled in config, and its log |
@@ -103,6 +105,7 @@ Clone (optional): `git clone https://github.com/ollykeran/sshush.git`
 - [Setup](docs/setup.md) – shell, eval, config path, clipboard
 - [Windows](docs/windows.md) – Store and zip installs, the tray, named pipe, PowerShell, sharing one agent with WSL, what is not supported yet
 - [Config](docs/config.md) – options, reload, flat TOML migration
+- [Key files](docs/key-files.md) – formats, keys with a passphrase, PPK, importing from the Windows ssh-agent and Pageant
 - [Vault](docs/vault.md) – optional vault
 - [TUI](docs/tui.md) – TUI structure
 - [Architecture](docs/architecture.md) – packages, how clients reach the agent, the relay between WSL and Windows

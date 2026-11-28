@@ -50,11 +50,7 @@ func RunAgent(ctx context.Context, socketPath string, keyPaths []string, vaultPa
 		resolved := vault.ResolveToFile(vaultPath)
 		if _, err := os.Stat(resolved); err != nil && os.IsNotExist(err) {
 			// Vault file missing; fall back to key_paths
-			keyring := sshagent.NewKeyring()
-			if len(keyPaths) > 0 {
-				agent.LoadKeys(keyring, keyPaths, os.Stderr)
-			}
-			ext = agent.NewKDFLockedKeyring(keyring.(sshagent.ExtendedAgent))
+			ext = agent.NewKeysAgent(keyPaths, agent.EncryptedPrompt, os.Stderr)
 		} else {
 			store, err := vault.Open(resolved)
 			if err != nil {
@@ -63,11 +59,7 @@ func RunAgent(ctx context.Context, socketPath string, keyPaths []string, vaultPa
 			ext = vault.NewVaultAgent(store)
 		}
 	} else {
-		keyring := sshagent.NewKeyring()
-		if len(keyPaths) > 0 {
-			agent.LoadKeys(keyring, keyPaths, os.Stderr)
-		}
-		ext = agent.NewKDFLockedKeyring(keyring.(sshagent.ExtendedAgent))
+		ext = agent.NewKeysAgent(keyPaths, agent.EncryptedPrompt, os.Stderr)
 	}
 	os.Setenv("SSH_AUTH_SOCK", absSocket)
 	return agent.ListenAndServe(ctx, absSocket, ext, agent.WithReady(func() { listening = true }))
@@ -146,11 +138,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		if vp := cfg.VaultPathForAgent(); vp != "" {
 			resolved := vault.ResolveToFile(vp)
 			if _, err := os.Stat(resolved); err != nil && os.IsNotExist(err) {
-				keyring := sshagent.NewKeyring()
-				if len(cfg.KeyPaths) > 0 {
-					agent.LoadKeys(keyring, cfg.KeyPaths, os.Stderr)
-				}
-				ext = agent.NewKDFLockedKeyring(keyring.(sshagent.ExtendedAgent))
+				ext = agent.NewKeysAgent(cfg.KeyPaths, cfg.EncryptedKeys, os.Stderr)
 			} else {
 				store, err := vault.Open(resolved)
 				if err != nil {
@@ -159,11 +147,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 				ext = vault.NewVaultAgent(store)
 			}
 		} else {
-			keyring := sshagent.NewKeyring()
-			if len(cfg.KeyPaths) > 0 {
-				agent.LoadKeys(keyring, cfg.KeyPaths, os.Stderr)
-			}
-			ext = agent.NewKDFLockedKeyring(keyring.(sshagent.ExtendedAgent))
+			ext = agent.NewKeysAgent(cfg.KeyPaths, cfg.EncryptedKeys, os.Stderr)
 		}
 		handle = func(conn net.Conn) { _ = sshagent.ServeAgent(ext, conn) }
 		if cfg.PageantEmulation {

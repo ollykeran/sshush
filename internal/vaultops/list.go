@@ -35,6 +35,10 @@ type IdentityView struct {
 	Loaded      LoadState
 	// PublicKey is the wire-format public key, as an agent lists it.
 	PublicKey []byte
+	// NeedsPassphrase marks a key file in [agent].key_paths that a keys-mode
+	// agent could not load without its passphrase: it is waiting to be
+	// unlocked. Filepath is the file.
+	NeedsPassphrase bool
 }
 
 // ListResult is the vault's contents plus the context needed to render them.

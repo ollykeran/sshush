@@ -1,14 +1,14 @@
 package agent
 
 import (
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"sync"
 
+	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/style"
 	ssh "golang.org/x/crypto/ssh"
@@ -33,17 +33,18 @@ func GetFilepath(fingerprint string) string {
 }
 
 // ResolveFilepath attempts to find the source file path for a key by fingerprint.
-// For non-vault agents, it falls back to parsing each path in cfgPaths to match.
+// For non-vault agents, it falls back to reading each path in cfgPaths to match.
+// An encrypted file matches too: its public key is read without the passphrase.
 func ResolveFilepath(fingerprint string, cfgPaths []string) string {
 	if fp := GetFilepath(fingerprint); fp != "" {
 		return fp
 	}
 	for _, path := range cfgPaths {
-		pubKey, _, _, err := ParseKeyFromPath(path)
+		info, err := keys.ReadPublic(path)
 		if err != nil {
 			continue
 		}
-		if ssh.FingerprintSHA256(pubKey) == fingerprint {
+		if ssh.FingerprintSHA256(info.PublicKey) == fingerprint {
 			RegisterFilepath(fingerprint, path)
 			return path
 		}
@@ -52,48 +53,34 @@ func ResolveFilepath(fingerprint string, cfgPaths []string) string {
 }
 
 // ParseKeyFromPath reads a private key file and returns the public key,
-// comment, and raw private key without adding to any keyring.
+// comment, and raw private key without adding to any keyring. It does not
+// prompt: an encrypted file reports an error matching
+// [openssh.ErrEncryptedPrivateKey].
 func ParseKeyFromPath(path string) (ssh.PublicKey, string, interface{}, error) {
-	data, err := os.ReadFile(path)
+	return ParseKeyFromPathWithPassphrase(path, nil)
+}
+
+// ParseKeyFromPathWithPassphrase is [ParseKeyFromPath] for a file that may be
+// protected by a passphrase, which ask supplies (see [keys.PassphraseFunc]).
+func ParseKeyFromPathWithPassphrase(path string, ask keys.PassphraseFunc) (ssh.PublicKey, string, interface{}, error) {
+	parsed, raw, signer, err := keys.LoadWithPassphrase(path, ask)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("agent: read key %s: %w", path, err)
-	}
-	if block, _ := pem.Decode(data); block != nil {
-		if block.Headers["Proc-Type"] == "4,ENCRYPTED" {
-			return nil, "", nil, openssh.ErrEncryptedPrivateKey
-		}
-	}
-	parsed, err := openssh.ParsePrivateKeyBlob(data)
-	if errors.Is(err, openssh.ErrEncryptedPrivateKey) {
 		return nil, "", nil, err
 	}
-	var openComment *openssh.ParsedKey
-	if err == nil {
-		openComment = parsed
-	}
-	key, err := ssh.ParseRawPrivateKey(data)
-	if err != nil {
-		var pm *ssh.PassphraseMissingError
-		if errors.As(err, &pm) {
-			return nil, "", nil, openssh.ErrEncryptedPrivateKey
-		}
-		return nil, "", nil, fmt.Errorf("agent: parse private key %s: %w", path, err)
-	}
-	signer, err := ssh.NewSignerFromKey(key)
-	if err != nil {
-		return nil, "", nil, fmt.Errorf("agent: create signer for %s: %w", path, err)
-	}
-	comment := filepath.Base(path)
-	if openComment != nil && openComment.Comment != "" {
-		comment = openComment.Comment
-	}
-	return signer.PublicKey(), comment, key, nil
+	return signer.PublicKey(), parsed.Comment, raw, nil
 }
 
 // AddKeyFromPath reads a private key from path and adds it to the keyring.
 // The fingerprint-to-filepath mapping is registered for later lookup.
 func AddKeyFromPath(keyring sshagent.Agent, path string) error {
-	pubKey, comment, key, err := ParseKeyFromPath(path)
+	return AddKeyFromPathWithPassphrase(keyring, path, nil)
+}
+
+// AddKeyFromPathWithPassphrase is [AddKeyFromPath] for a file that may be
+// protected by a passphrase, which ask supplies. The agent only ever sees
+// the decrypted key, as with ssh-add.
+func AddKeyFromPathWithPassphrase(keyring sshagent.Agent, path string, ask keys.PassphraseFunc) error {
+	pubKey, comment, key, err := ParseKeyFromPathWithPassphrase(path, ask)
 	if err != nil {
 		return err
 	}
@@ -102,13 +89,120 @@ func AddKeyFromPath(keyring sshagent.Agent, path string) error {
 	return keyring.Add(sshagent.AddedKey{PrivateKey: key, Comment: comment})
 }
 
+// Reasons a key file in [agent].key_paths was not loaded, as [PendingKey]
+// reports them. Values are wire format for [OpPendingKeys].
+const (
+	PendingEncrypted  = "encrypted"  // protected by a passphrase; unlock it
+	PendingUnreadable = "unreadable" // the file could not be read
+	PendingBadFormat  = "bad format" // not a private key sshush can read
+)
+
+// What the daemon does at startup with an encrypted file in key_paths, from
+// [agent].encrypted_keys.
+const (
+	// EncryptedPrompt records it as pending, for 'sshush start', the tray or
+	// the TUI to ask for its passphrase.
+	EncryptedPrompt = "prompt"
+	// EncryptedDeferred lists its public key at once and asks for the
+	// passphrase on first use, like Pageant's --encrypted.
+	EncryptedDeferred = "deferred"
+	// EncryptedSkip records it as pending, but nothing prompts for it at
+	// startup.
+	EncryptedSkip = "skip"
+)
+
+// PendingKey is a key file in [agent].key_paths that the agent could not
+// load, and why.
+type PendingKey struct {
+	// Path is the key file.
+	Path string
+	// Reason is one of the Pending constants.
+	Reason string
+	// Detail is the error that kept it out, for display.
+	Detail string
+	// Comment is the key's comment, when its public key could be read.
+	Comment string
+	// PublicKey is the key's public key, when it could be read without the
+	// passphrase; nil otherwise.
+	PublicKey ssh.PublicKey
+	// Deferred reports that the agent lists the key already, and needs its
+	// passphrase only to sign ([EncryptedDeferred]).
+	Deferred bool
+}
+
+// Fingerprint is the key's SHA256 fingerprint, or "" when its public key is
+// not known.
+func (p PendingKey) Fingerprint() string {
+	if p.PublicKey == nil {
+		return ""
+	}
+	return ssh.FingerprintSHA256(p.PublicKey)
+}
+
+// Name is how to refer to the key in messages: its comment, else its file name.
+func (p PendingKey) Name() string {
+	if p.Comment != "" {
+		return p.Comment
+	}
+	return filepath.Base(p.Path)
+}
+
 // LoadKeys reads each path and adds keys to the keyring. Errors for a path are
 // written to errOut and skipped; the first fatal error is returned.
 func LoadKeys(keyring sshagent.Agent, paths []string, errOut io.Writer) error {
+	LoadKeysPending(keyring, paths, EncryptedPrompt, errOut)
+	return nil
+}
+
+// LoadKeysPending is [LoadKeys] that also returns the files it could not load.
+// An encrypted file is pending with its public key when that can be read
+// without the passphrase; mode (an Encrypted constant) marks it deferred
+// when the agent should list it already. A line for each file it skipped is
+// written to errOut.
+func LoadKeysPending(keyring sshagent.Agent, paths []string, mode string, errOut io.Writer) []PendingKey {
+	var pending []PendingKey
 	for _, path := range paths {
-		if err := AddKeyFromPath(keyring, path); err != nil {
-			fmt.Fprintln(errOut, style.Err(err.Error()))
+		err := AddKeyFromPath(keyring, path)
+		if err == nil {
+			continue
+		}
+		p := classifyLoadError(path, err)
+		if p.Reason == PendingEncrypted && mode == EncryptedDeferred && p.PublicKey != nil {
+			p.Deferred = true
+			RegisterFilepath(p.Fingerprint(), path)
+		}
+		pending = append(pending, p)
+		if errOut != nil {
+			if p.Reason == PendingEncrypted {
+				what := "needs its passphrase"
+				if p.Deferred {
+					what = "is listed, and needs its passphrase on first use"
+				}
+				fmt.Fprintln(errOut, style.Warn(fmt.Sprintf("%s %s: run 'sshush unlock-key %s'", path, what, p.Name())))
+			} else {
+				fmt.Fprintln(errOut, style.Err(err.Error()))
+			}
 		}
 	}
-	return nil
+	return pending
+}
+
+// classifyLoadError turns the error loading path into a PendingKey.
+func classifyLoadError(path string, err error) PendingKey {
+	p := PendingKey{Path: path, Detail: err.Error()}
+	var pathErr *fs.PathError
+	switch {
+	case errors.Is(err, openssh.ErrEncryptedPrivateKey):
+		p.Reason = PendingEncrypted
+		p.Detail = openssh.ErrEncryptedPrivateKey.Error()
+		if info, perr := keys.ReadPublic(path); perr == nil {
+			p.PublicKey = info.PublicKey
+			p.Comment = info.Comment
+		}
+	case errors.As(err, &pathErr):
+		p.Reason = PendingUnreadable
+	default:
+		p.Reason = PendingBadFormat
+	}
+	return p
 }

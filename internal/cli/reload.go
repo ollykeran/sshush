@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/keys"
+	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/runtime"
 	"github.com/ollykeran/sshush/internal/sshushd"
 	"github.com/ollykeran/sshush/internal/style"
@@ -127,6 +130,13 @@ func desiredKeysFromConfig(newCfg config.Config) (after []diffEntry, configByFP 
 	configByFP = make(map[string]keyInfo)
 	for _, path := range newCfg.KeyPaths {
 		pubKey, comment, privKey, err := agent.ParseKeyFromPath(path)
+		if errors.Is(err, openssh.ErrEncryptedPrivateKey) {
+			// Kept if it is unlocked already, so the reload does not take it
+			// out; the agent lists it as pending otherwise.
+			if info, perr := keys.ReadPublic(path); perr == nil {
+				pubKey, comment, err = info.PublicKey, info.Comment, nil
+			}
+		}
 		if err != nil {
 			skipWarnings = append(skipWarnings, fmt.Sprintf("skip %s: %v", utils.DisplayPath(path), err))
 			continue
@@ -221,4 +231,17 @@ func applyDiff(session *agent.Session, newCfg config.Config) {
 	if applyErrs.Len() > 0 {
 		applyErrs.Print()
 	}
+	rescanPending(session, newCfg)
+}
+
+// rescanPending tells a keys-mode agent the reloaded key_paths, so its list
+// of files it could not load is current, and says which need a passphrase.
+func rescanPending(session *agent.Session, newCfg config.Config) {
+	if newCfg.IsVault() {
+		return
+	}
+	if err := session.RescanPending(newCfg.KeyPaths); err != nil {
+		return // an older sshushd, or a locked agent: nothing to report
+	}
+	printPendingHint(session)
 }
