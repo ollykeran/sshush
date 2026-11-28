@@ -77,3 +77,74 @@ func TestE2E_EncryptedKeyInKeyPaths(t *testing.T) {
 		t.Fatalf("pending after unlock = %+v, %v", pending, err)
 	}
 }
+
+// TestE2E_ImportPPK imports a puttygen-written, encrypted .ppk: in keys mode
+// into key_paths (loaded at once), and as an OpenSSH file with --to files.
+func TestE2E_ImportPPK(t *testing.T) {
+	dir := e2eWorkDir(t)
+	socketPath := filepath.Join(dir, "agent.sock")
+	fixture, err := os.ReadFile(filepath.Join("..", "..", "internal", "keys", "testdata", "ppk_ed25519.v3.ppk"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ppkPath := filepath.Join(dir, "putty.ppk")
+	if err := os.WriteFile(ppkPath, fixture, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pubLine, err := os.ReadFile(filepath.Join("..", "..", "internal", "keys", "testdata", "ppk_ed25519.v3.ppk.pub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPub, _, _, _, err := ssh.ParseAuthorizedKey(pubLine)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	binDir := buildBins(t)
+	plain := writeE2ETestKey(t, dir, "id_plain", "plain")
+	configPath := writeE2EConfig(t, dir, socketPath, "", []string{plain})
+	if _, stderr, code := runSSHush(t, binDir, configPath, dir, nil, "start"); code != 0 {
+		t.Fatalf("start: exit %d\n%s", code, stderr)
+	}
+	t.Cleanup(func() { runSSHush(t, binDir, configPath, dir, nil, "stop") })
+
+	stdout, stderr, code := runSSHush(t, binDir, configPath, dir, strings.NewReader("sshush-test\n"), "import", "ppk", ppkPath)
+	if code != 0 {
+		t.Fatalf("import ppk: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
+	}
+	cfgText, _ := os.ReadFile(configPath)
+	if !strings.Contains(string(cfgText), "putty.ppk") {
+		t.Errorf("key_paths not updated:\n%s", cfgText)
+	}
+	s, err := agent.Open(socketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sig, err := s.Sign(wantPub, []byte("ppk"))
+	if err != nil {
+		t.Fatalf("sign with imported key: %v", err)
+	}
+	if err := wantPub.Verify([]byte("ppk"), sig); err != nil {
+		t.Fatal(err)
+	}
+
+	outDir := filepath.Join(dir, "converted")
+	stdout, stderr, code = runSSHush(t, binDir, configPath, dir, strings.NewReader("sshush-test\n"),
+		"import", "ppk", ppkPath, "--to", "files", "--dir", outDir, "--no-passphrase")
+	if code != 0 {
+		t.Fatalf("import --to files: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
+	}
+	data, err := os.ReadFile(filepath.Join(outDir, "fixture-ppk-ed25519"))
+	if err != nil {
+		t.Fatalf("converted file: %v\n%s", err, stdout)
+	}
+	raw, err := ssh.ParseRawPrivateKey(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, _ := ssh.NewSignerFromKey(raw)
+	if ssh.FingerprintSHA256(signer.PublicKey()) != ssh.FingerprintSHA256(wantPub) {
+		t.Fatal("converted file holds a different key")
+	}
+}

@@ -14,6 +14,7 @@ func registerCommands(root *cobra.Command) {
 	root.AddCommand(newCreateCommand())
 	root.AddCommand(newEditCommand())
 	root.AddCommand(newExportCommand())
+	root.AddCommand(newImportCommand())
 	root.AddCommand(newVersionCommand())
 	root.AddCommand(newTUICommand())
 	root.AddCommand(newThemeCommand())
