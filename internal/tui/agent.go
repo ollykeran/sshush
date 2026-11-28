@@ -1229,7 +1229,9 @@ func addKeyToAgentCmd(socketPath, path string) tea.Cmd {
 		// Default autoload on for vault (same as CLI without --no-autoload).
 		backend, backendErr := session.Backend()
 		if backendErr == nil && backend.Mode == "vault" {
-			err = vault.AddPrivateKeyFile(session, path, true)
+			// With no passphrase to give, an encrypted file reports itself as
+			// such, and the prompt opens.
+			err = vault.AddPrivateKeyFileWithPassphrase(session, path, true, nil)
 		} else {
 			err = session.AddKeyFromPath(path)
 		}
