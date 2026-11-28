@@ -150,7 +150,7 @@ type AgentScreen struct {
 
 	passInput  textinput.Model
 	showPass   bool
-	passAction string // "lock" or "unlock", or "key" for a key file's passphrase
+	passAction string                // "lock" or "unlock", or "key" for a key file's passphrase
 	passKey    keyNeedsPassphraseMsg // the key file, when passAction is "key"
 
 	// pending is the key files the agent could not load, from the last
