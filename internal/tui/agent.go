@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	zone "github.com/lrstanley/bubblezone"
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/runtime"
 	"github.com/ollykeran/sshush/internal/sshushd"
 	"github.com/ollykeran/sshush/internal/utils"
@@ -26,6 +29,16 @@ type agentKeysMsg struct {
 	keys    []*sshagent.Key
 	err     error
 	refresh bool
+	// pending is the key files the agent could not load (keys mode only).
+	pending []agent.PendingKey
+}
+
+// keyNeedsPassphraseMsg asks for the passphrase of the key file at path, to
+// decrypt it and add it to the agent. wrong says the last one did not work.
+type keyNeedsPassphraseMsg struct {
+	path  string
+	name  string
+	wrong bool
 }
 
 type agentStatusMsg struct {
@@ -137,7 +150,12 @@ type AgentScreen struct {
 
 	passInput  textinput.Model
 	showPass   bool
-	passAction string // "lock" or "unlock"
+	passAction string // "lock" or "unlock", or "key" for a key file's passphrase
+	passKey    keyNeedsPassphraseMsg // the key file, when passAction is "key"
+
+	// pending is the key files the agent could not load, from the last
+	// key listing.
+	pending []agent.PendingKey
 
 	commentOverlay commentOverlay
 
@@ -202,7 +220,7 @@ func (s *AgentScreen) Init() tea.Cmd {
 func (s *AgentScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if s.fileSelector.Visible() {
 		switch msg.(type) {
-		case tea.WindowSizeMsg, FileSelectedMsg, FilePickerCancelledMsg, agentKeysMsg, agentStatusMsg, agentDaemonStateMsg, agentLockResultMsg, agentUnlockResultMsg, vaultStatusMsg, vaultPollMsg, foundKeysMsg, ButtonFlashDoneMsg, daemonStartedForAddMsg:
+		case tea.WindowSizeMsg, FileSelectedMsg, FilePickerCancelledMsg, agentKeysMsg, keyNeedsPassphraseMsg, agentStatusMsg, agentDaemonStateMsg, agentLockResultMsg, agentUnlockResultMsg, vaultStatusMsg, vaultPollMsg, foundKeysMsg, ButtonFlashDoneMsg, daemonStartedForAddMsg:
 			// Handle these below
 		default:
 			return s, s.fileSelector.Update(msg)
@@ -280,6 +298,7 @@ func (s *AgentScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			s.syncTableSelection()
 			return s, nil
 		}
+		s.pending = msg.pending
 		rows := make([]table.Row, len(msg.keys))
 		s.loadedFPs = make(map[string]bool)
 		for i, k := range msg.keys {
@@ -296,6 +315,8 @@ func (s *AgentScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			s.statusErr = true
 		} else if msg.refresh {
 			s.status = fmt.Sprintf("refreshed %d key(s)", len(rows))
+		} else if n := len(encryptedPending(s.pending)); n > 0 {
+			s.status = fmt.Sprintf("%d key(s) loaded, %d waiting for a passphrase - press u to unlock", len(rows), n)
 		} else if len(rows) == 0 {
 			s.status = "no keys loaded"
 		} else {
@@ -329,6 +350,10 @@ func (s *AgentScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			s.statusErr = false
 		}
 		return s, nil
+
+	case keyNeedsPassphraseMsg:
+		s.passKey = msg
+		return s, s.startPassphrase("key")
 
 	case agentLockResultMsg:
 		s.showPass = false
@@ -519,7 +544,7 @@ func (s *AgentScreen) handleKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return s, s.startLock()
 
 	case "u":
-		return s, s.startPassphrase("unlock")
+		return s, s.unlockAgentOrKey()
 	}
 
 	if s.focus == agentFocusTable {
@@ -539,6 +564,15 @@ func (s *AgentScreen) handlePassInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 		return s, nil
 	case "enter":
 		passphrase := s.passInput.Value()
+		if s.passAction == "key" {
+			s.showPass = false
+			s.passInput.Blur()
+			s.passInput.SetValue("")
+			s.focus = agentFocusTable
+			s.status = "decrypting " + s.passKey.name + "..."
+			s.statusErr = false
+			return s, addKeyWithPassphraseCmd(s.socketPath, s.passKey, []byte(passphrase))
+		}
 		if s.passAction == "lock" {
 			return s, lockAgentCmd(s.socketPath, passphrase)
 		}
@@ -586,7 +620,7 @@ func (s *AgentScreen) pressButton(btn int) (tea.Model, tea.Cmd) {
 	case btnLock:
 		return s, s.startLock()
 	case btnUnlock:
-		return s, s.startPassphrase("unlock")
+		return s, s.unlockAgentOrKey()
 	}
 	s.buttons.Press()
 	s.statusErr = false
@@ -611,9 +645,12 @@ func (s *AgentScreen) startPassphrase(action string) tea.Cmd {
 	s.showPass = true
 	s.passAction = action
 	s.passInput.SetValue("")
-	if action == "lock" {
+	switch action {
+	case "lock":
 		s.passInput.Placeholder = "lock passphrase"
-	} else {
+	case "key":
+		s.passInput.Placeholder = "key passphrase"
+	default:
 		s.passInput.Placeholder = "unlock passphrase"
 	}
 	s.focus = agentFocusPassphrase
@@ -854,7 +891,14 @@ func (s *AgentScreen) View() tea.View {
 
 	if s.showPass {
 		st := s.sk.Styles()
-		title := st.SectionTitleStyle.Render("Enter " + s.passAction + " passphrase")
+		heading := "Enter " + s.passAction + " passphrase"
+		if s.passAction == "key" {
+			heading = "Passphrase for " + s.passKey.name
+			if s.passKey.wrong {
+				heading = "Wrong passphrase. Try again for " + s.passKey.name
+			}
+		}
+		title := st.SectionTitleStyle.Render(heading)
 		return tea.NewView(lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center,
 			title+"\n"+st.FocusedBorderStyle.Render(s.passInput.View())))
 	}
@@ -954,7 +998,7 @@ func (s *AgentScreen) renderLoadedKeys(width int, active bool) string {
 		table += "\n" + st.DimStyle.Render(" "+scrollHint(s.loadedOffset, s.loadedShown, rows))
 	}
 	content := border.Render(table)
-	return lipgloss.Place(width, 0, lipgloss.Center, lipgloss.Top, title+"\n"+content)
+	return lipgloss.Place(width, 0, lipgloss.Center, lipgloss.Top, title+"\n"+content+s.renderPending())
 }
 
 func (s *AgentScreen) renderFoundKeys(visible []utils.KeyPath, width int, active bool) string {
@@ -1057,7 +1101,7 @@ func (s *AgentScreen) HelpEntries() []string {
 		st.HelpRow("e", "Edit comment"),
 		st.HelpRow("d / bksp", "Remove key"),
 		st.HelpRow("L", "Lock vault"),
-		st.HelpRow("u", "Unlock vault"),
+		st.HelpRow("u", "Unlock vault, or a key waiting for its passphrase"),
 		"",
 	}
 }
@@ -1078,7 +1122,10 @@ func fetchAgentKeysCmd(socketPath string, refresh bool) tea.Cmd {
 		if err != nil {
 			return agentKeysMsg{err: fmt.Errorf("agent not running")}
 		}
-		return agentKeysMsg{keys: keys, refresh: refresh}
+		// Only a keys-mode sshushd keeps a pending list; others report it
+		// unknown or unsupported, which leaves it empty.
+		pending, _ := session.PendingKeys()
+		return agentKeysMsg{keys: keys, refresh: refresh, pending: pending}
 	}
 }
 
@@ -1185,6 +1232,9 @@ func addKeyToAgentCmd(socketPath, path string) tea.Cmd {
 			err = vault.AddPrivateKeyFile(session, path, true)
 		} else {
 			err = session.AddKeyFromPath(path)
+		}
+		if errors.Is(err, openssh.ErrEncryptedPrivateKey) {
+			return keyNeedsPassphraseMsg{path: path, name: filepath.Base(path)}
 		}
 		if err != nil {
 			return agentStatusMsg{text: "add failed: " + err.Error(), isErr: true}
