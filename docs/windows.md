@@ -192,6 +192,10 @@ Auto-lock is the tray's: it locks the vault only while the tray is running, and 
 
 **Switching modes.** **Use a vault** sets `[agent].type = "vault"` in `config.toml`, and sets `[vault].vault_path` to the default path beside it if none is configured. **Use key files instead** sets it back to `"keys"`. Either way the agent restarts. The tray edits only those lines, so the file's comments and other settings stay as they were.
 
+**Activity** lists what the agent was asked to do, newest first, as it happens: the program (a program in WSL with its distro), the key, the host where OpenSSH gave one, and how it went. Type in **Filter** to narrow it. **Open log file** opens the whole log (see [Config](config.md#log)). **Notify when a key is used** shows a notification such as "id_ed25519 used by git (Ubuntu · WSL)", for every key or only for those you mark: right-click a key on the Keys tab and choose **Notify when used**. It is off by default, and kept in the registry with the auto-lock settings.
+
+**Show log**, at the foot of the window and in the tray's menu, opens a panel docked to the window's side that shows the log line by line as it is written. It follows the window when it moves; drag its edge to make it wider. **Pause** holds it still, and selecting text does too. **Level** sets how much the agent records: *Off*, *Info*, *Info + listings* or *Debug*. The Settings page has the same choice under **Logging**, and a box that shows or hides the panel. A new level is saved to `[log]` in the config and takes effect at once, without restarting the agent or locking the vault.
+
 **Settings** edits what the agent serves and where: the agent type, its pipe, whether it also answers as Pageant and on a Cygwin socket for Git Bash, the vault file, the key files and the folders searched for keys. Changes to what the agent does take effect when you press **Restart agent**.
 
 The footer runs `sshush selftest`. When it passes, the report offers the extended test (`sshush selftest --extended`): Yes starts a temporary sshush SSH server on 127.0.0.1, logs in to it with the agent's first key, and shuts it down again.

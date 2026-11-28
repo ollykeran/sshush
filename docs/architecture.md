@@ -21,10 +21,11 @@ High-level package layout and data flow. For detailed TUI architecture, see [TUI
 - **internal/server** – The TCP SSH server: public-key auth against a file or the agent, optional password auth against the vault's passphrase, and the shell or remote command each session runs, on a pty or over pipes, all logged to a file
 - **internal/secfile** – Files and directories only the current user can read: a file mode on Unix, an access list on Windows
 - **internal/sshushd** – Daemon start/stop/reload control, and what the daemon serves for each `[agent].type`
-- **internal/transport** – Dialling and listening on the agent endpoint: a Unix socket, or a named pipe on Windows (see [Windows](windows.md))
+- **internal/audit** – The agent's log: recent events in memory, a private rotating file of JSON lines, and optionally the Windows Event Log (see [Config](config.md#log))
+- **internal/transport** – Dialling and listening on the agent endpoint: a Unix socket, or a named pipe on Windows (see [Windows](windows.md)), and identifying the process at the other end
 - **internal/style** – Styled terminal output
 - **internal/theme** – Colour theme presets, custom hex validation and merging with the default
-- **internal/tui** – Bubble Tea TUI (Agent, Create, Edit, Export screens, and Vault when the agent is a vault)
+- **internal/tui** – Bubble Tea TUI (Agent, Create, Edit, Export, Activity screens, and Vault when the agent is a vault)
 - **internal/utils** – Path expansion, helpers
 - **internal/vault** – The encrypted vault: on-disk store, `VaultAgent`, and the `sshush-op` vocabulary
 - **internal/vaultops** – The vault operations the CLI and TUI both offer, implemented once
@@ -183,6 +184,21 @@ Agent state — a vault's master key and session-load sets, a keyring's lock sta
 Two things deliberately do not use a Session. `internal/sshushd`'s liveness probes (`CheckAlreadyRunning`, `WaitForSocket`) dial and close without speaking the protocol, so a Session would spawn a client and a goroutine to learn nothing. And the SSH server's `server.SocketAuth` dials the agent socket directly for each authorization, because all it needs is `List` over the plain agent protocol.
 
 `SocketAuth` dialling per check, rather than the server holding one agent client for its lifetime, is what lets `sshush server` start before `sshush start` and survive a `reload`. A held connection dies with the agent that served it, and the server would go on refusing every key until someone restarted it — with nothing on either side saying why. Per-connection dialling costs one Unix socket dial per SSH handshake and needs no reconnect logic. `server.AgentAuth`, typed against `sshagent.Agent`, is still the comparison itself, and is what tests use directly.
+
+## The agent's log
+
+Every connection gets its own wrapper around the one shared agent (`agent.WithClient`), which knows who is at the other end and hands an `agent.Event` for each request to a sink (`audit.Log`). How the client is found out depends on the way in:
+
+| Way in | `via` | Client found by |
+|---|---|---|
+| Named pipe | `pipe` | `GetNamedPipeClientProcessId` |
+| Unix socket | `unix` | `SO_PEERCRED`, `LOCAL_PEERPID`, or `SIO_AF_UNIX_GETPEERPID` on Windows |
+| Pageant window | `pageant` | the window's procedure is subclassed to see each `WM_COPYDATA`. PuTTY and its relatives pass no window of their own, so the thread id they name their shared memory after is used |
+| Cygwin socket | `cygwin` | the other end of the TCP connection in `GetExtendedTcpTable` |
+| WSL relay | `wsl` | the daemon in the distro sends a line of JSON to `sshush.exe relay --client-info`, which passes it to the agent (`OpClientInfo`) |
+| Forwarded | `forwarded` | OpenSSH's `session-bind@openssh.com`, 8.9 and later |
+
+The client says who to show the user. It is no proof: another process of the same user can imitate one. Two rules do lean on it. `OpClientInfo` is believed only of an sshush program, and only as a connection's first request. `OpEvents`, the long poll that `sshush logs -f`, the TUI and the tray read events through, is answered only to sshush programs and never over a forwarded connection, so that a remote host cannot read the history. `OpSetLogLevel`, which changes the level while the agent runs, follows the same rule, and is recorded whatever the level. An ssh too old to announce forwarding is not an sshush program, so it is refused too.
 
 ## Daemon startup
 
