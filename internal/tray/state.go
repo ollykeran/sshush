@@ -60,6 +60,8 @@ func (v View) Equal(o View) bool {
 type Snapshot struct {
 	Backend agent.Backend
 	Keys    []*sshagent.Key
+	// Pending is the key files a keys-mode agent could not load.
+	Pending []agent.PendingKey
 	Err     error
 }
 

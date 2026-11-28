@@ -485,7 +485,15 @@ func (w *mainWindow) command(id uint16) bool {
 	case idMainCreateVault:
 		w.createVault()
 	case idMainAdd:
+		w.addMenu()
+	case idMenuAddFile:
 		w.add()
+	case idMenuImportWindows:
+		w.importWindowsAgent()
+	case idMenuImportPageant:
+		w.importPageant()
+	case idMenuExportPPK:
+		w.exportPPK()
 	case idMainCreateKey:
 		w.createKey()
 	case idMainRemove:
@@ -816,13 +824,15 @@ func (w *mainWindow) updateButtons() {
 	if a.Autoload {
 		setText(control(w.hwnd, idMainAutoload), autoloadLabel(a.AutoloadOn))
 	}
-	if a.Unload {
+	if a.UnlockKey {
+		setText(control(w.hwnd, idMainLoad), "Un&lock…")
+	} else if a.Unload {
 		setText(control(w.hwnd, idMainLoad), "&Unload")
 	} else {
 		setText(control(w.hwnd, idMainLoad), "L&oad")
 	}
-	enable(idMainLoad, a.Load || a.Unload)
-	w.setButtonIcon(idMainLoad, loadGlyph(a), a.Load || a.Unload)
+	enable(idMainLoad, a.Load || a.Unload || a.UnlockKey)
+	w.setButtonIcon(idMainLoad, loadGlyph(a), a.Load || a.Unload || a.UnlockKey)
 	// Named by the agent's state, not by what is enabled, so a stopped agent
 	// that cannot start yet (a vault agent with no vault) reads Start, greyed.
 	toggle := MainActions{Start: !w.state.Reachable, Stop: w.state.Reachable}
@@ -1120,15 +1130,19 @@ func (w *mainWindow) contextMenu(pos uintptr) {
 	item(idMainCopyPub, "Copy public key\tCtrl+C", a.Copy)
 	item(idMainCopyFp, "Copy fingerprint", a.Copy)
 	sep()
-	if a.Unload {
+	switch {
+	case a.UnlockKey:
+		item(idMainLoad, "Unlock with its passphrase…\tEnter", true)
+	case a.Unload:
 		item(idMainLoad, "Unload from the agent\tEnter", true)
-	} else {
+	default:
 		item(idMainLoad, "Load into the agent\tEnter", a.Load)
 	}
 	if w.state.showsVault() {
 		item(idMainAutoload, strings.ReplaceAll(autoloadLabel(a.AutoloadOn), "&", ""), a.Autoload)
 	}
 	item(idMainRename, "Rename…\tF2", a.Rename)
+	item(idMenuExportPPK, "Export as PPK…", a.ExportPPK)
 	if w.state.showsVault() {
 		sep()
 		item(idMainRemove, "Remove from the vault…\tDel", a.Remove)
@@ -1359,6 +1373,10 @@ func (w *mainWindow) remove() {
 func (w *mainWindow) toggleLoaded() {
 	sel := w.selected()
 	a := w.actions()
+	if sel != nil && a.UnlockKey {
+		w.unlockKey()
+		return
+	}
 	if sel == nil || !(a.Load || a.Unload) {
 		return
 	}

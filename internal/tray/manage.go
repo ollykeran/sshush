@@ -175,6 +175,9 @@ func agentGlyph(a MainActions) rune {
 
 // loadGlyph is the load button's icon.
 func loadGlyph(a MainActions) rune {
+	if a.UnlockKey {
+		return 0xE785 // Unlock
+	}
 	if a.Unload {
 		return 0xE898 // Upload: out of the agent
 	}
@@ -368,6 +371,11 @@ type MainState struct {
 	Backend   agent.Backend
 	// Keys is what the agent serves, for an agent that is not a vault.
 	Keys []*sshagent.Key
+	// Pending is the key files such an agent could not load.
+	Pending []agent.PendingKey
+	// KeyFiles maps the fingerprints of the files in [agent].key_paths to
+	// the files, for an agent that is not a vault.
+	KeyFiles map[string]string
 	// Listed is the vault's contents, when there is a vault to list: the
 	// agent's, or with no agent the configured file. Valid when ListErr is
 	// nil, and only when Listing is set.
@@ -400,7 +408,10 @@ type MainState struct {
 func ProbeMain(env vaultops.Env) MainState {
 	s := MainState{Managed: !env.AgentUnmanaged}
 	if snap := Probe(env.SocketPath); snap.Err == nil {
-		s.Reachable, s.Backend, s.Keys = true, snap.Backend, snap.Keys
+		s.Reachable, s.Backend, s.Keys, s.Pending = true, snap.Backend, snap.Keys, snap.Pending
+	}
+	if s.Reachable && !s.isVault() {
+		s.KeyFiles = keyFiles()
 	}
 	if env.VaultPath != "" {
 		s.ConfiguredVault = vault.ResolveToFile(utils.ExpandHomeDirectory(env.VaultPath))
@@ -486,9 +497,34 @@ func (s MainState) Rows() []vaultops.IdentityView {
 		if pub, err := ssh.ParsePublicKey(k.Blob); err == nil {
 			row.Fingerprint = ssh.FingerprintSHA256(pub)
 		}
+		row.Filepath = s.KeyFiles[row.Fingerprint]
+		if p := s.pendingFor(row.Fingerprint); p != nil {
+			// Listed already (deferred), but it needs its passphrase to sign.
+			row.NeedsPassphrase, row.Filepath = true, p.Path
+		}
+		rows = append(rows, row)
+	}
+	for _, p := range s.Pending {
+		if p.Reason != agent.PendingEncrypted || p.Deferred {
+			continue
+		}
+		row := vaultops.IdentityView{Comment: p.Name(), Loaded: vaultops.LoadNo, Filepath: p.Path, NeedsPassphrase: true}
+		if p.PublicKey != nil {
+			row.PublicKey, row.Fingerprint, row.KeyType = p.PublicKey.Marshal(), p.Fingerprint(), p.PublicKey.Type()
+		}
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// pendingFor is the pending key with fingerprint fp, or nil.
+func (s MainState) pendingFor(fp string) *agent.PendingKey {
+	for i, p := range s.Pending {
+		if fp != "" && p.Fingerprint() == fp {
+			return &s.Pending[i]
+		}
+	}
+	return nil
 }
 
 // loadRank orders rows: loaded, then unknown, then not loaded.
@@ -511,6 +547,11 @@ type MainActions struct {
 	Add, Remove, Load, Unload, Autoload bool
 	Rename, Copy                        bool
 	Lock, Unlock, CreateVault           bool
+	// UnlockKey asks for the selected key file's passphrase and gives the
+	// agent the key: it is waiting for one.
+	UnlockKey bool
+	// ExportPPK writes the selected key's file as a PuTTY .ppk.
+	ExportPPK bool
 	Start, Stop                         bool
 	// AutoloadOn is what the autoload button would set: the opposite of sel's.
 	AutoloadOn bool
@@ -533,6 +574,12 @@ func mainActions(s MainState, sel *vaultops.IdentityView) MainActions {
 	}
 	// Copying a public key needs nothing from the agent.
 	a.Copy = sel != nil && len(sel.PublicKey) > 0
+	// Exporting reads the key file, which needs no agent either.
+	a.ExportPPK = sel != nil && sel.Filepath != "" && utils.LocalPath(sel.Filepath) != ""
+	if sel != nil && sel.NeedsPassphrase && s.open() && sel.Filepath != "" {
+		a.UnlockKey = true
+		return a
+	}
 	if sel == nil || !s.open() || sel.Fingerprint == "" {
 		return a
 	}
@@ -640,6 +687,9 @@ func keyTypeLabel(id vaultops.IdentityView) string {
 // statusLabel says whether ssh can use the key now and, in a vault, whether
 // it will be loaded when the vault is unlocked.
 func statusLabel(id vaultops.IdentityView, inVault bool) string {
+	if id.NeedsPassphrase {
+		return "Needs passphrase"
+	}
 	var s string
 	switch id.Loaded {
 	case vaultops.LoadYes:
