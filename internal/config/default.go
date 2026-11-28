@@ -35,6 +35,7 @@ type defaultConfigTemplateData struct {
 	KeyPathsTOML     string
 	Shell            string
 	ServerHostKey    string // where the server keeps its host key when [server].host_key is unset
+	AgentLogFile     string // where the agent logs when [log].file is unset
 	ServerLogFile    string // where the server logs when [server].log_file is unset
 	ThemeText        string
 	ThemeFocus       string
@@ -116,6 +117,7 @@ func renderDefaultConfigBytes(socketPath string, keyPaths []string, shell string
 		KeyPathsTOML:     keyPathsToTOMLArray(keyPaths),
 		Shell:            shell,
 		ServerHostKey:    utils.ContractHomeDirectory(platform.ServerHostKeyPath("")),
+		AgentLogFile:     utils.ContractHomeDirectory(platform.AgentLogPath("")),
 		ServerLogFile:    utils.ContractHomeDirectory(platform.ServerLogPath("")),
 		ThemeText:        def.Text,
 		ThemeFocus:       def.Focus,

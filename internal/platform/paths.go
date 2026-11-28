@@ -32,6 +32,8 @@ const (
 	ServerHostKeyFileName = "server_host_ed25519"
 	// ServerLogFileName is the SSH server's log file name.
 	ServerLogFileName = "server.log"
+	// AgentLogFileName is the agent's log file name.
+	AgentLogFileName = "agent.log"
 )
 
 // ConfigDir returns the absolute path to the sshush config directory:
@@ -110,6 +112,15 @@ func ServerHostKeyPath(configured string) string {
 		return p
 	}
 	return filepath.Join(ConfigDir(), ServerHostKeyFileName)
+}
+
+// AgentLogPath returns where the agent writes its log: the configured path
+// when one is set, otherwise agent.log in the config directory.
+func AgentLogPath(configured string) string {
+	if p := strings.TrimSpace(configured); p != "" {
+		return p
+	}
+	return filepath.Join(ConfigDir(), AgentLogFileName)
 }
 
 // ServerLogPath returns where the SSH server writes its log: the configured path

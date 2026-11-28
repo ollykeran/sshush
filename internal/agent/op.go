@@ -54,6 +54,15 @@ const (
 	// OpRescanPending replaces that list, given the key_paths of a reloaded
 	// config.
 	OpRescanPending byte = 14
+	// OpEvents returns the events recorded after a sequence number, waiting
+	// for one when there are none (see [Session.Events]).
+	OpEvents byte = 15
+	// OpClientInfo says who the requests that follow really come from, on a
+	// connection a relay carries (see [AnnounceClient]).
+	OpClientInfo byte = 16
+	// OpSetLogLevel changes how much the running agent records (see
+	// [Session.SetLogLevel]).
+	OpSetLogLevel byte = 17
 )
 
 // Reasons an operation failed. Callers compare with errors.Is rather than
@@ -71,6 +80,7 @@ var (
 	ErrWrongPassphrase  = errors.New("agent: incorrect passphrase")
 	ErrNotLocked        = errors.New("agent: not locked")
 	ErrBadRequest       = errors.New("agent: malformed request")
+	ErrRefused          = errors.New("agent: request refused")
 	ErrAgentInternal    = errors.New("agent: operation failed")
 )
 
@@ -120,6 +130,7 @@ const (
 	StatusWrongPassphrase byte = 6
 	StatusNotLocked       byte = 7
 	StatusInternal        byte = 8
+	StatusRefused         byte = 9 // not for this client to ask
 )
 
 // DecodeOpResponse parses an op response body, returning its data or the
@@ -157,6 +168,8 @@ func errorForStatus(status byte) error {
 		return ErrWrongPassphrase
 	case StatusNotLocked:
 		return ErrNotLocked
+	case StatusRefused:
+		return ErrRefused
 	default:
 		return ErrAgentInternal
 	}

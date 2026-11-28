@@ -12,4 +12,4 @@ import (
 func OwnerPID() (uint32, bool) { return 0, false }
 
 // Serve does nothing off Windows: Pageant is a Windows thing.
-func Serve(sshagent.Agent, io.Writer) Status { return Off }
+func Serve(func(uint32) sshagent.Agent, io.Writer) Status { return Off }

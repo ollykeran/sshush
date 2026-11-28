@@ -33,7 +33,7 @@ func TestSecondDaemonProcess(t *testing.T) {
 		t.Skip("only runs as the child of TestRunDaemonOnly_leavesARunningDaemonAlone")
 	}
 	result := "<nil>"
-	if err := RunDaemonOnly(config.Config{SocketPath: socketPath}, os.Getenv(secondDaemonPidFileEnv), nil); err != nil {
+	if err := RunDaemonOnly(config.Config{SocketPath: socketPath, Log: config.LogConfig{Level: "off"}}, os.Getenv(secondDaemonPidFileEnv), nil); err != nil {
 		result = err.Error()
 	}
 	if err := os.WriteFile(os.Getenv(secondDaemonResultEnv), []byte(result), 0o600); err != nil {

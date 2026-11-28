@@ -11,9 +11,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/utils"
 )
 
@@ -29,6 +31,34 @@ const startTimeout = 30 * time.Second
 type Windows struct {
 	// Path is sshush.exe as this side sees it, e.g. /mnt/c/Tools/sshush/sshush.exe.
 	Path string
+
+	mu sync.Mutex
+	// clientInfo is whether that sshush.exe's relay takes --client-info, once
+	// asked: one older than the flag refuses to run with it.
+	clientInfo *bool
+}
+
+// takesClientInfo reports whether the relay takes --client-info, asking
+// sshush.exe the first time.
+func (w *Windows) takesClientInfo(ctx context.Context) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.clientInfo == nil {
+		ctx, cancel := context.WithTimeout(ctx, startTimeout)
+		defer cancel()
+		help, _ := w.command(ctx, "relay", "--help").CombinedOutput()
+		takes := bytes.Contains(help, []byte("--client-info"))
+		w.clientInfo = &takes
+	}
+	return *w.clientInfo
+}
+
+// forgetClientInfo has takesClientInfo ask again: sshush.exe may have been
+// replaced by another version.
+func (w *Windows) forgetClientInfo() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.clientInfo = nil
 }
 
 // Find locates sshush.exe. configured is [agent].windows_sshush; when it is
@@ -84,7 +114,15 @@ func (w *Windows) Serve(ctx context.Context, conn net.Conn) {
 		return
 	}
 
-	cmd := w.command(ctx, "relay")
+	args := []string{"relay"}
+	var preamble []byte
+	if w.takesClientInfo(ctx) {
+		c := agent.ClientOf(conn)
+		c.Via, c.Remote = agent.ViaWSL, os.Getenv("WSL_DISTRO_NAME")
+		args = append(args, "--client-info")
+		preamble = EncodeClientInfo(c)
+	}
+	cmd := w.command(ctx, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return
@@ -99,15 +137,17 @@ func (w *Windows) Serve(ctx context.Context, conn net.Conn) {
 	go func() {
 		// The client hanging up closes the relay's stdin, which is what tells
 		// the Windows process to exit.
-		if _, err := stdin.Write(first[:n]); err == nil {
+		if _, err := stdin.Write(append(preamble, first[:n]...)); err == nil {
 			_, _ = io.Copy(stdin, conn)
 		}
 		_ = stdin.Close()
 	}()
-	_, _ = io.Copy(conn, stdout)
+	answered, _ := io.Copy(conn, stdout)
 	// The relay has nothing more to say, so stop reading from the client too.
 	_ = conn.Close()
-	_ = cmd.Wait()
+	if err := cmd.Wait(); err != nil && answered == 0 && preamble != nil {
+		w.forgetClientInfo()
+	}
 }
 
 // StartDaemon runs "sshush.exe start", which starts the Windows daemon if it is

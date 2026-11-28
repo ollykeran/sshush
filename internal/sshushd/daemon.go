@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/audit"
 	"github.com/ollykeran/sshush/internal/bridge"
 	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/cygsock"
@@ -149,7 +150,9 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		} else {
 			ext = agent.NewKeysAgent(cfg.KeyPaths, cfg.EncryptedKeys, os.Stderr)
 		}
-		handle = func(conn net.Conn) { _ = sshagent.ServeAgent(ext, conn) }
+		sink, closeLog := openAgentLog(cfg)
+		defer closeLog()
+		handle = func(conn net.Conn) { agent.ServeClient(ext, conn, agent.ClientOf(conn), sink) }
 		if cfg.PageantEmulation {
 			// Pageant clients get the same keyring, but only once the pipe is
 			// this daemon's: one refused because another agent answers there
@@ -158,7 +161,9 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			// after `sshush start` finds it.
 			onPipe := listening
 			listening = func() {
-				pageant.Serve(ext, os.Stderr)
+				pageant.Serve(func(pid uint32) sshagent.Agent {
+					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink)
+				}, os.Stderr)
 				onPipe()
 			}
 		}
@@ -168,7 +173,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			// is ready.
 			onPipe := listening
 			listening = func() {
-				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext)
+				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext, sink)
 				onPipe()
 			}
 		}
@@ -189,6 +194,21 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		return err
 	}
 	return nil
+}
+
+// openAgentLog opens the log [log] describes. One that is off is there too, to
+// be turned on while the agent runs.
+func openAgentLog(cfg config.Config) (sink agent.EventSink, closeLog func()) {
+	opts := audit.Options{
+		Level:        cfg.Log.Level,
+		File:         platform.AgentLogPath(cfg.Log.File),
+		MaxSizeMB:    cfg.Log.MaxSizeMB,
+		Keep:         cfg.Log.Keep,
+		ListRequests: cfg.Log.ListRequests,
+		EventLog:     cfg.Log.EventLog,
+	}
+	l := audit.New(opts, os.Stderr)
+	return l, l.Close
 }
 
 // writePidFile records this process's pid at path, for `sshush stop` and
@@ -397,14 +417,14 @@ func CheckAlreadyRunning(socketPath string) bool {
 // done, and returns once the file is in place, or once it has failed. A
 // failure is said on stderr and leaves the rest of the agent serving. The
 // channel returned is closed when it has stopped and removed its file.
-func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAgent) <-chan struct{} {
+func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAgent, sink agent.EventSink) <-chan struct{} {
 	done := make(chan struct{})
 	ready := make(chan struct{})
 	go func() {
 		defer close(done)
 		err := cygsock.Serve(ctx, path, func(conn net.Conn) {
-			_ = sshagent.ServeAgent(ext, conn)
-			conn.Close()
+			c := agent.ClientFor(agent.ViaCygwin, transport.PeerProcess(cygsock.PeerPID(conn)))
+			agent.ServeClient(ext, conn, c, sink)
 		}, func() { close(ready) })
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "sshushd: Cygwin socket %s: %v; Git Bash's ssh will not find the agent\n", utils.DisplayPath(path), err)

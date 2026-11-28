@@ -142,6 +142,47 @@ func (a *VaultAgent) handleOp(contents []byte) []byte {
 	}
 }
 
+// DescribeOp implements [agent.OpDescriber]: the key an operation is about,
+// when it is one of the vault's or is being added to it.
+func (a *VaultAgent) DescribeOp(op byte, payload []byte) (fp, comment string) {
+	switch op {
+	case agent.OpAddKey:
+		key, _, _, err := parseAddKeyOptsPayload(payload)
+		if err != nil {
+			return "", ""
+		}
+		signer, err := ssh.NewSignerFromKey(key.PrivateKey)
+		if err != nil {
+			return "", ""
+		}
+		return fingerprint(signer.PublicKey()), key.Comment
+	case agent.OpSessionLoad, agent.OpSessionUnload:
+		fp = strings.TrimSpace(string(payload))
+	case agent.OpSetAutoload:
+		fp, _, _ = parseSetAutoloadPayload(payload)
+	case agent.OpSetComment:
+		fp, _, _ = parseSetCommentPayload(payload)
+	}
+	if fp == "" {
+		return "", ""
+	}
+	// Not from List, which leaves out what is not loaded. A locked vault does
+	// not say what it holds here either.
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.masterKey == nil {
+		return "", ""
+	}
+	for _, id := range a.store.AllIdentities() {
+		if id.Fingerprint == fp {
+			return fp, id.Comment
+		}
+	}
+	return "", ""
+}
+
+var _ agent.OpDescriber = (*VaultAgent)(nil)
+
 // parseSetAutoloadPayload parses the vault-set-autoload body:
 // 4-byte big-endian fingerprint length, fingerprint, 1 byte autoload flag.
 func parseSetAutoloadPayload(contents []byte) (fingerprint string, autoload bool, err error) {
