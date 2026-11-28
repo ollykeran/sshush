@@ -551,8 +551,8 @@ type MainActions struct {
 	// agent the key: it is waiting for one.
 	UnlockKey bool
 	// ExportPPK writes the selected key's file as a PuTTY .ppk.
-	ExportPPK bool
-	Start, Stop                         bool
+	ExportPPK   bool
+	Start, Stop bool
 	// AutoloadOn is what the autoload button would set: the opposite of sel's.
 	AutoloadOn bool
 }
