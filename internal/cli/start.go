@@ -330,6 +330,8 @@ func startSuccess(out *style.Output, cfg *config.Config, authSockLine string) er
 				promptUnlock(session, out)
 			}
 		}
+		// A vault reports the op unknown, so this only acts in keys mode.
+		promptPendingKeys(session, cfg, out)
 		out.Spacer()
 		_ = AppendKeysTo(session, out)
 	}

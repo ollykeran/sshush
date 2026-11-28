@@ -72,17 +72,21 @@ func runValidatePub(pubPath string) error {
 
 	privPath := strings.TrimSuffix(pubPath, ".pub")
 	if _, err := os.Stat(privPath); err == nil {
-		privPub, _, signer, parseErr := keys.LoadKeyMaterial(privPath)
+		info, parseErr := keys.ReadPublic(privPath)
 		if parseErr == nil {
-			privPubKey := signer.PublicKey()
+			privPubKey := info.PublicKey
 			privFP := ssh.FingerprintSHA256(privPubKey)
 			if privFP == fp {
-				out.Add(style.Focus("private:     ") + style.Success(fmt.Sprintf("%s (matches)", utils.DisplayPath(privPath))))
+				note := "matches"
+				if info.Encrypted {
+					note = "matches, protected by a passphrase"
+				}
+				out.Add(style.Focus("private:     ") + style.Success(fmt.Sprintf("%s (%s)", utils.DisplayPath(privPath), note)))
 			} else {
 				out.Add(style.Focus("private:     ") + style.Err(fmt.Sprintf("%s (fingerprint mismatch!)", utils.DisplayPath(privPath))))
 			}
-			if privPub.Comment != "" {
-				out.Add(style.Focus("comment:     ") + style.Success(privPub.Comment))
+			if info.Comment != "" {
+				out.Add(style.Focus("comment:     ") + style.Success(info.Comment))
 			}
 		} else {
 			out.Add(style.Focus("private:     ") + style.Err(fmt.Sprintf("%s (unreadable: %v)", utils.DisplayPath(privPath), parseErr)))
@@ -96,12 +100,16 @@ func runValidatePub(pubPath string) error {
 }
 
 func runValidatePrivate(path string) error {
-	parsed, _, signer, err := keys.LoadKeyMaterial(path)
+	parsed, _, signer, err := keys.LoadWithPassphrase(path, keyPassphrasePrompt())
 	if err != nil {
-		if strings.Contains(err.Error(), "encrypted keys not supported") {
-			return style.NewOutput().Error("encrypted keys not supported").AsError()
+		return style.NewOutput().Error(describeKeyLoadError(err)).AsError()
+	}
+	var encrypted, format string
+	if info, err := keys.ReadPublic(path); err == nil {
+		format = info.Format
+		if info.Encrypted {
+			encrypted = "yes"
 		}
-		return style.NewOutput().Error(err.Error()).AsError()
 	}
 
 	pub := signer.PublicKey()
@@ -121,6 +129,12 @@ func runValidatePrivate(path string) error {
 	}
 	if parsed.Comment != "" {
 		out.Add(style.Focus("comment:     ") + style.Success(parsed.Comment))
+	}
+	if format != "" {
+		out.Add(style.Focus("format:      ") + style.Success(format))
+	}
+	if encrypted != "" {
+		out.Add(style.Focus("encrypted:   ") + style.Success(encrypted))
 	}
 
 	out.Add(style.Focus("public:      ") + style.Success(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))))

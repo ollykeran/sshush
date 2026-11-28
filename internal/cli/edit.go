@@ -12,6 +12,7 @@ import (
 	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/editcomment"
 	"github.com/ollykeran/sshush/internal/keys"
+	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/runtime"
 	"github.com/ollykeran/sshush/internal/secfile"
 	"github.com/ollykeran/sshush/internal/style"
@@ -184,8 +185,8 @@ func runEdit(cfg *config.Config, arg, editorFlag, commentFlag string, commentFla
 
 	parsed, rawKey, signer, err := keys.LoadKeyMaterial(privateKeyPath)
 	if err != nil {
-		if strings.Contains(err.Error(), "encrypted keys not supported") {
-			return style.NewOutput().Error("encrypted keys not supported").AsError()
+		if errors.Is(err, openssh.ErrEncryptedPrivateKey) {
+			return style.NewOutput().Error(keys.ErrNotEditable.Error()).AsError()
 		}
 		return style.NewOutput().Error(err.Error()).AsError()
 	}

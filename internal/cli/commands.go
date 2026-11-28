@@ -21,6 +21,7 @@ func registerCommands(root *cobra.Command) {
 	root.AddCommand(newCompletionCommand())
 	root.AddCommand(newLockCommand())
 	root.AddCommand(newUnlockCommand())
+	root.AddCommand(newUnlockKeyCommand())
 	root.AddCommand(newVaultCommand())
 	root.AddCommand(newServerCommand())
 	root.AddCommand(newGenerateCommand())

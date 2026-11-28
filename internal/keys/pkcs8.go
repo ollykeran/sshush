@@ -45,10 +45,10 @@ type pbes2Params struct {
 }
 
 type pbkdf2Params struct {
-	Salt      []byte
+	Salt       []byte
 	Iterations int
-	KeyLength int                      `asn1:"optional"`
-	PRF       pkix.AlgorithmIdentifier `asn1:"optional"`
+	KeyLength  int                      `asn1:"optional"`
+	PRF        pkix.AlgorithmIdentifier `asn1:"optional"`
 }
 
 // errPKCS8Wrong is a wrong passphrase for an encrypted PKCS#8 key: there is

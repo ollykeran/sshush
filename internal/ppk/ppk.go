@@ -31,7 +31,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"math/big"
 	"strconv"
 	"strings"
@@ -387,7 +386,7 @@ func (f *file) deriveKeys(passphrase []byte) (cipherKey, iv, macKey []byte, err 
 // macOver computes the file's MAC over its fields and the decrypted
 // private blob, padding included.
 func (f *file) macOver(macKey, private []byte) []byte {
-	var h func() hash.Hash = sha256.New
+	h := sha256.New
 	if f.version == 2 {
 		h = sha1.New
 	}
