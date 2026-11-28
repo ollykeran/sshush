@@ -230,6 +230,12 @@ type mainWindow struct {
 	settings settingsForm
 	// probe finds the WSL distro of keys recorded without one.
 	probe distroProbe
+	// The Activity page: how many events its list shows, and the icons of
+	// the programs in it, by path.
+	activityShown int
+	panel         *logPanel // the log panel, or nil when it is hidden
+	appImages     uintptr
+	appIcons      map[string]int32
 
 	mu     sync.Mutex
 	result *opResult
@@ -256,6 +262,7 @@ const (
 	pageKeys = iota
 	pageVault
 	pageSettings
+	pageActivity // last, as the numbers are kept in the registry
 )
 
 // pageValue is the registry value that remembers the page last shown.
@@ -327,6 +334,7 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		w.init()
 		themeWindow(hwnd)
 		mainWindowHwnd.Store(hwnd)
+		procPostMessageW.Call(hwnd, wmMainPanel, 0, 0) // once this one is shown
 		w.run("Asking the agent…", nil)
 		procSetFocus.Call(control(hwnd, idMainList))
 		return 0 // focus set here
@@ -334,8 +342,21 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	case wmSize:
 		if wParam != sizeMinimized && w.ui != nil {
 			w.layout()
+			if w.panel != nil {
+				w.panel.dock()
+			}
 		}
 		return 0
+
+	case wmMove:
+		if w.panel != nil {
+			w.panel.dock()
+		}
+		return 0
+
+	case wmMainPanel:
+		w.syncPanel()
+		return 1
 
 	case wmGetMinMaxInfo:
 		if w.ui != nil {
@@ -436,6 +457,15 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			}
 			return 1
 		}
+		if id == idLogLevel {
+			if code == cbnSelChange {
+				w.levelSelected(control(hwnd, idLogLevel))
+			}
+			return 1
+		}
+		if w.activityCommand(uint16(id), uint16(code)) {
+			return 1
+		}
 		if w.settingsCommand(uint16(id), uint16(code)) {
 			return 1
 		}
@@ -460,6 +490,14 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	case wmMainRefresh:
 		if !w.busy {
 			w.run("", nil)
+		}
+		return 1
+
+	case wmMainActivity:
+		w.fillActivity()
+		w.showLevel()
+		if w.panel != nil {
+			w.panel.changed()
 		}
 		return 1
 
@@ -520,6 +558,12 @@ func (w *mainWindow) command(id uint16) bool {
 		w.selectPage(pageVault)
 	case idMainTabSettings:
 		w.selectPage(pageSettings)
+	case idMainTabActivity:
+		w.selectPage(pageActivity)
+	case idMainLogPanel, idLogShow:
+		w.setPanel(w.panel == nil)
+	case idMenuNotify:
+		w.toggleNotify()
 	case idVaultOpenFolder:
 		w.showVaultInExplorer()
 	case idMainOpenFrom:
@@ -586,7 +630,9 @@ func (w *mainWindow) init() {
 	}
 	procSendMessageW.Call(control(w.hwnd, idMainStartup), bmSetCheck, boolArg(startupEnabled()), 0)
 	w.initAutoLock()
-	if b := loadSetting(pageValue); len(b) == 1 && b[0] <= pageSettings {
+	w.initActivity()
+	fillLevels(control(w.hwnd, idLogLevel))
+	if b := loadSetting(pageValue); len(b) == 1 && b[0] <= pageActivity {
 		w.page = int(b[0])
 	}
 	w.loadSettings()
@@ -711,6 +757,9 @@ func (w *mainWindow) finish() {
 	}
 	w.setStatus(text, isErr)
 	w.updateButtons()
+	if w.page == pageActivity && res.background && !isErr {
+		w.fillActivity() // its own status
+	}
 	switch {
 	case res.report != "" && res.onYes != nil:
 		if messageBoxOwned(w.hwnd, res.report, res.reportFlags|mbYesNo) == idYes {
@@ -916,6 +965,15 @@ func (w *mainWindow) updateButtons() {
 		procEnableWindow.Call(control(w.hwnd, int(id)), boolArg(!w.busy))
 	}
 
+	// The Activity page.
+	for id := range activityPage {
+		w.show(id, w.page == pageActivity)
+	}
+	enable(idActOpenLog, true)
+	w.updateActivity()
+
+	w.showLevel()
+
 	// The Settings page.
 	for id := range settingsPage {
 		w.show(id, w.page == pageSettings)
@@ -934,6 +992,8 @@ func (w *mainWindow) updateButtons() {
 				to = idMainTabVault
 			case pageSettings:
 				to = idMainTabSettings
+			case pageActivity:
+				to = idMainTabActivity
 			}
 			procSendMessageW.Call(w.hwnd, wmNextDlgCtl, control(w.hwnd, to), 1)
 		}
@@ -956,6 +1016,8 @@ func (w *mainWindow) selectPage(page int) {
 	switch {
 	case page == pageSettings:
 		w.loadSettings() // the file may have changed since
+	case page == pageActivity:
+		w.fillActivity()
 	case page == pageVault && !w.busy:
 		w.run("", nil)
 	}
@@ -963,7 +1025,7 @@ func (w *mainWindow) selectPage(page int) {
 
 // checkTab draws the page tabs again, the one for the page shown selected.
 func (w *mainWindow) checkTab() {
-	for _, id := range []int{idMainTabKeys, idMainTabVault, idMainTabSettings} {
+	for _, id := range []int{idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabSettings} {
 		procRedrawWindow.Call(control(w.hwnd, id), 0, 0, rdwInvalidate|rdwErase)
 	}
 }
@@ -1019,7 +1081,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainRefresh,
 		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest,
-		idMainTabKeys, idMainTabVault, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
+		idMainTabKeys, idMainTabVault, idMainTabActivity, idActOpenLog, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
 		content := textWidth(w.hwnd, windowText(control(w.hwnd, int(id))))
@@ -1040,6 +1102,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	for _, id := range []uint16{idAutoLockSession, idAutoLockSleep} {
 		out[id] = textWidth(w.hwnd, windowText(control(w.hwnd, int(id)))) + iconW + scale(8, w.ui.dpi)
 	}
+	out[idActFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idActFilterLabel)))
 	out[idMainThemeLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainThemeLabel)))
 	out[idMainVersion] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainVersion))) + scale(4, w.ui.dpi)
 	return out
@@ -1142,6 +1205,11 @@ func (w *mainWindow) contextMenu(pos uintptr) {
 		item(idMainAutoload, strings.ReplaceAll(autoloadLabel(a.AutoloadOn), "&", ""), a.Autoload)
 	}
 	item(idMainRename, "Rename…\tF2", a.Rename)
+	notify := "Notify when used"
+	if w.t.notifyPolicy().Marked[sel.Fingerprint] {
+		notify = "Stop notifying when used"
+	}
+	item(idMenuNotify, notify, sel.Fingerprint != "")
 	item(idMenuExportPPK, "Export as PPK…", a.ExportPPK)
 	if w.state.showsVault() {
 		sep()

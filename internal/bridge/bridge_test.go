@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/audit"
 	"github.com/ollykeran/sshush/internal/transport"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
@@ -29,6 +31,7 @@ const (
 	fakeAgentEnv   = "SSHUSH_BRIDGE_FAKE_AGENT"
 	fakeStartedEnv = "SSHUSH_BRIDGE_FAKE_STARTED" // file "start" creates to show it ran
 	fakeStartFails = "SSHUSH_BRIDGE_FAKE_START_FAILS"
+	fakeOldEnv     = "SSHUSH_BRIDGE_FAKE_OLD" // set: one from before --client-info
 	fakeLogEnv     = "SSHUSH_BRIDGE_FAKE_LOG" // file each run appends its command to, when set
 )
 
@@ -42,6 +45,12 @@ func TestMain(m *testing.M) {
 func fakeSSHush(args []string) int {
 	if len(args) == 0 {
 		return 2
+	}
+	if len(args) > 1 && args[1] == "--help" { // asking what the relay can do
+		if os.Getenv(fakeOldEnv) == "" {
+			fmt.Println("  --client-info")
+		}
+		return 0
 	}
 	if logPath := os.Getenv(fakeLogEnv); logPath != "" {
 		// Written first, so a run is on record however briefly it lives.
@@ -60,7 +69,18 @@ func fakeSSHush(args []string) int {
 			return 1
 		}
 		defer conn.Close()
-		Relay(conn, os.Stdin, os.Stdout)
+		in := bufio.NewReader(os.Stdin)
+		if len(args) > 1 && args[1] == "--client-info" {
+			if os.Getenv(fakeOldEnv) != "" {
+				fmt.Fprintln(os.Stderr, "unknown flag: --client-info")
+				return 1
+			}
+			client, err := ReadClientInfo(in)
+			if err != nil || agent.AnnounceClient(conn, client) != nil {
+				return 1
+			}
+		}
+		Relay(conn, in, os.Stdout)
 		return 0
 	case "start":
 		if os.Getenv(fakeStartFails) != "" {
@@ -513,5 +533,63 @@ func TestServe_returnsWhenTheDaemonStopsOnASilentClient(t *testing.T) {
 	case <-served:
 	case <-time.After(10 * time.Second):
 		t.Fatal("Serve did not return when its context ended")
+	}
+}
+
+func TestClientInfo_roundTrip(t *testing.T) {
+	want := agent.Client{Via: agent.ViaWSL, PID: 12, Exe: "/usr/bin/git\n", User: "me", Remote: "Ubuntu"}
+	r := bufio.NewReader(io.MultiReader(bytes.NewReader(EncodeClientInfo(want)), strings.NewReader("the protocol")))
+	got, err := ReadClientInfo(r)
+	if err != nil || got != want {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if rest, _ := io.ReadAll(r); string(rest) != "the protocol" {
+		t.Errorf("what follows reads %q", rest)
+	}
+	for _, bad := range []string{"", "{}", "not json\n", strings.Repeat("x", agent.MaxClientInfo+2) + "\n"} {
+		if _, err := ReadClientInfo(bufio.NewReader(strings.NewReader(bad))); err == nil {
+			t.Errorf("%.20q was taken", bad)
+		}
+	}
+}
+
+// What the agent on the other side records is the client on this one, not the
+// relay that carries it. Through a relay too old to say, nothing breaks.
+func TestServe_tellsTheAgentWhoTheClientIs(t *testing.T) {
+	for _, old := range []bool{false, true} {
+		if old {
+			t.Setenv(fakeOldEnv, "1")
+		}
+		t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
+		log := audit.New(audit.Options{}, io.Discard)
+		dir := socketDir(t)
+		agentSocket := filepath.Join(dir, "agent.sock")
+		serve(t, agentSocket, func(_ context.Context, conn net.Conn) {
+			agent.ServeClient(sshagent.NewKeyring().(sshagent.ExtendedAgent), conn, agent.ClientOf(conn), log)
+		})
+		windows := fakeWindows(t, agentSocket)
+		bridgeSocket := filepath.Join(dir, "bridge.sock")
+		serve(t, bridgeSocket, windows.Serve)
+
+		session, err := agent.Open(bridgeSocket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := session.Lock([]byte("x")); err != nil {
+			t.Fatalf("old relay %v: %v", old, err)
+		}
+		_ = session.Close()
+		events := log.Since(0, 5*time.Second).Events
+		if len(events) != 1 {
+			t.Fatalf("recorded %+v", events)
+		}
+		e := events[0]
+		if old {
+			if e.Via != agent.ViaUnix || e.PID == uint32(os.Getpid()) {
+				t.Errorf("through an old relay: %+v", e.Client)
+			}
+		} else if e.Via != agent.ViaWSL || e.PID != uint32(os.Getpid()) || e.Remote != "Ubuntu" || e.Exe == "" {
+			t.Errorf("through the relay: %+v", e.Client)
+		}
 	}
 }

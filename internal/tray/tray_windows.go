@@ -68,6 +68,8 @@ type tray struct {
 	// policy is when the tray locks the vault by itself; see autolock.go.
 	policyMu sync.Mutex
 	policy   LockPolicy
+	notify   NotifyPolicy // under policyMu too; see activity.go
+	activity activityLog
 }
 
 func (t *tray) ready() {
@@ -76,6 +78,7 @@ func (t *tray) ready() {
 	// A click on the icon opens the main window; the menu is on right-click.
 	systray.SetOnTapped(t.openMain)
 	t.watchForLeaving()
+	t.watchActivity()
 	if t.openOnReady {
 		t.openMain()
 	}
@@ -177,6 +180,7 @@ func (t *tray) render(v View) {
 	}
 	systray.AddSeparator()
 	onClick(systray.AddMenuItem("Open sshush", "Manage the agent and its keys"), t.openMain)
+	onClick(systray.AddMenuItem("Show log", "Show the agent's log beside the window"), t.openLog)
 	onClick(systray.AddMenuItem("Quit", "Close the tray; the agent keeps running"), systray.Quit)
 }
 

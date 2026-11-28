@@ -19,6 +19,7 @@ const (
 	idMenuImportWindows
 	idMenuImportPageant
 	idMenuExportPPK
+	idMenuNotify
 )
 
 // addMenu drops the Add button's menu: a key file, or keys from another agent.

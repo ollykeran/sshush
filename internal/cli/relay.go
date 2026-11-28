@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bufio"
 	"io"
 	"os"
 
+	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/bridge"
 	"github.com/ollykeran/sshush/internal/style"
 	"github.com/ollykeran/sshush/internal/transport"
@@ -12,7 +14,7 @@ import (
 )
 
 func newRelayCommand() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "relay",
 		Short: "Connect stdin and stdout to the running agent",
 		Long: "Carry the SSH agent protocol between stdin/stdout and the running agent's socket (on Windows, its named pipe).\n\n" +
@@ -22,6 +24,8 @@ func newRelayCommand() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: runRelay,
 	}
+	cmd.Flags().Bool("client-info", false, "read a line saying who the connection is for, for the agent's log, before the protocol")
+	return cmd
 }
 
 func runRelay(cmd *cobra.Command, _ []string) error {
@@ -29,12 +33,22 @@ func runRelay(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return style.NewOutput().Error("failed to get socket path").AsError()
 	}
-	return relayAgent(socketPath, os.Stdin, os.Stdout)
+	// Even a relay that is not told whose connection it carries says that it is
+	// one: otherwise what comes through it, from a host the agent in WSL is
+	// forwarded to, say, would look like sshush itself asking.
+	client := agent.Client{Via: agent.ViaWSL}
+	in := bufio.NewReader(os.Stdin)
+	if told, _ := cmd.Flags().GetBool("client-info"); told {
+		if client, err = bridge.ReadClientInfo(in); err != nil {
+			return style.NewOutput().Error(err.Error()).AsError()
+		}
+	}
+	return relayAgent(socketPath, client, in, os.Stdout)
 }
 
 // relayAgent connects in and out to the agent at socketPath until either end
-// is done.
-func relayAgent(socketPath string, in io.Reader, out io.Writer) error {
+// is done, telling the agent they are client's.
+func relayAgent(socketPath string, client agent.Client, in io.Reader, out io.Writer) error {
 	conn, err := transport.Dial(socketPath)
 	if err != nil {
 		// Stdout is the protocol stream, so this goes to stderr like every
@@ -45,6 +59,9 @@ func relayAgent(socketPath string, in io.Reader, out io.Writer) error {
 			AsError()
 	}
 	defer conn.Close()
+	if err := agent.AnnounceClient(conn, client); err != nil {
+		return style.NewOutput().Error("the agent at " + utils.DisplayPath(socketPath) + " did not answer: " + err.Error()).AsError()
+	}
 	bridge.Relay(conn, in, out)
 	return nil
 }

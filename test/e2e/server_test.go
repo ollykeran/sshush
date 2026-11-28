@@ -48,6 +48,8 @@ func writeE2EConfigWithServer(t *testing.T, dir, socketPath, vaultPath string, k
 		b.WriteString("\n[vault]\n")
 		b.WriteString(fmt.Sprintf("vault_path = %q\n", vaultPath))
 	}
+	// Before [server], which tests add to at the end of the file.
+	b.WriteString(fmt.Sprintf("\n[log]\nfile = %q\n", filepath.Join(dir, "agent.log")))
 	if serverPort > 0 || authorizedKeysPath != "" || hostKeyPath != "" {
 		b.WriteString("\n[server]\n")
 		if serverPort > 0 {

@@ -210,6 +210,32 @@ CLI overrides: `-s` / `--socket` overrides `[agent].socket_path`; `--shell` (on 
 
 When `[agent].type` is not `"vault"`, `[vault].vault_path` is optional and used only by `sshush vault` subcommands. The daemon ignores it and loads from `key_paths` instead.
 
+## `[log]`
+
+The agent records what it is asked to do: which program asked, the way it reached the agent, the key, and how it went. Read it with `sshush logs`, follow it with `sshush logs -f`, or use the TUI's or tray's Activity page. Every key is optional. Changes to the file apply when the agent restarts. The tray can also change the level while the agent runs, which is always recorded, even when that turns the log off.
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `level` | `"info"` records signatures, keys added, removed, loaded and unloaded, locking and unlocking. `"debug"` adds listings, extension calls, and connections opening and closing. `"off"` records nothing | `"info"` |
+| `file` | Where it goes. A relative path is from the config file's directory | `~/.config/sshush/agent.log` |
+| `max_size_mb` | Size the file is rotated at: it becomes `agent.log.1`, the one before that `agent.log.2`, and so on | `10` |
+| `keep` | How many rotated files are kept | `3` |
+| `list_requests` | Also record key listings at `"info"`. ssh makes one for every connection | `false` |
+| `event_log` | Also write to the Windows Event Log: Application, source `sshush`. The source is not registered, as that needs an administrator, so Event Viewer adds a line saying it has no description | `false` |
+
+```sh
+sshush logs                            # the last 50 events
+sshush logs -f                         # and what comes next
+sshush logs --since 1h --via wsl       # what came from WSL in the last hour
+sshush logs --key SHA256:AbC… --json   # one key's events, as JSON lines
+```
+
+What is signed, signatures, passphrases and private keys are never recorded. Key comments and fingerprints, program paths and account names are. The file and its rotated copies are readable only by you. The tray's own polling is left out at every level.
+
+`via` is `pipe`, `unix`, `pageant`, `cygwin`, `wsl` or `forwarded`. `host` is the fingerprint of the server's host key, when OpenSSH 8.9 or later gave it. A program in WSL is named when the sshush there and the one on Windows are both recent enough; otherwise it shows as `wsl` with no program, or as `sshush.exe`.
+
+In WSL with `type = "windows"`, `sshush logs` shows what the Windows agent remembers (its last 500 events), as the file is on the Windows side.
+
 ## `[server]`
 
 The TCP SSH server runs in a **separate daemon process** (not inside the agent). Start it with `sshush server` (or `sshush serve`), stop it with `sshush server stop`. It uses the same config file; no second config. It is **off until you enable it** — see [Enabling the server](#enabling-the-server).

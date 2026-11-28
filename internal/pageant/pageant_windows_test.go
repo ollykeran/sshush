@@ -9,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	sshagent "golang.org/x/crypto/ssh/agent"
 	"golang.org/x/sys/windows"
 )
 
@@ -64,7 +65,9 @@ func TestServe_answersAPageantClient(t *testing.T) {
 	if windowExists() {
 		t.Skip("another program already answers as Pageant on this machine")
 	}
-	if got := Serve(keyringWith(t, 3, "pageant"), io.Discard); got != Serving {
+	keyring := keyringWith(t, 3, "pageant")
+	var asked uint32 // written on the window's thread while askPageant waits for it
+	if got := Serve(func(pid uint32) sshagent.Agent { asked = pid; return keyring }, io.Discard); got != Serving {
 		t.Fatalf("Serve = %v, want Serving", got)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -89,8 +92,12 @@ func TestServe_answersAPageantClient(t *testing.T) {
 		t.Fatalf("%d keys, want 3", n)
 	}
 
+	if asked != windows.GetCurrentProcessId() {
+		t.Errorf("the request was put down to process %d, want this one, %d", asked, windows.GetCurrentProcessId())
+	}
+
 	// With the window taken, a second Serve leaves it be.
-	if got := Serve(keyringWith(t, 1, ""), io.Discard); got != Taken {
+	if got := Serve(func(uint32) sshagent.Agent { return keyring }, io.Discard); got != Taken {
 		t.Fatalf("second Serve = %v, want Taken", got)
 	}
 }

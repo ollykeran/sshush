@@ -65,6 +65,9 @@ type Config struct {
 	EncryptedKeys string
 	Theme         ThemeSection
 
+	// Log is [log]: the agent's record of what it was asked.
+	Log LogConfig
+
 	ServerListenPort     int64  // From [server].listen_port.
 	ServerAuthorizedKeys string // From [server].authorized_keys.
 	ServerHostKey        string // From [server].host_key.
@@ -96,6 +99,7 @@ type configDocument struct {
 	Agent  agentSection  `toml:"agent"`
 	Vault  vaultSection  `toml:"vault"`
 	Server serverSection `toml:"server"`
+	Log    *logSection   `toml:"log,omitempty"`
 	Theme  ThemeSection  `toml:"theme"`
 }
 
@@ -156,6 +160,7 @@ type configDocumentThemePreset struct {
 	Agent  agentSection  `toml:"agent"`
 	Vault  vaultSection  `toml:"vault"`
 	Server serverSection `toml:"server"`
+	Log    *logSection   `toml:"log,omitempty"`
 	Theme  struct {
 		Name string `toml:"name"`
 	} `toml:"theme"`
@@ -183,7 +188,7 @@ func toDocument(cfg Config) configDocument {
 	if a.KeyPaths == nil {
 		a.KeyPaths = []string{}
 	}
-	doc := configDocument{Agent: a, Theme: cfg.Theme}
+	doc := configDocument{Agent: a, Log: logForFile(cfg.Log), Theme: cfg.Theme}
 	if cfg.VaultPath != "" {
 		doc.Vault = vaultSection{VaultPath: cfg.VaultPath}
 	}
@@ -207,6 +212,7 @@ func (d configDocument) toPresetDocument(name string) configDocumentThemePreset 
 		Agent:  d.Agent,
 		Vault:  d.Vault,
 		Server: d.Server,
+		Log:    d.Log,
 		Theme: struct {
 			Name string `toml:"name"`
 		}{Name: name},
@@ -272,6 +278,14 @@ func LoadConfig(path string) (Config, error) {
 	cfg.ServerAuthorizedKeys = utils.ExpandHomeDirectory(cfg.ServerAuthorizedKeys)
 	cfg.ServerHostKey = utils.ExpandHomeDirectory(cfg.ServerHostKey)
 	cfg.ServerShell = utils.ExpandHomeDirectory(cfg.ServerShell)
+	cfg.Log.File = utils.ExpandHomeDirectory(cfg.Log.File)
+	if cfg.Log.File != "" && !filepath.IsAbs(cfg.Log.File) {
+		absConfigPath, err := filepath.Abs(path)
+		if err != nil {
+			absConfigPath = path
+		}
+		cfg.Log.File = filepath.Clean(filepath.Join(filepath.Dir(absConfigPath), cfg.Log.File))
+	}
 	cfg.ServerLogFile = utils.ExpandHomeDirectory(cfg.ServerLogFile)
 	for i, p := range cfg.KeyPaths {
 		cfg.KeyPaths[i] = utils.ExpandHomeDirectory(p)
@@ -374,7 +388,13 @@ func documentToConfig(doc *configDocument) (Config, error) {
 		// Nor here: the keys are the Windows agent's, and the daemon only relays to it.
 	}
 
+	logCfg, err := logFromFile(doc.Log)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
+		Log:                  logCfg,
 		SocketPath:           doc.Agent.SocketPath,
 		KeyPaths:             doc.Agent.KeyPaths,
 		AgentType:            doc.Agent.Type,

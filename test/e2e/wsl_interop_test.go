@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ollykeran/sshush/internal/agent"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
@@ -283,6 +285,21 @@ func TestE2E_WSL_SignsThroughTheRelay(t *testing.T) {
 	}
 	if err := keys[0].Verify(data, sig); err != nil {
 		t.Fatalf("verify signature: %v", err)
+	}
+
+	// The Windows agent's log names the program in the distro, not the relay.
+	stdout, stderr, code := r.windows(nil, "logs", "--json", "--via", "wsl")
+	var e agent.Event
+	if code != 0 || json.Unmarshal([]byte(stdout), &e) != nil {
+		t.Fatalf("sshush.exe logs: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
+	}
+	self, _ := os.Executable()
+	if e.Op != agent.EventSign || e.PID != uint32(os.Getpid()) || e.Exe != self || e.Remote != os.Getenv("WSL_DISTRO_NAME") {
+		t.Errorf("the Windows agent recorded %+v, want a signature for %s", e, self)
+	}
+	// sshush in the distro reads that log through the relay.
+	if stdout, stderr, code := r.linux(nil, "logs", "--via", "wsl"); code != 0 || !strings.Contains(stdout, "wsl-sign") {
+		t.Errorf("logs in the distro: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
 	}
 }
 

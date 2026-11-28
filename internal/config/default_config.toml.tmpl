@@ -70,6 +70,28 @@ pageant_emulation = true
 # "debug" adds the commands sessions run and requests refused quietly. Unset: "info".
 # log_level = "info"
 
+# [log]
+# The agent's own log: which program used which key, and how it went. Read it with
+# 'sshush logs', or 'sshush logs -f' to follow it. Nothing that was signed, and no
+# passphrase or private key, is ever written to it. Changes apply on restart.
+#
+# "info" records signatures, keys added and removed, locking and unlocking; "debug"
+# adds listings, extension calls and connections; "off" records nothing. Unset: "info".
+# level = "info"
+#
+# Where it goes. Unset: this path.
+# file = {{ printf "%q" .AgentLogFile }}
+#
+# Size in MB the file is rotated at, and how many rotated files are kept.
+# max_size_mb = 10
+# keep = 3
+#
+# Also record key listings at "info": ssh makes one for every connection.
+# list_requests = false
+#
+# Also write to the Windows Event Log (Application, source "sshush").
+# event_log = false
+
 [theme]
 name = "default"
 no_color = false

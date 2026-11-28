@@ -120,6 +120,7 @@ func writeE2EConfig(t *testing.T, dir, socketPath, vaultPath string, keyPaths []
 		b.WriteString("\n[vault]\n")
 		b.WriteString(fmt.Sprintf("vault_path = %q\n", vaultPath))
 	}
+	b.WriteString(fmt.Sprintf("\n[log]\nfile = %q\n", filepath.Join(dir, "agent.log")))
 	body := b.String()
 	if err := os.WriteFile(configPath, []byte(body), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)

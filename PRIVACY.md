@@ -10,6 +10,7 @@ sshush reads and writes these files on your own machine, and nowhere else:
 
 - your SSH keys, and the encrypted key vault if you create one;
 - its configuration (`~/.config/sshush`), pidfile and logs;
+- a log of what the agent was asked to do (`~/.config/sshush/agent.log`): the program that asked, the key's fingerprint and comment, and the time, but never what was signed, a passphrase or a private key. Set `[log].level = "off"` to keep none;
 - `~/.ssh/config` and your shell or PowerShell profile, only when you run the setup that adds sshush to them.
 
 Your private keys are never sent anywhere. The agent answers only programs on your computer that connect to its socket or named pipe.
