@@ -59,6 +59,7 @@ const (
 	idMainTabKeys
 	idMainTabVault
 	idMainTabSettings
+	idMainTabActivity
 	idMainTabLine
 	idMainCreateVault
 	idVaultTitle
@@ -157,6 +158,8 @@ var buttonGlyphs = map[uint16]rune{
 	idMainCreateVault: 0xE8F4, // NewFolder
 	idVaultPasswd:     0xE8D7, // Permissions: a key
 	idVaultRecovery:   0xE895, // Sync
+	idActOpenLog:      0xE8E5, // OpenFile
+	idMainLogPanel:    0xE90D, // DockRight
 }
 
 // hasGlyph reports whether the button id shows an icon.
@@ -213,6 +216,7 @@ func mainTemplate() []uint16 {
 		// tab control does not. A line runs under them.
 		{style: stop | wsGroup | bsOwnerDraw, id: idMainTabKeys, class: classButton, text: "&Keys"},
 		{style: stop | bsOwnerDraw, id: idMainTabVault, class: classButton, text: "&Vault"},
+		{style: stop | bsOwnerDraw, id: idMainTabActivity, class: classButton, text: "Activity"},
 		{style: stop | bsOwnerDraw, id: idMainTabSettings, class: classButton, text: "Settin&gs"},
 		label(idMainTabLine, 0, ""),
 		// The Keys page's command bar. Add ends the tabs' group.
@@ -275,11 +279,13 @@ func mainTemplate() []uint16 {
 		hiddenBtn(idVaultBackup, "&Back up…"),
 		hiddenBtn(idVaultImport, "Import…"),
 	)
+	items = append(items, activityTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, settingsTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, []dlgItem{
 		// Status and footer.
 		label(idMainStatus, ssEndEllipsis, ""),
 		btn(idMainSelftest, "Run s&elftest"),
+		btn(idMainLogPanel, "Show log"),
 		label(idMainVersion, ssEndEllipsis, ""),
 	}...)
 	style := uint32(wsPopup | wsCaption | wsSysMenu | wsMinimizeBox | wsMaximizeBox | wsThickFrame | wsClipChildren |
@@ -324,6 +330,10 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		list(idSetKeysList),
 		btn(idSetKeysAdd, "Add files…"),
 		btn(idSetKeysRemove, "Remove"),
+		label(idLogHeader, ssEndEllipsis, "Logging"),
+		label(idLogLevelLabel, ssEndEllipsis, "Record what the agent does"),
+		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idLogLevel, class: classComboBox},
+		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idLogShow, class: classButton, text: "Show the log beside this window"},
 		label(idSetDirsHeader, ssEndEllipsis, "Search folders"),
 		label(idSetDirsCaption, ssEndEllipsis, ""),
 		list(idSetDirsList),

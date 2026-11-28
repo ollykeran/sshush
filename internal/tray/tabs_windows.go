@@ -49,6 +49,8 @@ func tabPage(id uint16) int {
 		return pageKeys
 	case idMainTabVault:
 		return pageVault
+	case idMainTabActivity:
+		return pageActivity
 	case idMainTabSettings:
 		return pageSettings
 	}
