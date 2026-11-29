@@ -31,6 +31,10 @@ func runTests(m *testing.M) int {
 	defer func() { _ = os.RemoveAll(dir) }()
 	_ = os.Setenv("SSHUSH_CONFIG", filepath.Join(dir, "config.toml"))
 	_ = os.Unsetenv(config.ProfileEnv)
+	// Text input waits 2 seconds, after some dialogs for every one, for what
+	// serves it on the user's desktop and never will on the tests'. For the
+	// whole process: a test's goroutine, on any thread, sends to the dialogs.
+	testImmDisableIME.Call(^uintptr(0))
 	forbidOS()
 	return m.Run()
 }
