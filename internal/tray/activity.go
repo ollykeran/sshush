@@ -24,12 +24,16 @@ const (
 	idActList
 	idActNotify
 	idActNotifyMarked
+	idActAskLabel
+	idActAsk
+	idActAskHello
+	idActGrants
 )
 
 // activityPage holds every control on the Activity page.
 var activityPage = func() map[uint16]bool {
 	m := map[uint16]bool{}
-	for id := uint16(idActFilterLabel); id <= idActNotifyMarked; id++ {
+	for id := uint16(idActFilterLabel); id <= idActGrants; id++ {
 		m[id] = true
 	}
 	return m
@@ -76,6 +80,10 @@ func requestLabel(e agent.Event) string {
 		return "List keys"
 	case agent.EventLogLevel:
 		return "Log level"
+	case agent.EventApproval:
+		return "Approval: " + audit.Clean(e.Detail)
+	case agent.EventKeyPolicy:
+		return "Key policy"
 	case agent.EventOpen:
 		return "Connect"
 	case agent.EventClose:
@@ -279,8 +287,17 @@ func activityLayout(out map[uint16]box, body box, m layoutMetrics) {
 	bottom := body.y + body.h
 	out[idActNotifyMarked] = box{body.x, bottom - s(24), body.w, s(24)}
 	out[idActNotify] = box{body.x, bottom - s(48), body.w, s(24)}
+	// What is asked before a key is used, in a row over them.
+	askY := bottom - s(48) - gap - btnH
+	gw := k.nat(idActGrants, 90)
+	out[idActGrants] = box{body.x + body.w - gw, askY, gw, btnH}
+	alw, acw := min(k.nat(idActAskLabel, 150), s(170)), s(160)
+	out[idActAskLabel] = box{body.x, askY + (btnH-s(lyLabelH))/2, alw, s(lyLabelH)}
+	out[idActAsk] = box{body.x + alw + gap, askY + (btnH-s(lyFieldH))/2, acw, s(160)}
+	hx := body.x + alw + acw + 2*gap
+	out[idActAskHello] = box{hx, askY + (btnH-s(24))/2, max(body.x+body.w-gw-gap-hx, 0), s(24)}
 	listY := body.y + btnH + gap
-	out[idActList] = box{body.x, listY, body.w, max(bottom-s(48)-gap-listY, 0)}
+	out[idActList] = box{body.x, listY, body.w, max(askY-gap-listY, 0)}
 }
 
 // activityTemplate is the Activity page's controls, hidden until its tab is
@@ -294,6 +311,10 @@ func activityTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: idActFilter, class: classEdit},
 		btn(idActOpenLog, "Open log file"),
 		{style: wsChild | wsTabStop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idActList, className: classListView},
+		label(idActAskLabel, ssEndEllipsis, "Ask before a key is used"),
+		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idActAsk, class: classComboBox},
+		check(idActAskHello, "Verify with Windows Hello"),
+		btn(idActGrants, "Allowed…"),
 		check(idActNotify, "Notify when a key is used"),
 		check(idActNotifyMarked, "Only for keys marked “Notify when used” (right-click one on the Keys tab)"),
 	}

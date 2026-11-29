@@ -70,6 +70,8 @@ type tray struct {
 	policy   LockPolicy
 	notify   NotifyPolicy // under policyMu too; see activity.go
 	activity activityLog
+	// approvals is what waits in the agent for the user; see approval.go.
+	approvals approvalQueue
 }
 
 func (t *tray) ready() {
@@ -79,6 +81,7 @@ func (t *tray) ready() {
 	systray.SetOnTapped(t.openMain)
 	t.watchForLeaving()
 	t.watchActivity()
+	t.watchApprovals()
 	if t.openOnReady {
 		t.openMain()
 	}

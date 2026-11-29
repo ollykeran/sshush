@@ -168,6 +168,12 @@ func (w *mainWindow) initActivity() {
 	procSendMessageW.Call(list, lvmSetImageList, lvsilSmall, w.appImages)
 	w.appIcons = map[string]int32{}
 
+	for _, m := range approvalModes {
+		text, _ := windows.UTF16PtrFromString(m.label)
+		procSendMessageW.Call(control(w.hwnd, idActAsk), cbAddString, 0, uintptr(unsafe.Pointer(text)))
+	}
+	w.showApproval()
+
 	p := w.t.notifyPolicy()
 	procSendMessageW.Call(control(w.hwnd, idActNotify), bmSetCheck, boolArg(p.On), 0)
 	procSendMessageW.Call(control(w.hwnd, idActNotifyMarked), bmSetCheck, boolArg(p.MarkedOnly), 0)
@@ -261,7 +267,11 @@ func (w *mainWindow) activityCommand(id, code uint16) bool {
 	switch {
 	case id == idActFilter && code == enChange:
 		w.fillActivity()
+	case id == idActAsk && code == cbnSelChange, id == idActAskHello && code == bnClicked:
+		w.approvalChanged()
 	case code != bnClicked:
+	case id == idActGrants:
+		w.showGrants()
 	case id == idActOpenLog:
 		w.openLogFile()
 	case id == idActNotify || id == idActNotifyMarked:

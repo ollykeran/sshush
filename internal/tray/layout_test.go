@@ -131,7 +131,7 @@ func pageOfControl(id uint16) int {
 }
 
 func isDropDown(id uint16) bool {
-	return id == idMainTheme || id == idAutoLockIdle || id == idSetType || id == idLogLevel
+	return id == idMainTheme || id == idAutoLockIdle || id == idSetType || id == idActAsk || id == idLogLevel
 }
 
 func TestFooterGivesWayToSelftest(t *testing.T) {

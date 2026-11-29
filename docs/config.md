@@ -236,6 +236,28 @@ What is signed, signatures, passphrases and private keys are never recorded. Key
 
 In WSL with `type = "windows"`, `sshush logs` shows what the Windows agent remembers (its last 500 events), as the file is on the Windows side.
 
+## `[approval]`
+
+Asks you before a program uses a key. Off unless you turn it on, apart from keys that say themselves that they must be asked about. Changes apply when the agent restarts.
+
+| Option | Values | Default |
+|--------|--------|---------|
+| `mode` | `off`; `new-app` (ask the first time each program uses each key); `every-use` | `off` |
+| `method` | `click`; `hello` (Windows only: Windows Hello also verifies you) | `click` |
+| `remember` | how long an answer holds that does not say: `once`, `15m`, `1h`, `until-lock` | `until-lock` |
+| `headless` | what happens while nothing is running that can ask: `deny`, `allow` | `deny` |
+
+The tray, the TUI and `sshush approve --watch` ask, whichever are running. A request that is not answered in 30 seconds is denied, as is one while 8 others wait. Through the Pageant window, other Pageant programs wait while one is being asked about.
+
+- **What a remembered answer covers**: one key, for one program started by the same chain of programs (`ssh.exe ← git.exe ← Code.exe`), as nearly anything can run `ssh`. A program whose file has changed is asked about again. "Any program" covers every program on the machine, but never a forwarded connection.
+- **When it ends**: when its time is up, when the agent is locked or stops, and, while the tray runs, when Windows locks or sleeps. `sshush grants` lists what is remembered, and `sshush grants --revoke` takes it back.
+- **Per key**: `ssh-add -c` or `sshush add -C` asks before every use of the key, whatever `mode` is, and remembers nothing. (`-c` is `--config` in sshush.) `sshush policy` changes that for a loaded key, and says what becomes of requests over a forwarded connection: `--forward allow|deny|ask`, and `--host` for the only host keys it may sign in to. A vault keeps these; in keys mode they last until the agent stops. Such keys are refused while nothing can ask, even with `headless = "allow"`.
+- **Forwarding** is known only where OpenSSH (8.9 and later) announces it.
+
+**What it protects against.** It stops keys being used without your knowing, by a program or a host that just asks the agent. A program you allow can go on using the key for as long as you said. It is not a barrier against malware that runs as you and knows sshush: that can run `sshush approve` itself. With `method = "hello"` it cannot, as the agent itself has Windows Hello verify you, but it could still edit this file, or change a key's policy. The tray's dialog takes no answer injected by another program; the on-screen keyboard and other assistive input count as that too, and `sshush approve` takes their place.
+
+`[agent].default_lifetime` (such as `"8h"`) forgets a key that long after it is loaded, unless it was added with a lifetime of its own. It counts for `key_paths` too. In a vault it applies to keys loaded for the session only, and unloads them: they stay in the vault.
+
 ## `[server]`
 
 The TCP SSH server runs in a **separate daemon process** (not inside the agent). Start it with `sshush server` (or `sshush serve`), stop it with `sshush server stop`. It uses the same config file; no second config. It is **off until you enable it** — see [Enabling the server](#enabling-the-server).

@@ -20,6 +20,7 @@ const (
 	idMenuImportPageant
 	idMenuExportPPK
 	idMenuNotify
+	idMenuConfirm
 )
 
 // addMenu drops the Add button's menu: a key file, or keys from another agent.

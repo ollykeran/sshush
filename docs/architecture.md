@@ -21,6 +21,8 @@ High-level package layout and data flow. For detailed TUI architecture, see [TUI
 - **internal/server** – The TCP SSH server: public-key auth against a file or the agent, optional password auth against the vault's passphrase, and the shell or remote command each session runs, on a pty or over pipes, all logged to a file
 - **internal/secfile** – Files and directories only the current user can read: a file mode on Unix, an access list on Windows
 - **internal/sshushd** – Daemon start/stop/reload control, and what the daemon serves for each `[agent].type`
+- **internal/approval** – Decides whether a key may be used: rules, remembered answers, and asking the user (see [Config](config.md#approval))
+- **internal/winhello** – Has Windows Hello verify the user
 - **internal/audit** – The agent's log: recent events in memory, a private rotating file of JSON lines, and optionally the Windows Event Log (see [Config](config.md#log))
 - **internal/transport** – Dialling and listening on the agent endpoint: a Unix socket, or a named pipe on Windows (see [Windows](windows.md)), and identifying the process at the other end
 - **internal/style** – Styled terminal output
@@ -199,6 +201,14 @@ Every connection gets its own wrapper around the one shared agent (`agent.WithCl
 | Forwarded | `forwarded` | OpenSSH's `session-bind@openssh.com`, 8.9 and later |
 
 The client says who to show the user. It is no proof: another process of the same user can imitate one. Two rules do lean on it. `OpClientInfo` is believed only of an sshush program, and only as a connection's first request. `OpEvents`, the long poll that `sshush logs -f`, the TUI and the tray read events through, is answered only to sshush programs and never over a forwarded connection, so that a remote host cannot read the history. `OpSetLogLevel`, which changes the level while the agent runs, follows the same rule, and is recorded whatever the level. An ssh too old to announce forwarding is not an sshush program, so it is refused too.
+
+## Approval
+
+The same wrapper puts every request to sign to an `agent.Approver` (`internal/approval.Broker`) before the agent sees it. The broker applies the rules (`approval.Decide`: the key's `agent.KeyPolicy`, then `[approval].mode`), then what it remembers, and otherwise parks the request until a front end answers it or it times out. A wrapper with no approver refuses a key that must be asked about, so there is no way in that skips it.
+
+Front ends follow what waits with `OpApprovals`, a long poll, and answer with `OpApprove`. Holding that poll open is what counts as listening. With Windows Hello the broker does the verifying itself, after the answer, so it does not depend on what a front end says. These operations follow the rule of `OpEvents`, and answers, revocations and policy changes are recorded.
+
+A destination host is believed only when the host's signature over the session ID verifies and that session ID is the one in the data to be signed.
 
 ## Daemon startup
 

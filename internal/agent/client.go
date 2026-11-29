@@ -31,6 +31,9 @@ type Client struct {
 	// the distro for ViaWSL, the fingerprint of the host the agent is
 	// forwarded to for ViaForwarded.
 	Remote string `json:"remote,omitempty"`
+	// Parents is the programs that started the client, nearest first, a line
+	// each, when they were looked up (see [Client.WithParents]).
+	Parents string `json:"parents,omitempty"`
 }
 
 // ClientOf identifies the process that connected conn, accepted from the
@@ -52,6 +55,37 @@ func ClientFor(via string, p transport.Peer) Client {
 // is, or "" when it is not known.
 func (c Client) App() string {
 	return c.Exe[strings.LastIndexAny(c.Exe, `/\`)+1:]
+}
+
+// maxParents is the longest Parents there is: it must leave the rest of the
+// client room in [MaxClientInfo].
+const maxParents = 1500
+
+// WithParents is c with Parents filled in, for a process on this machine.
+func (c Client) WithParents() Client {
+	c.Parents = ""
+	for _, exe := range transport.Ancestors(c.PID) {
+		if len(c.Parents)+len(exe)+1 > maxParents {
+			break
+		}
+		if c.Parents != "" {
+			c.Parents += "\n"
+		}
+		c.Parents += exe
+	}
+	return c
+}
+
+// Chain is the file names of the client's program and of those that started
+// it, nearest first.
+func (c Client) Chain() []string {
+	var names []string
+	for _, exe := range append([]string{c.Exe}, strings.Split(c.Parents, "\n")...) {
+		if name := (Client{Exe: exe}).App(); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 var ownExe = sync.OnceValue(func() string {

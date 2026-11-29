@@ -117,7 +117,7 @@ func (w *Windows) Serve(ctx context.Context, conn net.Conn) {
 	args := []string{"relay"}
 	var preamble []byte
 	if w.takesClientInfo(ctx) {
-		c := agent.ClientOf(conn)
+		c := agent.ClientOf(conn).WithParents()
 		c.Via, c.Remote = agent.ViaWSL, os.Getenv("WSL_DISTRO_NAME")
 		args = append(args, "--client-info")
 		preamble = EncodeClientInfo(c)

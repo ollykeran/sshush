@@ -383,6 +383,9 @@ type MainState struct {
 	Keys []*sshagent.Key
 	// Pending is the key files such an agent could not load.
 	Pending []agent.PendingKey
+	// Policies is what must be asked before keys are used, by fingerprint;
+	// nil when the agent does not say: it is locked, or keeps none.
+	Policies map[string]agent.KeyPolicy
 	// KeyFiles maps the fingerprints of the files in [agent].key_paths to
 	// the files, for an agent that is not a vault.
 	KeyFiles map[string]string
@@ -419,6 +422,12 @@ func ProbeMain(env vaultops.Env) MainState {
 	s := MainState{Managed: !env.AgentUnmanaged}
 	if snap := Probe(env.SocketPath); snap.Err == nil {
 		s.Reachable, s.Backend, s.Keys, s.Pending = true, snap.Backend, snap.Keys, snap.Pending
+	}
+	if s.Reachable && s.Backend.SpeaksOps {
+		if session, err := agent.Open(env.SocketPath); err == nil {
+			s.Policies, _ = session.KeyPolicies()
+			session.Close()
+		}
 	}
 	if s.Reachable && !s.isVault() {
 		s.KeyFiles = keyFiles()
