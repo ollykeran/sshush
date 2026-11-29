@@ -352,15 +352,29 @@ func TestChecks(t *testing.T) {
 		}, OK, "Ubuntu: uses this agent", ""},
 		{"not installed", "wsl.distros", func(f *fake, o *Options) {
 			f.programs["wsl.exe"], f.running, f.probe = "wsl.exe", "Ubuntu\n", "version \nconfig\n"
-		}, OK, "not installed", ""},
+		}, OK, "is not set up", ""},
+		{"set up with the relay", "wsl.distros", func(f *fake, o *Options) {
+			f.programs["wsl.exe"], f.running = "wsl.exe", "Ubuntu\n"
+			f.probe = "version \nrelay sshush-wsl-relay " + version.Version + "\nanswers 0\nstatus {\"transport\":\"vsock\"}\nconfig\n"
+		}, OK, "uses this agent by vsock", ""},
+		{"old relay", "wsl.distros", func(f *fake, o *Options) {
+			f.programs["wsl.exe"], f.running = "wsl.exe", "Ubuntu\n"
+			f.probe = "version \nrelay sshush-wsl-relay 0.0.1\nanswers 0\nstatus {\"transport\":\"mux\"}\nconfig\n"
+		}, Warn, "sshush wsl setup Ubuntu", ""},
 		{"relay is down", "wsl.distros", func(f *fake, o *Options) {
 			f.programs["wsl.exe"], f.running = "wsl.exe", "Ubuntu\n"
 			f.probe = "version sshush " + version.Version + "\nanswers 2\nconfig\n[agent]\ntype = \"windows\"\n"
 		}, Warn, "sshush start", ""},
 		{"other version", "wsl.distros", func(f *fake, o *Options) {
 			f.programs["wsl.exe"], f.running = "wsl.exe", "Ubuntu\n"
-			f.probe = "version sshush 0.0.1\nanswers 1\nconfig\n[agent]\ntype = \"windows\"\n"
+			f.probe = "version sshush 0.0.1\nanswers 0\nconfig\n[agent]\ntype = \"windows\"\n"
 		}, Warn, "0.0.1", ""},
+
+		{"not in WSL", "wsl.relay", nil, Skip, "", ""},
+		{"by vsock", "wsl.relay", relays("vsock", version.Version), OK, "by vsock", ""},
+		{"another version on Windows", "wsl.relay", relays("mux", "9.9.9"), Warn, "9.9.9", ""},
+		{"slow", "wsl.relay", relays("exec", ""), Warn, "for each connection", ""},
+		{"nothing works", "wsl.relay", relays("none", ""), Warn, "windows_transport", ""},
 
 		{"absent", "ide.vscode", nil, Skip, "", ""},
 		{"Git's ssh", "ide.vscode", func(f *fake, o *Options) {
@@ -499,5 +513,31 @@ func TestParseProbeConfigThatIsNotTOML(t *testing.T) {
 	}
 	if d := parseProbe("Ubuntu", "version sshush 1\nconfig\n"); !d.CanSetUp() {
 		t.Errorf("a distro with no config cannot be set up: %+v", d)
+	}
+}
+
+// relays sets the machine up as a distro whose relay reaches Windows by
+// transport, where the sshush is version windows.
+func relays(transport, windows string) func(*fake, *Options) {
+	return func(f *fake, o *Options) {
+		f.os = "linux"
+		o.Config.AgentType = config.AgentTypeWindows
+		o.SocketPath = "/home/me/s.sock"
+		f.files["/home/me/s.sock.relay.json"] = `{"version":"` + version.Version + `","transport":"` + transport + `","windows":"` + windows + `"}`
+	}
+}
+
+func TestDistroCanSetUp(t *testing.T) {
+	for probe, want := range map[string]bool{
+		"version \nconfig\n": true,
+		"version \nrelay sshush-wsl-relay " + version.Version + "\nanswers 0\nconfig\n": false,
+		"version \nrelay sshush-wsl-relay 0.0.1\nanswers 0\nconfig\n":                   true,
+		"version \nconfig\n[agent]\ntype = \"keys\"\n":                                  false,
+		"version sshush 1\nanswers 0\nconfig\n[agent]\ntype = \"windows\"\n":            false,
+		"version sshush 1\nanswers 0\nconfig\n[agent]\ntype = \"vault\"\n":              false,
+	} {
+		if d := parseProbe("Ubuntu", probe); d.CanSetUp() != want {
+			t.Errorf("%q: CanSetUp = %v (%s)", probe, d.CanSetUp(), d.State())
+		}
 	}
 }

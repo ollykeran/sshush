@@ -32,6 +32,8 @@ const (
 	fakeStartedEnv = "SSHUSH_BRIDGE_FAKE_STARTED" // file "start" creates to show it ran
 	fakeStartFails = "SSHUSH_BRIDGE_FAKE_START_FAILS"
 	fakeOldEnv     = "SSHUSH_BRIDGE_FAKE_OLD" // set: one from before --client-info
+	fakeMuxEnv     = "SSHUSH_BRIDGE_FAKE_MUX" // set: one that knows --mux
+	fakePIDEnv     = "SSHUSH_BRIDGE_FAKE_PID" // file "relay --mux" writes its PID to, when set
 	fakeLogEnv     = "SSHUSH_BRIDGE_FAKE_LOG" // file each run appends its command to, when set
 )
 
@@ -50,6 +52,9 @@ func fakeSSHush(args []string) int {
 		if os.Getenv(fakeOldEnv) == "" {
 			fmt.Println("  --client-info")
 		}
+		if os.Getenv(fakeMuxEnv) != "" {
+			fmt.Println("  --mux")
+		}
 		return 0
 	}
 	if logPath := os.Getenv(fakeLogEnv); logPath != "" {
@@ -63,6 +68,24 @@ func fakeSSHush(args []string) int {
 	}
 	switch args[0] {
 	case "relay":
+		if len(args) > 1 && args[1] == "--mux" {
+			if p := os.Getenv(fakePIDEnv); p != "" {
+				if err := os.WriteFile(p, []byte(fmt.Sprint(os.Getpid())), 0o600); err != nil {
+					return 3
+				}
+			}
+			err := ServeMux(fakeStdio{os.Stdin, os.Stdout}, Hello{Version: "fake"}, func(c agent.Client) (io.ReadWriteCloser, error) {
+				conn, err := transport.Dial(os.Getenv(fakeAgentEnv))
+				if err != nil {
+					return nil, err
+				}
+				return conn, agent.AnnounceClient(conn, c)
+			})
+			if err != nil {
+				return 1
+			}
+			return 0
+		}
 		conn, err := transport.Dial(os.Getenv(fakeAgentEnv))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "no agent is running at the fake pipe")
@@ -94,6 +117,11 @@ func fakeSSHush(args []string) int {
 		return 0
 	}
 	return 2
+}
+
+type fakeStdio struct {
+	io.Reader
+	io.WriteCloser
 }
 
 // fakeWindows points the bridge at this test binary acting as sshush.exe.

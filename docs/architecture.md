@@ -7,8 +7,12 @@ High-level package layout and data flow. For detailed TUI architecture, see [TUI
 - **cmd/sshush** – CLI entry point
 - **cmd/sshushd** – Daemon entry point (runs the agent)
 - **internal/agent** – SSH agent protocol: serving it over a Unix socket (a named pipe on Windows), and `Session`, the single client entry point for reaching a running agent
+- **cmd/sshush-wsl-relay** – The relay alone, for a WSL distro with no sshush; comes with the Windows build, and `sshush wsl setup` puts it there
+- **internal/bridge** – The relay from a WSL distro to the agent on Windows: choosing a transport, and the mux protocol that carries many connections over one stream
+- **internal/hvsock** – The Hyper-V socket transport: the listener on Windows, the dialer in WSL, and the challenge between them
+- **internal/wslsetup** – Setting distros up from Windows, for the CLI and the tray
 - **internal/doctor** – Checks for what keeps ssh from using the agent, and their fixes, over a `System` interface that tests fake; the CLI, TUI and tray each show them
-- **internal/cli** – Cobra commands (start, stop, reload, list, add, remove, lock, unlock, selftest, doctor, create, edit, export, find, validate, generate, vault, server, relay, theme, tui, completion, version)
+- **internal/cli** – Cobra commands (start, stop, reload, list, add, remove, lock, unlock, selftest, doctor, create, edit, export, find, validate, generate, vault, server, relay, wsl, theme, tui, completion, version)
 - **internal/config** – Config load, default creation, shell rc setup
 - **internal/clipboard** – Copying text to the system clipboard
 - **internal/editcomment** – Editing a key comment in `$EDITOR` through a temp file
@@ -130,7 +134,7 @@ The listing is SSH wire data in which each identity is its own length-prefixed r
 
 ### One agent for Windows and WSL
 
-`[agent].type = "windows"` is for an sshush inside WSL. Neither a named pipe nor a Unix socket crosses the WSL boundary, but a process does: a Linux process can start a Windows one and talk to it over stdin and stdout. So `sshushd` in the distro listens on its Unix socket as usual and, instead of answering from a keyring, hands each connection to a freshly started `sshush.exe relay` (`internal/bridge`), which copies between its stdio and the Windows agent's pipe. The agent protocol passes through untouched; the Linux daemon holds no key and no unlock.
+`[agent].type = "windows"` is for an sshush inside WSL. Neither a named pipe nor a Unix socket crosses the WSL boundary, but a Hyper-V socket does under WSL2, and so does a process: a Linux process can start a Windows one and talk to it over stdin and stdout. So `sshushd` in the distro listens on its Unix socket as usual and, instead of answering from a keyring, passes each connection on (`internal/bridge`): to the Windows daemon's Hyper-V socket, or to an `sshush.exe relay`, which copies between its stdio and the Windows agent's pipe. The agent protocol passes through untouched; the Linux daemon holds no key and no unlock.
 
 ```mermaid
 flowchart LR
@@ -141,7 +145,7 @@ flowchart LR
     lc --> us --> ld
   end
   subgraph windows ["Windows"]
-    rl["sshush.exe relay<br/>one per connection"]
+    rl["sshush.exe relay<br/>one for all, or the Hyper-V socket"]
     np(["named pipe, by default<br/>//./pipe/openssh-ssh-agent"])
     wd["sshushd.exe<br/>keyring or vault"]
     wc["ssh.exe, sshush.exe"]
@@ -151,7 +155,9 @@ flowchart LR
   ld == "starts it, then talks over<br/>its stdin and stdout" ==> rl
 ```
 
-Each side has one job. In the distro, `bridge.Windows.Serve` waits for a connection's first bytes, then starts the relay for it and copies until either end closes; `bridge.Find` locates `sshush.exe`, on `PATH` or at `[agent].windows_sshush`. The wait costs nothing, since in the agent protocol the client always speaks first, and it keeps the many connections that never speak from each starting a Windows process: "is something listening?" (`CheckAlreadyRunning`) is asked by connecting and hanging up. On Windows, `sshush relay` dials the agent's pipe and runs `bridge.Relay` over its own stdin and stdout; it ends as soon as either direction does, because input ending means the client has gone. `relay` skips first-run setup: it is run once per connection, by a program.
+Each side has one job. In the distro, `bridge.Windows.Serve` waits for a connection's first bytes, then opens a connection to Windows for it and copies until either end closes; `bridge.Find` locates `sshush.exe`, on `PATH` or at `[agent].windows_sshush`. The wait costs nothing, since in the agent protocol the client always speaks first, and it keeps the many connections that never speak from each costing something on Windows: "is something listening?" (`CheckAlreadyRunning`) is asked by connecting and hanging up.
+
+`Windows.open` opens the connection on a session (`session.go`), a stream that carries many connections with the protocol in `mux.go`: a hello with each side's version, then open, data, close and window frames, each with a connection's ID. The session is a Hyper-V socket to the daemon (`internal/hvsock`), which serves each connection itself, or the stdin and stdout of one `sshush.exe relay --mux`, which dials the agent's pipe for each. With neither, the diagram's `sshush.exe relay` is started for the one connection: on Windows it dials the agent's pipe and runs `bridge.Relay` over its own stdin and stdout, and it ends as soon as either direction does, because input ending means the client has gone. `relay` skips first-run setup: it is run by a program. What transport is in use, and both versions, are in a status file beside the socket, for `start`, `doctor` and `wsl list` to read.
 
 Clients on Windows are not part of this. `ssh.exe` and `sshush.exe` connect to the pipe directly, as they would with no WSL at all.
 

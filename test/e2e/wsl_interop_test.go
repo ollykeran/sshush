@@ -58,6 +58,10 @@ type wslRigOptions struct {
 	// findOnPath leaves [agent].windows_sshush out of the distro's config and
 	// puts the Windows binaries on PATH instead.
 	findOnPath bool
+	// transport is the distro's [agent].windows_transport.
+	transport string
+	// noHyperV turns the Windows agent's Hyper-V socket off.
+	noHyperV bool
 }
 
 func newWSLRig(t *testing.T, opts wslRigOptions) *wslRig {
@@ -104,6 +108,12 @@ func newWSLRig(t *testing.T, opts wslRigOptions) *wslRig {
 	win.WriteString("[agent]\n")
 	fmt.Fprintf(&win, "socket_path = '\\\\.\\pipe\\sshush-e2e-%s'\n", randomSuffix(t))
 	win.WriteString("pageant_emulation = false\n")
+	// A port of its own, as the agent in use has the default one.
+	port := 0
+	if !opts.noHyperV {
+		port = 50000 + os.Getpid()%10000
+	}
+	fmt.Fprintf(&win, "hyperv_port = %d\n", port)
 	if opts.vault {
 		win.WriteString("type = \"vault\"\n")
 	} else {
@@ -127,6 +137,9 @@ func newWSLRig(t *testing.T, opts wslRigOptions) *wslRig {
 	var linux strings.Builder
 	linux.WriteString("[agent]\ntype = \"windows\"\n")
 	fmt.Fprintf(&linux, "socket_path = %q\n", r.socketPath)
+	if opts.transport != "" {
+		fmt.Fprintf(&linux, "windows_transport = %q\n", opts.transport)
+	}
 	if opts.findOnPath {
 		t.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+winBinDir)
 	} else {

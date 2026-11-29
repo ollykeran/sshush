@@ -80,7 +80,7 @@ var wizardPages = []wizardPage{
 		"What else has to change for ssh and Git to use sshush. Only what is ticked is done, when you click Apply.",
 		[]uint16{idWizStopService, idWizTakePageant, idWizGitSSH, idWizProfile, idWizApply}},
 	wizWSL: {"WSL",
-		"A distro can use the agent on Windows, with the same keys and the same unlock. sshush must be installed in it. Setting one up starts it, and writes sshush's config there if it has none.",
+		"A distro can use the agent on Windows, with the same keys and the same unlock. Setting one up starts it. If sshush is not installed there, it is given a small relay, and shows you the lines it adds to your shell's startup file first.",
 		[]uint16{idWizDistros, idWizSetUpDistro}},
 	wizSecurity: {"Security",
 		"These are saved when you click Next. You can change them later on the Vault and Activity tabs.",

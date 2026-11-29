@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -70,7 +69,7 @@ func (w *mainWindow) wizard() {
 		goruntime.LockOSThread()
 		defer goruntime.UnlockOSThread()
 		wizard.t, wizard.page, wizard.busy, wizard.offers = w.t, wizFrom, false, nil
-		wizard.distros = slices.DeleteFunc(wslDistros(), func(n string) bool { return !doctor.IsUserDistro(n) })
+		wizard.distros = userDistros()
 		if r, e := runTemplate(w.hwnd, wizardTemplate(), wizardDialogProc); r == -1 {
 			return opResult{err: fmt.Errorf("could not open the setup: %w", e)}
 		}
@@ -571,18 +570,7 @@ func wizardDistro(hwnd uintptr) {
 	}
 	name := wizard.distros[i]
 	wizardRun(hwnd, "Looking into "+name+"…", func() (string, func(uintptr)) {
-		ctx, cancel := context.WithTimeout(context.Background(), distroTimeout)
-		defer cancel()
-		sys := doctor.Local(runtime.ConfigPathDefault())
-		d := doctor.Distros(ctx, sys, []string{name})[0]
-		if !d.CanSetUp() {
-			return name + ": " + oneLine(d.State()) + ".", nil
-		}
-		if err := doctor.SetUpDistro(ctx, sys, name); err != nil {
-			return oneLine(err.Error()), nil
-		}
-		d = doctor.Distros(ctx, sys, []string{name})[0]
-		return name + ": " + oneLine(d.State()) + ".", nil
+		return setUpDistro(hwnd, doctor.Local(runtime.ConfigPathDefault()), name), nil
 	})
 }
 

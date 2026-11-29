@@ -106,6 +106,12 @@
       "detail": "WSL is not installed"
     },
     {
+      "id": "wsl.relay",
+      "title": "Relay to Windows",
+      "status": "skip",
+      "detail": "this sshush does not relay to Windows"
+    },
+    {
       "id": "ide.vscode",
       "title": "VS Code",
       "status": "skip",

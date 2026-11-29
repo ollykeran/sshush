@@ -134,6 +134,7 @@ func Checks(o Options) []Check {
 		{ID: "ssh.too-many-keys", Title: "Number of keys", Run: e.tooManyKeys},
 		{ID: "keys.pending", Title: "Key files not loaded", Run: e.pendingKeys},
 		{ID: "wsl.distros", Title: "WSL", Run: e.wslDistros, Asked: true},
+		{ID: "wsl.relay", Title: "Relay to Windows", Run: e.wslRelay},
 		{ID: "ide.vscode", Title: "VS Code", Run: e.vscode},
 		{ID: "binaries.checksum", Title: "Binary checksum", Run: e.checksum, Asked: true},
 	}

@@ -249,7 +249,30 @@ The tray is a client of the agent, as the CLI is: closing it, or it crashing, le
 
 A Linux distro under WSL can run its own sshush on a Unix socket, which needs nothing from Windows. Or it can share the agent sshush runs on Windows: one daemon, one vault and one unlock for PowerShell and the distro alike.
 
-To share it, install sshush in the distro as well, the same version as on Windows, and tell it where the agent is. In the distro's `~/.config/sshush/config.toml`:
+There are two ways to share it: [have Windows set the distro up](#setting-a-distro-up-from-windows), with nothing to install in it, or install sshush in the distro as well, for its TUI and commands there.
+
+### Setting a distro up from Windows
+
+In PowerShell:
+
+```powershell
+sshush wsl list
+sshush wsl setup Ubuntu
+```
+
+or **WSL…** on the tray's Settings page, then **Set up…**. It shows what changes and asks. Then it:
+
+- puts `sshush-wsl-relay`, a small Linux program that comes with sshush on Windows, into `~/.local/bin` in the distro;
+- adds a few lines to your shell's startup file (bash, zsh, fish, or `~/.profile` for another), which start the relay and set `SSH_AUTH_SOCK`. Where there is no `sshush` they also define one that runs `sshush.exe`, so `sshush list` works in the distro;
+- with `--systemd`, adds a user unit that starts the relay before a shell has.
+
+Only your home directory in the distro is written to. `sshush wsl setup` again updates the relay after sshush on Windows was updated, and `sshush wsl remove Ubuntu` undoes it. `sshush wsl list` says how each distro that runs reaches the agent, and which version is in it; `--all` starts the others to ask them. A distro whose sshush already has an agent of its own is left alone.
+
+`~/.local/bin/sshush-wsl-relay status` in the distro says how the relay reaches Windows.
+
+### With sshush in the distro
+
+Install sshush in the distro and tell it where the agent is. In the distro's `~/.config/sshush/config.toml`:
 
 ```toml
 [agent]
@@ -275,7 +298,20 @@ From then on the distro and PowerShell are two views of the same agent:
 
 ### How it gets across
 
-A Unix socket does not reach out of WSL and a named pipe does not reach in, but a Linux process can start a Windows one and talk to it over its input and output. For each connection to `socket_path` that sends a request, the daemon in the distro runs `sshush.exe relay`, which connects that input and output to the agent's pipe as you, so the pipe's access list is satisfied without loosening it. That costs one short-lived Windows process per connection, about 70 ms on the machine this was measured on. A connection that only checks whether the socket is there, and hangs up, costs none.
+A Unix socket does not reach out of WSL and a named pipe does not reach in. There are three ways across, and by default the relay in the distro uses the first that works:
+
+| `windows_transport` | How | A connection costs |
+|---|---|---|
+| `vsock` | A Hyper-V socket from the distro to the agent. WSL2 only. | 0.6 ms |
+| `mux` | One `sshush.exe relay --mux`, started by the relay, that carries every connection to the agent's pipe. | 0.9 ms |
+| `exec` | An `sshush.exe relay` for each connection. For an sshush on Windows from before the other two. | 43 ms |
+| `auto` | The first of those that works. The default. | |
+
+The costs are the mean of 100 connections, one after another, on one machine (`TestE2E_WSL_Latency`). `auto` goes back to `vsock` by itself once it works again. The relay keeps its Hyper-V socket or `sshush.exe` for ten minutes after the last connection. A connection that only checks whether the socket is there, and hangs up, starts nothing.
+
+**The Hyper-V socket.** The agent on Windows listens on port `hyperv_port` (47122 unless set; `0` turns it off), for the virtual machine that runs your distros and for no other. That needs no administrator. Windows cannot say which program in WSL connects, so each side has to prove to the other that it knows a secret, made anew each time the agent starts. It is in `hvsock.json`, which only you can read, and the relay gets it by running `sshush.exe`, as you. So `socat` alone cannot use the socket. A program in WSL that can run `sshush.exe` could use your agent before this, and still can.
+
+**Versions** of the two sides can differ: `vsock` and `mux` have a protocol version of their own. `sshush start` in the distro, `sshush doctor` and `sshush wsl list` say so when they do, and what updates each.
 
 [Architecture](architecture.md#one-agent-for-windows-and-wsl) has this as a diagram, along with what `sshush start` does on each side.
 
@@ -294,12 +330,17 @@ If something does not work:
 
 - **"the sshush agent on Windows is not answering"**: the relay in the distro is up and the agent behind it is not. `sshush start`, in the distro or in PowerShell, starts it.
 - **"cannot find sshush.exe on PATH"**: set `windows_sshush` as above.
-- **`sshush start` says the agent is not answering through the relay, straight after starting it**: the two installs are different versions. It prints what `sshush.exe relay` said; an `sshush.exe` from before this feature does not know the command.
+- **`sshush start` says the agent is not answering through the relay, straight after starting it**: it prints what `sshush.exe relay` said; an `sshush.exe` from before this feature does not know the command.
+- **`sshush doctor` in the distro says it starts an sshush.exe for each connection**: the sshush on Windows is too old for anything faster. Update it.
 - **A vault that is locked** lists no keys in the distro either. `sshush unlock` on either side opens it for both.
 
-### Without sshush in the distro
+### Dev containers
 
-If all the distro needs is for `ssh` and `git` to find the Windows agent, two other tools do the relaying with no sshush on the Linux side: `socat` in the distro, and [npiperelay](https://github.com/jstarks/npiperelay) on the Windows side (`go install github.com/jstarks/npiperelay@latest` with `GOOS=windows`, or a release binary), somewhere WSL can run it from.
+VS Code Dev Containers forwards the `SSH_AUTH_SOCK` of the side VS Code was opened from. Opened from Windows, that is the agent's pipe. Opened from WSL (`code .` in the distro), it is the relay's socket, so set the distro up first and open VS Code from a new shell.
+
+### With other programs
+
+[Setting the distro up](#setting-a-distro-up-from-windows) needs neither of these. But if all the distro needs is for `ssh` and `git` to find the Windows agent, two other tools do the relaying with no sshush on the Linux side: `socat` in the distro, and [npiperelay](https://github.com/jstarks/npiperelay) on the Windows side (`go install github.com/jstarks/npiperelay@latest` with `GOOS=windows`, or a release binary), somewhere WSL can run it from.
 
 In your WSL shell's startup file:
 
@@ -347,7 +388,7 @@ Your config, keys and vault are kept in your profile as usual, not in the packag
 
 ### From a release
 
-Releases include `sshush-<version>-windows-amd64.zip`, holding `sshush.exe`, `sshushd.exe` and `sshush-tray.exe`. Unpack them into one folder and add it to your `PATH`. The release's `checksums.txt` lists the SHA-256 of the zip and of each binary in it (as `sshush-windows-amd64`, `sshushd-windows-amd64` and `sshush-tray-windows-amd64`); `sshush selftest` checks its own for you.
+Releases include `sshush-<version>-windows-amd64.zip`, holding `sshush.exe`, `sshushd.exe`, `sshush-tray.exe` and the two `sshush-wsl-relay-linux-*` programs that [`sshush wsl setup`](#setting-a-distro-up-from-windows) copies into a distro. Unpack them into one folder and add it to your `PATH`. The release's `checksums.txt` lists the SHA-256 of the zip and of each binary in it (as `sshush-windows-amd64`, `sshushd-windows-amd64` and `sshush-tray-windows-amd64`); `sshush selftest` checks its own for you.
 
 Run `sshush-tray.exe` for the tray; its "Start at sign-in" adds it to your user's `Run` key.
 
@@ -361,4 +402,4 @@ Cross-compile from any platform:
 just build windows
 ```
 
-which writes `build/windows-amd64/sshush.exe`, `sshushd.exe` and `sshush-tray.exe`; `just pkg zip-windows` zips them as a release does. The Store package is built by `scripts/msix.sh`; [packaging/msix/README.md](../packaging/msix/README.md) has how to build and try it locally.
+which writes `build/windows-amd64/sshush.exe`, `sshushd.exe`, `sshush-tray.exe` and the two WSL relays; `just pkg zip-windows` zips them as a release does. The Store package is built by `scripts/msix.sh`; [packaging/msix/README.md](../packaging/msix/README.md) has how to build and try it locally.

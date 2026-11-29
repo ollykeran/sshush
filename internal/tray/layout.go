@@ -96,7 +96,7 @@ var vaultPage = func() map[uint16]bool {
 // settingsPage holds every control on the Settings page: its own, and the
 // tray's theme and start-up settings.
 var settingsPage = func() map[uint16]bool {
-	m := map[uint16]bool{idMainThemeLabel: true, idMainTheme: true, idMainStartup: true, idSetWizard: true}
+	m := map[uint16]bool{idMainThemeLabel: true, idMainTheme: true, idMainStartup: true, idSetWizard: true, idSetWSL: true}
 	for id := uint16(idSetAgentHeader); id <= idSetDiscard; id++ {
 		m[id] = true
 	}
@@ -452,7 +452,9 @@ func settingsLayout(out map[uint16]box, body box, m layoutMetrics) {
 	k.y += btnH
 	ww := min(k.nat(idSetWizard, 130), k.w)
 	out[idSetWizard] = box{k.x + k.w - ww, k.y, ww, s(24)}
-	out[idMainStartup] = box{k.x, k.y, max(k.w-ww-gap, 0), s(24)}
+	lw2 := min(k.nat(idSetWSL, 60), max(k.w-ww-gap, 0))
+	out[idSetWSL] = box{max(k.x+k.w-ww-gap-lw2, k.x), k.y, lw2, s(24)}
+	out[idMainStartup] = box{k.x, k.y, max(k.w-ww-lw2-2*gap, 0), s(24)}
 
 	// The right: two lists that share what height there is, and Save last.
 	rx := body.x + lw + s(lyMargin)

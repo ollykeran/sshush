@@ -556,6 +556,8 @@ func (w *mainWindow) command(id uint16) bool {
 		w.doctorWindow()
 	case idSetWizard:
 		w.wizard()
+	case idSetWSL:
+		w.wslWindow()
 	case idMainRefresh:
 		w.run("Asking the agent…", nil)
 	case idMainStartup:
@@ -927,6 +929,7 @@ func (w *mainWindow) updateButtons() {
 	enable(idMainSelftest, !w.busy)
 	enable(idMainDoctor, !w.busy)
 	enable(idSetWizard, !w.busy)
+	enable(idSetWSL, !w.busy)
 	enable(idMainRefresh, !w.busy)
 
 	w.detail = detailOf(w.state, w.selected())
@@ -1109,7 +1112,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	pad, iconW, minW := scale(buttonPad, w.ui.dpi), scale(glyphPixels+glyphGap, w.ui.dpi), scale(buttonMinWidth, w.ui.dpi)
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainRefresh,
-		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idSetWizard,
+		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idSetWizard, idSetWSL,
 		idMainTabKeys, idMainTabVault, idMainTabActivity, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {

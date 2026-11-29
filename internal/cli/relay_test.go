@@ -11,8 +11,8 @@ import (
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
-// stdio joins a reader and a writer into the stream an agent client talks over.
-type stdio struct {
+// testStdio joins a reader and a writer into the stream an agent client talks over.
+type testStdio struct {
 	io.Reader
 	io.Writer
 }
@@ -31,7 +31,7 @@ func TestRelay_carriesTheAgentProtocolOverStdio(t *testing.T) {
 	relayDone := make(chan error, 1)
 	go func() { relayDone <- relayAgent(socketPath, agent.Client{Via: agent.ViaWSL}, toRelay, fromRelay) }()
 
-	client := sshagent.NewClient(stdio{clientReads, clientWrites})
+	client := sshagent.NewClient(testStdio{clientReads, clientWrites})
 	keys, err := client.List()
 	if err != nil {
 		t.Fatalf("list through the relay: %v", err)

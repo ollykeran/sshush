@@ -18,6 +18,7 @@ import (
 	"github.com/ollykeran/sshush/internal/transport"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
+	"github.com/ollykeran/sshush/internal/version"
 	"github.com/spf13/cobra"
 )
 
@@ -220,7 +221,14 @@ func runStartRelay(cfg *config.Config, absConfigPath, authSockLine string) error
 		state = "started with socket: "
 	}
 	out.Success("* sshushd " + state + utils.DisplayPath(absSocket))
-	out.Info("relaying to the sshush agent on Windows")
+	by := ""
+	if s, err := bridge.ReadStatus(bridge.StatusPath(absSocket)); err == nil && s.Transport != "" {
+		by = " by " + s.Transport
+	}
+	out.Info("relaying to the sshush agent on Windows" + by)
+	if v, err := session.Version(); err == nil {
+		warnSkew(out, version.Version, v)
+	}
 
 	// What is behind the relay is the agent's to say, not this config's. A
 	// locked vault is worth a prompt when this run brought something up, as it
@@ -263,7 +271,7 @@ func connectWindowsAgent(cfg *config.Config) (session *agent.Session, backend ag
 	if said := windows.Diagnose(ctx); said != "" {
 		out.Info("'" + utils.DisplayPath(windows.Path) + " relay' says: " + said)
 	}
-	out.Info("Both sides need the same sshush version.")
+	out.Info("If it is an older version, update it: from the Microsoft Store, or unpack the zip from " + bridge.ReleasesURL)
 	return nil, agent.Backend{}, true, out.AsError()
 }
 

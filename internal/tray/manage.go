@@ -336,6 +336,7 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		{style: wsChild, id: idMainThemeLabel, class: classStatic, text: "T&heme"},
 		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idMainTheme, class: classComboBox},
 		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idMainStartup, class: classButton, text: "Start at sign-&in"},
+		btn(idSetWSL, "WSL…"),
 		btn(idSetWizard, "Run setup again…"),
 		label(idSetKeysHeader, ssEndEllipsis, "Key files"),
 		label(idSetKeysCaption, ssEndEllipsis, ""),
