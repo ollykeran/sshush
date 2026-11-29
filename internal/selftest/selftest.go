@@ -9,6 +9,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/transport"
+	ssh "golang.org/x/crypto/ssh"
 )
 
 // Status is how one check came out.
@@ -117,7 +118,7 @@ func Run(socketPath, authSock, persisted string) Report {
 	}
 	add("list", fmt.Sprintf("%d key(s) loaded  ✓", len(keys)), OK)
 
-	if _, err := session.Sign(keys[0], []byte("sshush-test")); err != nil {
+	if err := Sign(session, keys[0]); err != nil {
 		add("sign", fmt.Sprintf("✗ %v", err), Fail)
 		return r
 	}
@@ -143,4 +144,11 @@ func authSockEnvLine(authSock, persisted, socketPath string) (line string, ok bo
 	default:
 		return "SSH_AUTH_SOCK not set", false
 	}
+}
+
+// Sign has the agent behind session sign with k, and checks nothing but that it
+// does.
+func Sign(session *agent.Session, k ssh.PublicKey) error {
+	_, err := session.Sign(k, []byte("sshush-test"))
+	return err
 }

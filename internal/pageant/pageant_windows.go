@@ -1,6 +1,7 @@
 package pageant
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -14,6 +15,7 @@ import (
 var (
 	user32                       = windows.NewLazySystemDLL("user32.dll")
 	procFindWindowW              = user32.NewProc("FindWindowW")
+	procPostMessageW             = user32.NewProc("PostMessageW")
 	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
 )
 
@@ -29,6 +31,25 @@ var windowExists = func() bool {
 func OwnerPID() (uint32, bool) {
 	_, pid := window()
 	return pid, pid != 0
+}
+
+// Close asks the program that has the Pageant window to close it, which ends
+// Pageant itself.
+func Close() error {
+	hwnd, pid := window()
+	if pid == 0 {
+		return nil
+	}
+	const wmClose = 0x0010
+	if r, _, err := procPostMessageW.Call(hwnd, wmClose, 0, 0); r == 0 {
+		return fmt.Errorf("pageant: close the window: %w", err)
+	}
+	for deadline := time.Now().Add(windowWait); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, now := window(); now != pid {
+			return nil
+		}
+	}
+	return errors.New("pageant: the program did not close")
 }
 
 // window is the Pageant window and the process that has it, or zeros.

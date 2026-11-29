@@ -49,7 +49,7 @@ type Options struct {
 // Run shows the tray icon and blocks until the user picks Quit. Quitting the
 // tray never touches the agent.
 func Run(env vaultops.Env, opts Options) {
-	t := &tray{env: env, kick: make(chan struct{}, 1), openOnReady: opts.OpenWindow, keyPaths: opts.KeyPaths}
+	t := &tray{env: env, kick: make(chan struct{}, 1), recheck: make(chan struct{}, 1), openOnReady: opts.OpenWindow, keyPaths: opts.KeyPaths}
 	refreshStartup()
 	initTheme()
 	systray.Run(t.ready, func() {})
@@ -61,6 +61,7 @@ type tray struct {
 	envMu     sync.RWMutex
 	env       vaultops.Env
 	kick      chan struct{}
+	recheck   chan struct{} // see recheckSoon
 	prompting atomic.Bool
 	// openOnReady opens the main window once the icon is up.
 	openOnReady bool
@@ -93,9 +94,29 @@ func (t *tray) ready() {
 		go config.AlignAgentPipe(t.environment().SocketPath, platform.SSHushPipeName)
 	}
 	go Poll(context.Background(), func() string { return t.environment().SocketPath }, !t.environment().AgentUnmanaged, pollInterval, t.kick, views)
+	problems := make(chan int)
+	go t.watchDoctor(problems)
 	go func() {
-		for v := range views {
-			t.render(v)
+		// One goroutine draws the icon and menu, whichever of the two changed.
+		var last View
+		drawn, bad := false, 0
+		for {
+			select {
+			case v := <-views:
+				if drawn && v.Icon != last.Icon {
+					t.recheckSoon()
+				}
+				last, drawn = v, true
+				notifyMainWindow()
+			case n := <-problems:
+				if n == bad {
+					continue
+				}
+				bad = n
+			}
+			if drawn {
+				t.render(last, bad)
+			}
 		}
 	}()
 }
@@ -169,10 +190,16 @@ func (t *tray) refresh() {
 // render rebuilds the whole menu: the agent and its keys, to read, and Open
 // for everything else. The poller sends only changed Views, so this runs
 // rarely and never under an open menu that is still accurate.
-func (t *tray) render(v View) {
-	notifyMainWindow()
-	systray.SetIcon(iconFor(v.Icon))
-	systray.SetTooltip(v.Tooltip)
+// problems is how many of doctor's checks fail: any puts a badge on the icon.
+func (t *tray) render(v View, problems int) {
+	icon := iconFor(v.Icon)
+	if problems > 0 {
+		if b, err := badged(icon); err == nil {
+			icon = b
+		}
+	}
+	systray.SetIcon(icon)
+	systray.SetTooltip(problemTooltip(v.Tooltip, problems))
 	systray.ResetMenu()
 
 	systray.AddMenuItem(v.Heading, "").Disable()

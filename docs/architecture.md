@@ -7,7 +7,8 @@ High-level package layout and data flow. For detailed TUI architecture, see [TUI
 - **cmd/sshush** – CLI entry point
 - **cmd/sshushd** – Daemon entry point (runs the agent)
 - **internal/agent** – SSH agent protocol: serving it over a Unix socket (a named pipe on Windows), and `Session`, the single client entry point for reaching a running agent
-- **internal/cli** – Cobra commands (start, stop, reload, list, add, remove, lock, unlock, selftest, create, edit, export, find, validate, generate, vault, server, relay, theme, tui, completion, version)
+- **internal/doctor** – Checks for what keeps ssh from using the agent, and their fixes, over a `System` interface that tests fake; the CLI, TUI and tray each show them
+- **internal/cli** – Cobra commands (start, stop, reload, list, add, remove, lock, unlock, selftest, doctor, create, edit, export, find, validate, generate, vault, server, relay, theme, tui, completion, version)
 - **internal/config** – Config load, default creation, shell rc setup
 - **internal/clipboard** – Copying text to the system clipboard
 - **internal/editcomment** – Editing a key comment in `$EDITOR` through a temp file

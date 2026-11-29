@@ -39,6 +39,7 @@ const (
 	idMainLoad
 	idMainAutoload
 	idMainSelftest
+	idMainDoctor
 	idMainThemeLabel
 	idMainTheme
 	idMainRefresh
@@ -153,6 +154,7 @@ var buttonGlyphs = map[uint16]rune{
 	idMainCopyFp:      0xE8C8, // Copy
 	idMainCopyPub:     0xE8C8, // Copy
 	idMainSelftest:    0xE9D9, // Diagnostic
+	idMainDoctor:      0xE95E, // Health
 	idMainRefresh:     0xE72C, // Refresh
 	idVaultOpenFolder: 0xE838, // FolderOpen
 	idMainOpenFrom:    0xE838, // FolderOpen
@@ -293,6 +295,7 @@ func mainTemplate() []uint16 {
 		// Status and footer.
 		label(idMainStatus, ssEndEllipsis, ""),
 		btn(idMainSelftest, "Run s&elftest"),
+		btn(idMainDoctor, "Doctor…"),
 		btn(idMainLogPanel, "Show log"),
 		label(idMainVersion, ssEndEllipsis, ""),
 	}...)
@@ -333,6 +336,7 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		{style: wsChild, id: idMainThemeLabel, class: classStatic, text: "T&heme"},
 		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idMainTheme, class: classComboBox},
 		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idMainStartup, class: classButton, text: "Start at sign-&in"},
+		btn(idSetWizard, "Run setup again…"),
 		label(idSetKeysHeader, ssEndEllipsis, "Key files"),
 		label(idSetKeysCaption, ssEndEllipsis, ""),
 		list(idSetKeysList),

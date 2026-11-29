@@ -54,6 +54,8 @@ const (
 	idSetDirsRemove
 	idSetSave
 	idSetDiscard
+	// Not a setting, so it is after them: see settingsCommand.
+	idSetWizard
 )
 
 // agentTypeChoice is one of the Settings page's choices for [agent].type.

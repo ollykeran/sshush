@@ -41,7 +41,7 @@ func suppressAgentModeIndicator(cmd *cobra.Command) bool {
 		switch c.Name() {
 		case "tui", "theme", "help", "completion",
 			"validate", "create", "export", "find", "version",
-			"generate", "selftest", "relay":
+			"generate", "selftest", "relay", "doctor":
 			return true
 		case "vault":
 			if c != cmd && cmd.Name() == "init" {
@@ -230,14 +230,24 @@ func NewRootCommand() *cobra.Command {
 				resolveNoColor(cmd)
 				return nil
 			}
-			if !isRelayCmd(cmd) {
+			if !isRelayCmd(cmd) && !isDoctorCmd(cmd) {
 				// relay is run by the sshush in WSL for every agent connection, not
 				// by a person: first-run setup there would be work per connection,
-				// and its notices would have nobody to read them.
+				// and its notices would have nobody to read them. doctor only looks.
 				config.SetupConfig()
 			}
 			configPath, err := runtime.ResolveConfigPath(cmd)
 			if err != nil {
+				if isDoctorCmd(cmd) && !cmd.Flags().Changed("config") {
+					cfg := doctorDefaultConfig()
+					if v, _ := cmd.Flags().GetString("socket"); v != "" {
+						cfg.SocketPath = v
+					}
+					withConfig(cmd, &cfg)
+					style.SetTheme(theme.DefaultTheme())
+					resolveNoColor(cmd)
+					return nil
+				}
 				if isThemeCmd(cmd) {
 					withConfig(cmd, nil)
 					style.SetTheme(theme.DefaultTheme())

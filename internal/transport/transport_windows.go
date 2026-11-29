@@ -131,3 +131,16 @@ func ownerOnlySDDL() (string, error) {
 	}
 	return "D:P(A;;GA;;;" + user.User.Sid.String() + ")(A;;GA;;;SY)", nil
 }
+
+// serverPID is the process at the server end of conn, a pipe's client end, or 0.
+func serverPID(conn net.Conn) uint32 {
+	f, ok := conn.(interface{ Fd() uintptr })
+	if !ok {
+		return 0
+	}
+	var pid uint32
+	if err := windows.GetNamedPipeServerProcessId(windows.Handle(f.Fd()), &pid); err != nil {
+		return 0
+	}
+	return pid
+}

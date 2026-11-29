@@ -19,6 +19,10 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      # Stops and disables the runner's own ssh-agent service, through doctor.
+      - run: go test ./internal/doctor -run TestServiceFix -count=1 -v
+        env:
+          SSHUSH_TEST_SSH_AGENT_SERVICE: "1"
 
   # An sshush inside a WSL distro, with [agent].type = "windows", against
   # sshush.exe and sshushd.exe on the runner itself: the relay across the real

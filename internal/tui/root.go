@@ -79,6 +79,7 @@ func NewTUI(configPath, socketPath string, t theme.Theme, agentBackendMode, vaul
 	s.AddPage("edit", "Edit", NewEditScreen(s, socketPath))
 	s.AddPage("export", "Export", NewExportScreen(s, socketPath))
 	s.AddPage("activity", "Activity", NewActivityScreen(s, socketPath))
+	s.AddPage("doctor", "Doctor", NewDoctorScreen(s, configPath, socketPath))
 	if agentBackendMode == "vault" {
 		s.AddPage("vault", "Vault", NewVaultScreen(s, configPath, socketPath, vaultPath))
 	}
