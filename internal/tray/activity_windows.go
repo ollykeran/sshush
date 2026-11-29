@@ -4,12 +4,10 @@ import (
 	"context"
 	"maps"
 	"os"
-	"slices"
 	"time"
 	"unsafe"
 
 	"github.com/ollykeran/sshush/internal/agent"
-	"github.com/ollykeran/sshush/internal/audit"
 	"github.com/ollykeran/sshush/internal/platform"
 	"golang.org/x/sys/windows"
 )
@@ -45,9 +43,6 @@ const (
 	// notifyPolicyValue is the registry value the notification settings are
 	// kept in.
 	notifyPolicyValue = "NotifyPolicy"
-	// activityAgain is how long until an agent that gives no log is asked
-	// again: it may have been restarted as one that does.
-	activityAgain = 30 * time.Second
 )
 
 // notifyIconData is NOTIFYICONDATAW.
@@ -126,45 +121,22 @@ func (t *tray) setNotifyPolicy(p NotifyPolicy) {
 	saveSetting(notifyPolicyValue, p.encode())
 }
 
-// watchActivity follows the agent's log for as long as the tray runs.
-func (t *tray) watchActivity() {
-	t.notify = decodeNotifyPolicy(loadSetting(notifyPolicyValue))
-	go func() {
-		n := notifier{started: time.Now()}
-		for {
-			err := audit.Follow(context.Background(), func() string { return t.environment().SocketPath }, "", 0,
-				func(page agent.EventPage) {
-					t.activity.add(page)
-					if t.notifyPolicy().MarkedOnly && slices.ContainsFunc(page.Events, func(e agent.Event) bool { return e.Op == agent.EventSign }) {
-						t.learnMarks()
-					}
-					for _, e := range page.Events {
-						if text := n.text(e, t.notifyPolicy()); text != "" {
-							showToast(text)
-						}
-					}
-					notifyActivity()
-				})
-			t.activity.fail(err)
-			notifyActivity()
-			time.Sleep(activityAgain)
-			// What it gives from now may be repeated from the start.
-			n.started = time.Now()
-			t.activity.clear()
-		}
-	}()
-}
-
 // watchCertificates says, where that is turned on, when a certificate is about
-// to expire, for as long as the tray runs.
-func (t *tray) watchCertificates() {
+// to expire, until ctx is done. It is for an agent that does not say so itself.
+func (t *tray) watchCertificates(ctx context.Context) {
 	var n certNotifier
-	for ; ; time.Sleep(time.Minute) {
-		if !t.notifyPolicy().CertExpiry {
-			continue
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		if t.notifyPolicy().CertExpiry {
+			for _, text := range n.texts(Probe(t.environment().SocketPath).Keys, time.Now()) {
+				showToast(text)
+			}
 		}
-		for _, text := range n.texts(Probe(t.environment().SocketPath).Keys, time.Now()) {
-			showToast(text)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
 		}
 	}
 }

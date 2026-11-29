@@ -106,6 +106,11 @@ const (
 	// OpMergeVault merges a vault file, the whole payload, into the vault
 	// served: a conflict copy that a sync program made.
 	OpMergeVault byte = 36
+	// OpWatch returns what happened after an event's number, waiting for
+	// something to (see [Session.Watch]).
+	OpWatch byte = 37
+	// OpInfo returns what the agent says of itself (see [Info]).
+	OpInfo byte = 38
 )
 
 // Reasons an operation failed. Callers compare with errors.Is rather than

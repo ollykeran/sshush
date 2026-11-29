@@ -70,6 +70,20 @@ func FindPageantKeys() []PageantSource {
 	return dedupe(out)
 }
 
+// PuTTYSessions is the names of PuTTY's saved sessions.
+func PuTTYSessions() []string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, puttySessions, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	names, _ := k.ReadSubKeyNames(-1)
+	for i, n := range names {
+		names[i] = unescapeSession(n)
+	}
+	return names
+}
+
 // unescapeSession undoes PuTTY's %XX escaping of session names.
 func unescapeSession(name string) string {
 	var b strings.Builder

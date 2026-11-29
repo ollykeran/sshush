@@ -178,8 +178,18 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 
 `sshush-tray.exe` puts sshush in the notification area. Its icon shows whether the agent is running and, for a vault, whether it is locked; its menu names the agent and lists its keys. Clicking the icon opens the main window, which does what the TUI's Agent and Vault tabs do. Its header starts and stops the agent, and where there are [profiles](hygiene.md#profiles) chooses which it serves; its pages sit below it. The Known hosts page searches `known_hosts` and removes hosts from it; the menu of a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
 
+The tray is told by the agent when something changes, so what is done in a terminal or in WSL shows at once. An agent that cannot tell it, such as another program's, is asked every 2 seconds, or every 10 when nothing has happened for a while.
+
+**Menu** (right-click the icon)
+
+- **Connect** opens `ssh` to a host in `~/.ssh/config` and the files it includes, leaving out patterns and `Match`. Hosts you signed in to lately come first, where the agent knows their names. PuTTY's saved sessions can be listed too. It is greyed when there are no hosts to list;
+- **Lock now** or **Unlock…**, which can also have a [hotkey](config.md#tray);
+- **Info** (also a button in the window, `sshush info` and a tab of the TUI) shows the version, where everything is, how the agent can be reached, how long it has run and how much it has signed. **Copy diagnostics** copies that and what doctor finds, with your home folder shortened to `~`, for a bug report;
+- **Update available**, where the [update check](config.md#tray) is on and found one. It opens the release's page, or runs `winget upgrade` if winget installed sshush.
+
 **Keys**
 
+- drop key files on the window to add them, and filter the list when it has more than 8 keys;
 - list the agent's keys, or the vault's, with the selected key's details beside them;
 - add a key file, import keys from the Windows ssh-agent or from PuTTY / Pageant, or create a new key;
 - unlock a key from `key_paths` that needs its passphrase (its status reads **Needs passphrase**; **Unlock…** asks for it);

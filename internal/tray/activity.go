@@ -138,13 +138,6 @@ func (l *activityLog) add(page agent.EventPage) {
 	}
 }
 
-// clear forgets the events.
-func (l *activityLog) clear() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.events = nil
-}
-
 // recording is the level the agent was last known to record at, or "".
 func (l *activityLog) recording() string {
 	l.mu.Lock()
@@ -350,7 +343,7 @@ func activityTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		label(idActFilterLabel, 0, "Filter"),
 		{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: idActFilter, class: classEdit},
 		btn(idActOpenLog, "Open log file"),
-		{style: wsChild | wsTabStop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idActList, className: classListView},
+		{style: wsChild | wsTabStop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idActList, className: classListView, text: "Activity"},
 		label(idActAskLabel, ssEndEllipsis, "Ask before a key is used"),
 		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idActAsk, class: classComboBox},
 		check(idActAskHello, "Verify with Windows Hello"),

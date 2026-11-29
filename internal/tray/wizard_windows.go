@@ -156,6 +156,9 @@ func wizardShow(hwnd uintptr, page int) {
 			procShowWindow.Call(control(hwnd, int(id)), show)
 		}
 	}
+	if packaged() {
+		procShowWindow.Call(control(hwnd, idWizUpdates), swHide) // the Store does that
+	}
 	p := wizardPages[page]
 	setText(control(hwnd, idWizTitle), fmt.Sprintf("%s  (%d of %d)", p.title, page+1, len(wizardPages)))
 	setText(control(hwnd, idWizBody), p.body)
@@ -250,6 +253,8 @@ func wizardInit(hwnd uintptr) {
 	fillCombo(control(hwnd, idWizIdle), idles, idleIndex(lock.IdleMinutes))
 	wizardCheck(hwnd, idWizLockSession, lock.OnSessionLock)
 	wizardCheck(hwnd, idWizLockSleep, lock.OnSleep)
+	app, _ := config.ReadTray(runtime.ConfigPathDefault())
+	wizardCheck(hwnd, idWizUpdates, app.CheckUpdates)
 	wizardShow(hwnd, wizFrom)
 }
 
@@ -580,7 +585,17 @@ func wizardSaveSecurity(hwnd uintptr) {
 	ask, _, _ := procSendMessageW.Call(control(hwnd, idWizAsk), cbGetCurSel, 0, 0)
 	idle, _, _ := procSendMessageW.Call(control(hwnd, idWizIdle), cbGetCurSel, 0, 0)
 	session, sleep := wizardChecked(hwnd, idWizLockSession), wizardChecked(hwnd, idWizLockSleep)
+	updates := wizardChecked(hwnd, idWizUpdates)
 	wizardRun(hwnd, "Saving…", func() (string, func(uintptr)) {
+		app, err := config.ReadTray(path)
+		if err == nil && app.CheckUpdates != updates && !packaged() {
+			app.CheckUpdates = updates
+			err = config.WriteTrayToPath(path, app)
+			t.readTrayConfig()
+		}
+		if err != nil {
+			return oneLine(err.Error()), nil
+		}
 		old, _, err := config.ReadLock(path)
 		if err != nil {
 			return oneLine(err.Error()), nil

@@ -18,12 +18,13 @@ Your private keys are never sent anywhere. The agent answers only programs on yo
 
 ## When sshush uses the network
 
-sshush makes no network requests unless you run one of these commands:
+sshush makes no network requests unless you run one of these commands, or turn on the update check:
 
 | Command | Contacts | Why |
 |---|---|---|
 | `sshush version --check` | `api.github.com` | to see whether a newer release exists |
 | `sshush selftest` | `github.com`, or `sum.golang.org` for a build from `go install` | to check the program you are running matches the published release |
+| the tray's update check, off unless you turn it on | `api.github.com`, once a day | to see whether a newer release exists. It names only `sshush`, not your version, system or account |
 
 `sshush selftest --extended`, and the tray's extended test, also make an SSH connection, but only to a temporary server on 127.0.0.1 that sshush starts and stops itself; nothing leaves your computer.
 

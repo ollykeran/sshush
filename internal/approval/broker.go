@@ -46,6 +46,9 @@ type Options struct {
 	// Verify makes sure of the user, for MethodHello. It is called in this
 	// process, so that no front end can say it was done when it was not.
 	Verify func(message string) error
+	// Changed, when set, is called when what Pending returns changes. It must
+	// not call the Broker.
+	Changed func()
 }
 
 // Broker is the agent's [agent.Approver].
@@ -63,7 +66,10 @@ type Broker struct {
 	verifying sync.Mutex // one verification at a time
 }
 
-var _ agent.Approver = (*Broker)(nil)
+var (
+	_ agent.Approver         = (*Broker)(nil)
+	_ agent.ApprovalListener = (*Broker)(nil)
+)
 
 type pending struct {
 	req   agent.ApprovalRequest
@@ -92,6 +98,9 @@ func (b *Broker) changed() {
 	b.version++
 	close(b.more)
 	b.more = make(chan struct{})
+	if b.o.Changed != nil {
+		b.o.Changed()
+	}
 }
 
 // Approve implements [agent.Approver].
@@ -286,6 +295,19 @@ func (b *Broker) Locked() {
 	b.grants = nil
 	for _, p := range append([]*pending(nil), b.pending...) {
 		b.resolve(p, ErrLocked)
+	}
+}
+
+// Listen implements [agent.ApprovalListener].
+func (b *Broker) Listen() (done func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.waiting++
+	return func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.waiting--
+		b.lastHeard = time.Now()
 	}
 }
 

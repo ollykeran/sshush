@@ -57,6 +57,7 @@ const (
 	// Not settings, so they are after them: see settingsCommand.
 	idSetWizard
 	idSetWSL
+	idSetMore
 )
 
 // agentTypeChoice is one of the Settings page's choices for [agent].type.

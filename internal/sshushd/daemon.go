@@ -155,7 +155,9 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		handle = func(conn net.Conn) { windows.Serve(ctx, conn) }
 	} else {
 		var ext sshagent.ExtendedAgent
-		sink, closeLog := openAgentLog(cfg)
+		hub := agent.NewHub()
+		defer context.AfterFunc(ctx, hub.Close)()
+		sink, closeLog := openAgentLog(cfg, hub)
 		defer closeLog()
 		if vp := cfg.VaultPathForAgent(); vp != "" {
 			resolved := vault.ResolveToFile(vp)
@@ -184,20 +186,28 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			n.OnCertExpired(func(fp, comment string, cert *ssh.Certificate) {
 				sink.Record(agent.Event{Time: time.Now(), Op: agent.EventCertExpired, KeyFP: fp, KeyComment: comment,
 					Detail: cert.KeyId, Result: agent.ResultOK})
+				hub.Notify(agent.WatchState)
 			})
 		}
-		approver := newApprover(cfg)
+		approver := newApprover(cfg, hub)
 		asks := agent.WithApprover(approver)
 		rules := agent.WithHostRules(hostrules.Follow(cfg))
+		watch := agent.WithHub(hub)
+		go hub.WatchExpiring(ctx, certNotice, func() []agent.WatchEvent { return certificates(ext) })
 		meta, flush := keyMeta(cfg, ext, os.Stderr)
 		defer func() {
 			if ownsSocket {
 				flush()
 			}
 		}()
-		locks := watchLocks(ctx, cfg, newAutoLocked(ext, approver, sink), os.Stderr)
+		locks := watchLocks(ctx, cfg, newAutoLocked(ext, approver, sink, hub), os.Stderr)
 		handle = func(conn net.Conn) {
-			agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks, rules, meta, agent.WithLockPolicer(locks))
+			agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks, rules, meta, watch, agent.WithLockPolicer(locks))
+		}
+		onSocket := listening
+		listening = func() {
+			hub.Serving(agent.Endpoint{Via: ownVia(), Address: socketPath})
+			onSocket()
 		}
 		if cfg.PageantEmulation {
 			// Pageant clients get the same keyring, but only once the pipe is
@@ -208,14 +218,20 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			onPipe := listening
 			listening = func() {
 				status := pageant.Serve(func(pid uint32) sshagent.Agent {
-					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink, asks, rules, meta)
+					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink, asks, rules, meta, watch)
 				}, os.Stderr)
+				if status == pageant.Serving {
+					hub.Serving(agent.Endpoint{Via: agent.ViaPageant, Address: "window"})
+				}
 				// A program that has the window may have the pipe's place as
 				// well, or leave it free; either way PuTTY is left to it.
 				if status == pageant.Serving || status == pageant.Failed {
 					pageantDone = pageant.ServePipe(ctx, func(conn net.Conn) {
-						agent.ServeClient(ext, conn, agent.ClientFor(agent.ViaPageant, transport.PeerOf(conn)), sink, asks, rules, meta)
+						agent.ServeClient(ext, conn, agent.ClientFor(agent.ViaPageant, transport.PeerOf(conn)), sink, asks, rules, meta, watch)
 					}, os.Stderr)
+					if pageantDone != nil {
+						hub.Serving(agent.Endpoint{Via: agent.ViaPageant, Address: "pipe"})
+					}
 				}
 				onPipe()
 			}
@@ -226,7 +242,9 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			// is ready.
 			onPipe := listening
 			listening = func() {
-				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext, sink, asks, rules, meta)
+				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext, sink, func() {
+					hub.Serving(agent.Endpoint{Via: agent.ViaCygwin, Address: cfg.CygwinSocket})
+				}, asks, rules, meta, watch)
 				onPipe()
 			}
 		}
@@ -235,7 +253,9 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			onPipe := listening
 			listening = func() {
 				hvDone = serveHyperV(ctx, cfg.HyperVPort, socketPath, func(conn net.Conn, c agent.Client) {
-					agent.ServeClient(ext, conn, c, sink, asks, rules, meta, agent.WithLockPolicer(locks))
+					agent.ServeClient(ext, conn, c, sink, asks, rules, meta, watch, agent.WithLockPolicer(locks))
+				}, func() {
+					hub.Serving(agent.Endpoint{Via: agent.ViaWSL, Address: fmt.Sprintf("Hyper-V socket, port %d", cfg.HyperVPort)})
 				})
 				onPipe()
 			}
@@ -281,19 +301,20 @@ func keyMeta(cfg config.Config, ext sshagent.ExtendedAgent, w io.Writer) (opt ag
 }
 
 // newApprover is what asks before keys are used, as [approval] says.
-func newApprover(cfg config.Config) agent.Approver {
+func newApprover(cfg config.Config, hub *agent.Hub) agent.Approver {
 	return approval.New(approval.Options{
 		Mode:     cfg.Approval.Mode,
 		Method:   cfg.Approval.Method,
 		Remember: cfg.Approval.Remember,
 		Headless: cfg.Approval.Headless,
 		Verify:   winhello.Verify,
+		Changed:  func() { hub.Notify(agent.WatchApproval) },
 	})
 }
 
 // openAgentLog opens the log [log] describes. One that is off is there too, to
 // be turned on while the agent runs.
-func openAgentLog(cfg config.Config) (sink agent.EventSink, closeLog func()) {
+func openAgentLog(cfg config.Config, hub *agent.Hub) (sink agent.EventSink, closeLog func()) {
 	opts := audit.Options{
 		Level:        cfg.Log.Level,
 		File:         platform.AgentLogPath(cfg.Log.File),
@@ -301,6 +322,7 @@ func openAgentLog(cfg config.Config) (sink agent.EventSink, closeLog func()) {
 		Keep:         cfg.Log.Keep,
 		ListRequests: cfg.Log.ListRequests,
 		EventLog:     cfg.Log.EventLog,
+		Recorded:     func() { hub.Notify(agent.WatchActivity) },
 	}
 	l := audit.New(opts, os.Stderr)
 	return l, l.Close
@@ -511,8 +533,9 @@ func CheckAlreadyRunning(socketPath string) bool {
 // serveCygwinSocket serves ext on a Cygwin socket file at path until ctx is
 // done, and returns once the file is in place, or once it has failed. A
 // failure is said on stderr and leaves the rest of the agent serving. The
-// channel returned is closed when it has stopped and removed its file.
-func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAgent, sink agent.EventSink, opts ...agent.ClientOption) <-chan struct{} {
+// channel returned is closed when it has stopped and removed its file. up is
+// called if it is in place.
+func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAgent, sink agent.EventSink, up func(), opts ...agent.ClientOption) <-chan struct{} {
 	done := make(chan struct{})
 	ready := make(chan struct{})
 	go func() {
@@ -527,6 +550,7 @@ func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAg
 	}()
 	select {
 	case <-ready:
+		up()
 	case <-done:
 	}
 	return done
@@ -536,7 +560,7 @@ func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAg
 // failure is said on stderr and leaves the rest of the agent serving: WSL then
 // gets here through sshush.exe. The channel returned is closed once it has
 // stopped and removed its file.
-func serveHyperV(ctx context.Context, port uint32, socketPath string, serve func(net.Conn, agent.Client)) <-chan struct{} {
+func serveHyperV(ctx context.Context, port uint32, socketPath string, serve func(net.Conn, agent.Client), up func()) <-chan struct{} {
 	done, ready := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
@@ -556,7 +580,38 @@ func serveHyperV(ctx context.Context, port uint32, socketPath string, serve func
 	}()
 	select {
 	case <-ready:
+		up()
 	case <-done:
 	}
 	return done
+}
+
+// ownVia is how the agent's own pipe or socket is called.
+func ownVia() string {
+	if goruntime.GOOS == "windows" {
+		return agent.ViaPipe
+	}
+	return agent.ViaUnix
+}
+
+// certNotice is how long before a certificate expires front ends are told.
+const certNotice = 15 * time.Minute
+
+// certificates is those ext holds that expire.
+func certificates(ext sshagent.ExtendedAgent) []agent.WatchEvent {
+	list, err := ext.List()
+	if err != nil {
+		return nil
+	}
+	var out []agent.WatchEvent
+	for _, k := range list {
+		cert := agent.CertOf(k)
+		if cert == nil {
+			continue
+		}
+		if end := agent.CertExpiry(cert); !end.IsZero() {
+			out = append(out, agent.WatchEvent{KeyFP: agent.KeyFingerprint(k), KeyComment: k.Comment, Expires: &end})
+		}
+	}
+	return out
 }

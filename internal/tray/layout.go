@@ -100,7 +100,7 @@ var vaultPage = func() map[uint16]bool {
 // settingsPage holds every control on the Settings page: its own, and the
 // tray's theme and start-up settings.
 var settingsPage = func() map[uint16]bool {
-	m := map[uint16]bool{idMainThemeLabel: true, idMainTheme: true, idMainStartup: true, idSetWizard: true, idSetWSL: true}
+	m := map[uint16]bool{idMainThemeLabel: true, idMainTheme: true, idMainStartup: true, idSetWizard: true, idSetWSL: true, idSetMore: true}
 	for id := uint16(idSetAgentHeader); id <= idSetDiscard; id++ {
 		m[id] = true
 	}
@@ -170,6 +170,7 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 		w := s(lyProfileW)
 		x -= w
 		// As high as its list when open.
+		out[idMainProfileLabel] = box{x, margin, 1, 1}
 		out[idMainProfile] = box{x, margin + s(4) + (btnH-s(lyFieldH))/2, w, s(200)}
 		x -= gap
 	}
@@ -210,7 +211,9 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	panelX := doctorX + out[idMainDoctor].w + gap
 	out[idMainLogPanel] = box{panelX, footY, nat(idMainLogPanel, 110), btnH}
 	// The version is the least of the footer: it shortens, then goes.
-	afterSelftest := panelX + out[idMainLogPanel].w + s(lyMargin)
+	infoX := panelX + out[idMainLogPanel].w + gap
+	out[idMainInfo] = box{infoX, footY, nat(idMainInfo, 76), btnH}
+	afterSelftest := infoX + out[idMainInfo].w + s(lyMargin)
 	vw := max(min(nat(idMainVersion, 80), right-afterSelftest), 0)
 	out[idMainVersion] = box{right - vw, footY + (btnH-s(lyLabelH))/2, vw, s(lyLabelH)}
 	out[idMainStatus] = box{margin, statusY, right - margin, s(lyLabelH)}
@@ -220,7 +223,14 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	bodyH := max(statusY-gap-bodyY, 0)
 	inner := right - margin
 	listW := splitWidth(inner, m.dpi)
-	out[idMainList] = box{margin, bodyY, listW, bodyH}
+	listY := bodyY
+	if !m.hidden[idMainFilter] {
+		flw := nat(idMainFilterLabel, 40)
+		out[idMainFilterLabel] = box{margin, bodyY + (s(lyFieldH)-s(lyLabelH))/2, flw, s(lyLabelH)}
+		out[idMainFilter] = box{margin + flw + gap, bodyY, max(listW-flw-gap, 0), s(lyFieldH)}
+		listY += s(lyFieldH) + gap
+	}
+	out[idMainList] = box{margin, listY, listW, max(bodyY+bodyH-listY, 0)}
 
 	dx := margin + listW + s(lyMargin)
 	dw := max(right-dx, 0)
@@ -463,6 +473,11 @@ func settingsLayout(out map[uint16]box, body box, m layoutMetrics) {
 	k.field(idSetVaultTitle, idSetVaultPath, idSetVaultBrowse, idSetVaultCaption, bw)
 
 	k.header(idSetTrayHeader, false)
+	// In the header's row, which has the gap over it to grow into.
+	mw := min(k.nat(idSetMore, 130), k.w/2)
+	h := out[idSetTrayHeader]
+	out[idSetMore] = box{k.x + k.w - mw, h.y - s(4), mw, s(24)}
+	out[idSetTrayHeader] = box{h.x, h.y, h.w - mw - gap, h.h}
 	out[idMainTheme] = box{k.x + k.w - comboW, k.y + s(3), comboW, s(160)}
 	out[idMainThemeLabel] = box{k.x, k.y + s(3) + (s(lyFieldH)-s(lyLabelH))/2, max(k.w-comboW-gap, 0), s(lyLabelH)}
 	k.y += btnH

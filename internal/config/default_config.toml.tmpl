@@ -125,6 +125,29 @@ pageant_emulation = true
 # Lock so long after it was unlocked, whatever you are doing, such as "12h". "0" is never.
 # max_unlocked = "0"
 
+{{- if .WindowsAgentPipe }}
+# [tray]
+# What the tray does. Its Settings page changes these too ("More settings").
+#
+# Keys that lock the agent, or unlock it, whichever program is in front. Unset: none.
+# hotkey_lock = "win+alt+l"
+# hotkey_unlock = "win+alt+u"
+#
+# What the tray's Connect menu opens ssh in: "wt" (Windows Terminal), "conhost", or
+# "custom:" and a command, with %h where the host goes. Unset: Windows Terminal if it
+# is installed.
+# terminal = "custom:alacritty -e ssh %h"
+#
+# Also list PuTTY's saved sessions in the Connect menu.
+# putty_sessions = false
+#
+# Ask GitHub once a day whether there is a newer sshush.
+# check_updates = false
+#
+# Flash the tray's icon when a key is used.
+# flash_on_use = false
+
+{{ end -}}
 # [log]
 # The agent's own log: which program used which key, and how it went. Read it with
 # 'sshush logs', or 'sshush logs -f' to follow it. Nothing that was signed, and no

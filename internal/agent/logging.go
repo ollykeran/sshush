@@ -58,6 +58,8 @@ type loggingAgent struct {
 	meta MetaKeeper // for an agent that is not one itself; nil for none
 
 	locker LockPolicer // nil for an agent that never locks by itself
+
+	hub *Hub // nil for one that cannot be watched
 }
 
 // ClientOption changes how a connection is served.
@@ -135,6 +137,7 @@ func (a *loggingAgent) comment(fp string) string {
 func (a *loggingAgent) List() ([]*sshagent.Key, error) {
 	a.asked = true
 	start := time.Now()
+	a.hub.saw(a.client, start)
 	keys, err := a.inner.List()
 	keys = a.offered(a.permitted(keys))
 	a.record(start, Event{Op: EventList, Level: LevelList}, err)
@@ -148,6 +151,7 @@ func (a *loggingAgent) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, err
 func (a *loggingAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
 	a.asked = true
 	start := time.Now()
+	a.hub.saw(a.client, start)
 	fp := KeyFingerprint(key)
 	var err error
 	if d := a.destinations(fp); d != nil && !a.bound.permitsSign(d, key, data) {
@@ -159,7 +163,10 @@ func (a *loggingAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshag
 	if err == nil {
 		sig, err = a.inner.SignWithFlags(key, data, flags)
 		if err == nil {
+			a.hub.signedOne(time.Now())
 			a.used(key, data, flags)
+		} else if errors.Is(err, ErrKeyNeedsPassphrase) {
+			a.hub.Publish(WatchEvent{Kind: WatchPassphrase, KeyFP: fp, KeyComment: a.comment(fp)})
 		}
 	}
 	e := Event{Op: EventSign, KeyFP: fp, Flags: uint32(flags)}
@@ -178,6 +185,7 @@ func (a *loggingAgent) Add(key sshagent.AddedKey) error {
 		e.KeyFP = ssh.FingerprintSHA256(signer.PublicKey())
 	}
 	err := a.inner.Add(key)
+	a.changed(err)
 	a.record(start, e, err)
 	return err
 }
@@ -188,6 +196,7 @@ func (a *loggingAgent) Remove(key ssh.PublicKey) error {
 	fp := KeyFingerprint(key)
 	comment := a.comment(fp) // the agent cannot say once the key is gone
 	err := a.inner.Remove(key)
+	a.changed(err)
 	a.record(start, Event{Op: EventRemove, KeyFP: fp, KeyComment: comment}, err)
 	return err
 }
@@ -196,6 +205,7 @@ func (a *loggingAgent) RemoveAll() error {
 	a.asked = true
 	start := time.Now()
 	err := a.inner.RemoveAll()
+	a.changed(err)
 	a.record(start, Event{Op: EventRemoveAll}, err)
 	return err
 }
@@ -205,6 +215,7 @@ func (a *loggingAgent) Lock(passphrase []byte) error {
 	start := time.Now()
 	err := a.inner.Lock(passphrase)
 	a.locked(err)
+	a.changed(err)
 	a.record(start, Event{Op: EventLock}, err)
 	return err
 }
@@ -213,6 +224,7 @@ func (a *loggingAgent) Unlock(passphrase []byte) error {
 	a.asked = true
 	start := time.Now()
 	err := a.inner.Unlock(passphrase)
+	a.changed(err)
 	a.record(start, Event{Op: EventUnlock}, err)
 	return err
 }
@@ -240,6 +252,10 @@ func (a *loggingAgent) Extension(extensionType string, contents []byte) ([]byte,
 		return a.inner.Extension(extensionType, contents)
 	}
 	if resp, ok := a.approvalOp(start, op, payload); ok {
+		if changesState[op] {
+			_, err := DecodeOpResponse(resp)
+			a.changed(err)
+		}
 		return resp, nil
 	}
 	switch {
@@ -256,6 +272,10 @@ func (a *loggingAgent) Extension(extensionType string, contents []byte) ([]byte,
 		return EncodeOpResponse(StatusOK, []byte(version.Version)), nil
 	case op == OpClientInfo:
 		return a.clientInfo(first, payload), nil
+	case op == OpWatch && a.hub != nil:
+		return a.watch(payload), nil // not recorded, as OpEvents is not
+	case op == OpInfo && a.hub != nil:
+		return a.infoOp(), nil
 	case op == OpEvents && a.sink != nil:
 		// Not recorded: at debug level a follower would be following itself.
 		return a.events(payload), nil
@@ -273,6 +293,9 @@ func (a *loggingAgent) Extension(extensionType string, contents []byte) ([]byte,
 	}
 	if op == OpLock {
 		a.locked(failure)
+	}
+	if changesState[op] {
+		a.changed(failure)
 	}
 	if errors.Is(err, sshagent.ErrExtensionUnsupported) {
 		e.Level = LevelDebug // the client asks again the plain way
@@ -323,6 +346,7 @@ func (a *loggingAgent) clientInfo(first bool, payload []byte) []byte {
 	}
 	c.Via = ViaWSL // the only thing a relay is for
 	a.client = c
+	a.hub.saw(c, time.Now())
 	return OKResponse()
 }
 

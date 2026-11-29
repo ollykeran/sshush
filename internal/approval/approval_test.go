@@ -313,3 +313,27 @@ func TestServeClient_asksFrontEnd(t *testing.T) {
 		t.Errorf("after lock: %v, %v", err, b.Grants())
 	}
 }
+
+func TestBroker_listenMakesAFrontEnd(t *testing.T) {
+	changes := make(chan struct{}, 10)
+	b := New(Options{Mode: ModeEveryUse, Remember: agent.ScopeOnce, Timeout: 5 * time.Second, Changed: func() { changes <- struct{}{} }})
+	r := agent.SignRequest{Client: agent.Client{Via: agent.ViaUnix, Exe: "/bin/ssh"}, KeyFP: "SHA256:a", Held: true}
+	if err := b.Approve(r); !errors.Is(err, ErrHeadless) {
+		t.Fatalf("with nobody listening: %v", err)
+	}
+	done := b.Listen()
+	defer done()
+	got := make(chan error, 1)
+	go func() { got <- b.Approve(r) }()
+	<-changes
+	pending := b.Pending(0, 0).Pending
+	if len(pending) != 1 {
+		t.Fatalf("%d requests wait", len(pending))
+	}
+	if err := b.Answer(agent.ApprovalAnswer{ID: pending[0].ID, Allow: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-got; err != nil {
+		t.Error(err)
+	}
+}

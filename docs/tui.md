@@ -154,7 +154,7 @@ key in the agent. See `internal/tui/comment_overlay.go`.
 
 Under the table are the selected key's details; **T**, **N** and **E** edit its tags, notes and expiry reminder, and **B** toggles notifying (`vault_meta.go`, over `editVaultMetaCmd`).
 
-VaultScreen does not poll vault lock state itself: it reads `Skeleton.vaultMode` / `vaultLocked` / `vaultKnown`, which AgentScreen keeps current via its own `checkVaultStateCmd` poll (these fields are shared Skeleton state, updated regardless of which tab is active). Vault-specific messages route only to the active tab (the default Skeleton fallthrough), unlike the Agent screen's messages, which are hard-routed to page 0 regardless of active tab.
+VaultScreen does not poll vault lock state itself: it reads `Skeleton.vaultMode` / `vaultLocked` / `vaultKnown`, which AgentScreen keeps current via its own `checkVaultStateCmd`, run whenever the agent says that something changed (`watch.Next`), or every two seconds for an agent that does not say (these fields are shared Skeleton state, updated regardless of which tab is active). Vault-specific messages route only to the active tab (the default Skeleton fallthrough), unlike the Agent screen's messages, which are hard-routed to page 0 regardless of active tab.
 
 Because of that routing, VaultScreen implements `Refresh() tea.Cmd` (returning `listVaultIdentitiesCmd`), which `Skeleton.switchTab` calls whenever a page implementing it becomes active. This re-lists identities on every switch to the Vault tab, so state changed elsewhere — e.g. the vault unlocked from the Agent tab's own lock/unlock, or a key added before this VaultScreen instance's own `Init()` had a chance to run — is picked up instead of showing whatever (possibly empty or locked-at-the-time) snapshot `Init()` captured at TUI startup.
 
@@ -169,6 +169,10 @@ Because of that routing, VaultScreen implements `Refresh() tea.Cmd` (returning `
 ### Doctor Screen
 
 `DoctorScreen` (`internal/tui/doctor.go`) runs `internal/doctor`'s checks the first time the tab is shown, and again on `c`. `enter` on a finding with a fix asks, and `y` applies it; while it asks, `HasModal` is true, so the keys are its own.
+
+### Info Screen
+
+`InfoScreen` (`internal/tui/info.go`) shows `internal/info`'s rows, asked for anew each time the tab is shown. `c` copies diagnostics for a bug report.
 
 ### Activity Screen
 
