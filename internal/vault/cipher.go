@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/ollykeran/sshush/internal/kdf"
+	"github.com/ollykeran/sshush/internal/securemem"
 )
 
 const (
@@ -39,6 +40,22 @@ func encryptBlob(masterKey, plain []byte) ([]byte, error) {
 
 // decryptBlob decrypts ciphertext (iv + ciphertext + tag) with masterKey.
 func decryptBlob(masterKey, ciphertext []byte) ([]byte, error) {
+	return decryptBlobInto(nil, masterKey, ciphertext)
+}
+
+// decryptBlobSecure is decryptBlob into memory for securemem.Free to release.
+func decryptBlobSecure(masterKey, ciphertext []byte) ([]byte, error) {
+	buf := securemem.New(len(ciphertext))
+	plain, err := decryptBlobInto(buf[:0], masterKey, ciphertext)
+	if err != nil || len(plain) == 0 { // nothing to free it by
+		securemem.Free(buf)
+		return nil, err
+	}
+	return plain, nil
+}
+
+// decryptBlobInto is decryptBlob, appending to dst.
+func decryptBlobInto(dst, masterKey, ciphertext []byte) ([]byte, error) {
 	if len(masterKey) != kdf.KeyLen {
 		return nil, errors.New("vault: master key must be 32 bytes")
 	}
@@ -54,7 +71,7 @@ func decryptBlob(masterKey, ciphertext []byte) ([]byte, error) {
 		return nil, fmt.Errorf("vault: create GCM: %w", err)
 	}
 	iv, ct := ciphertext[:gcmIVSize], ciphertext[gcmIVSize:]
-	plain, err := aead.Open(nil, iv, ct, nil)
+	plain, err := aead.Open(dst, iv, ct, nil)
 	if err != nil {
 		return nil, fmt.Errorf("vault: decrypt: %w", err)
 	}

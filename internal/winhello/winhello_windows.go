@@ -1,4 +1,5 @@
-// Package winhello has Windows Hello make sure that the user is there.
+// Package winhello has Windows Hello make sure that the user is there, and
+// Windows keep keys that only they, on this PC, can use.
 package winhello
 
 import (
@@ -50,7 +51,7 @@ var ErrUnavailable = errors.New("Windows Hello is not available") //nolint:stati
 
 // Available reports whether Windows Hello can be asked, or why not.
 func Available() error {
-	return withStatics(func(statics object) error {
+	return withStatics(className, &iidStatics, func(statics object) error {
 		var op object
 		if err := statics.call(slotCheckAvailability, uintptr(unsafe.Pointer(&op))); err != nil {
 			return err
@@ -70,7 +71,7 @@ func Verify(message string) error {
 	if err := Available(); err != nil {
 		return err
 	}
-	return withStatics(func(statics object) error {
+	return withStatics(className, &iidStatics, func(statics object) error {
 		m, err := hstring(message)
 		if err != nil {
 			return err
@@ -143,15 +144,17 @@ func onThread(f func() error) error {
 	return <-done
 }
 
-func withStatics(f func(object) error) error {
+// withStatics calls f with the interface iid of class's static methods, on the
+// thread for it.
+func withStatics(class string, iid *windows.GUID, f func(object) error) error {
 	return onThread(func() error {
-		name, err := hstring(className)
+		name, err := hstring(class)
 		if err != nil {
 			return err
 		}
 		defer procWindowsDeleteString.Call(name)
 		var statics object
-		if r, _, _ := procRoGetActivationFactory.Call(name, uintptr(unsafe.Pointer(&iidStatics)), uintptr(unsafe.Pointer(&statics))); int32(r) < 0 {
+		if r, _, _ := procRoGetActivationFactory.Call(name, uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&statics))); int32(r) < 0 {
 			return fmt.Errorf("%w (HRESULT 0x%08x)", ErrUnavailable, uint32(r))
 		}
 		defer statics.release()
@@ -161,30 +164,58 @@ func withStatics(f func(object) error) error {
 
 // await waits for an IAsyncOperation of an enumeration and returns its result.
 func await(op object) (int32, error) {
+	result := int32(-1)
+	if err := finish(op, nil); err != nil {
+		return 0, err
+	}
+	err := op.call(slotAsyncOpGetResults, uintptr(unsafe.Pointer(&result)))
+	return result, err
+}
+
+// awaitObject waits for an IAsyncOperation of an object and returns it, for
+// the caller to release.
+func awaitObject(op object, while func()) (object, error) {
+	if err := finish(op, while); err != nil {
+		return object{}, err
+	}
+	var result object
+	if err := op.call(slotAsyncOpGetResults, uintptr(unsafe.Pointer(&result))); err != nil {
+		return object{}, err
+	}
+	if result.p == nil {
+		return object{}, errors.New("Windows Hello: no result") //nolint:staticcheck // a name
+	}
+	return result, nil
+}
+
+// finish waits for an asynchronous operation, calling while, if there is one,
+// every now and then.
+func finish(op object, while func()) error {
 	var info object
 	if err := op.call(slotQueryInterface, uintptr(unsafe.Pointer(&iidAsyncInfo)), uintptr(unsafe.Pointer(&info))); err != nil {
-		return 0, err
+		return err
 	}
 	defer info.release()
 	deadline := time.Now().Add(timeout)
 	for {
 		var status int32
 		if err := info.call(slotAsyncInfoStatus, uintptr(unsafe.Pointer(&status))); err != nil {
-			return 0, err
+			return err
 		}
 		switch status {
 		case asyncCompleted:
-			result := int32(-1)
-			err := op.call(slotAsyncOpGetResults, uintptr(unsafe.Pointer(&result)))
-			return result, err
+			return nil
 		case asyncStarted:
 			if time.Now().After(deadline) {
 				_ = info.call(slotAsyncInfoCancel)
-				return 0, errors.New("Windows Hello: no answer in time") //nolint:staticcheck // a name
+				return errors.New("Windows Hello: no answer in time") //nolint:staticcheck // a name
+			}
+			if while != nil {
+				while()
 			}
 			time.Sleep(20 * time.Millisecond)
 		default:
-			return 0, errors.New("Windows Hello: the request failed") //nolint:staticcheck // a name
+			return errors.New("Windows Hello: the request failed") //nolint:staticcheck // a name
 		}
 	}
 }

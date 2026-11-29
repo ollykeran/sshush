@@ -94,6 +94,20 @@ pageant_emulation = true
 # themselves say to ask are refused either way.
 # headless = "deny"
 
+# [lock]
+# When the agent locks its vault by itself. It never does unless told to here. Changes
+# apply on 'sshush reload'; the tray's Vault page applies them at once.
+#
+# Lock when the screen locks or you switch user, and when the computer goes to sleep.
+# on_session_lock = false
+# on_sleep = false
+#
+# Lock after so many minutes with no keyboard or mouse input. 0 is never.
+# idle_minutes = 0
+#
+# Lock so long after it was unlocked, whatever you are doing, such as "12h". "0" is never.
+# max_unlocked = "0"
+
 # [log]
 # The agent's own log: which program used which key, and how it went. Read it with
 # 'sshush logs', or 'sshush logs -f' to follow it. Nothing that was signed, and no

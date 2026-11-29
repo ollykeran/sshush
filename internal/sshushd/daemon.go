@@ -21,6 +21,7 @@ import (
 	"github.com/ollykeran/sshush/internal/cygsock"
 	"github.com/ollykeran/sshush/internal/pageant"
 	"github.com/ollykeran/sshush/internal/platform"
+	"github.com/ollykeran/sshush/internal/quickunlock"
 	"github.com/ollykeran/sshush/internal/readypipe"
 	"github.com/ollykeran/sshush/internal/server"
 	"github.com/ollykeran/sshush/internal/transport"
@@ -138,6 +139,8 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		handle = func(conn net.Conn) { windows.Serve(ctx, conn) }
 	} else {
 		var ext sshagent.ExtendedAgent
+		sink, closeLog := openAgentLog(cfg)
+		defer closeLog()
 		if vp := cfg.VaultPathForAgent(); vp != "" {
 			resolved := vault.ResolveToFile(vp)
 			if _, err := os.Stat(resolved); err != nil && os.IsNotExist(err) {
@@ -149,15 +152,18 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 				}
 				va := vault.NewVaultAgent(store)
 				va.SetDefaultLifetime(cfg.DefaultLifetime)
+				unlockAtSignIn(va, store, cfg, sink, quickunlock.Windows, os.Stderr)
 				ext = va
 			}
 		} else {
 			ext = agent.NewKeysAgentWithLifetime(cfg.KeyPaths, cfg.EncryptedKeys, cfg.DefaultLifetime, os.Stderr)
 		}
-		sink, closeLog := openAgentLog(cfg)
-		defer closeLog()
-		asks := agent.WithApprover(newApprover(cfg))
-		handle = func(conn net.Conn) { agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks) }
+		approver := newApprover(cfg)
+		asks := agent.WithApprover(approver)
+		locks := watchLocks(ctx, cfg, newAutoLocked(ext, approver, sink), os.Stderr)
+		handle = func(conn net.Conn) {
+			agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks, agent.WithLockPolicer(locks))
+		}
 		if cfg.PageantEmulation {
 			// Pageant clients get the same keyring, but only once the pipe is
 			// this daemon's: one refused because another agent answers there

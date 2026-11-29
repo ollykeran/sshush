@@ -9,6 +9,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/kdf"
+	"github.com/ollykeran/sshush/internal/securemem"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
@@ -21,7 +22,8 @@ const ExtensionQuery = "query"
 type VaultAgent struct {
 	store            *VaultStore
 	mu               sync.RWMutex
-	masterKey        []byte               // nil when locked; wiped on Lock()
+	masterKey        []byte               // nil when locked; freed on Lock(), so used only under mu (see setMasterKey)
+	unlockedAt       time.Time            // when masterKey was set
 	sessionAutoload0 map[string]struct{}  // fingerprints added this run with autoload=0 (visible until restart)
 	sessionExpiry    map[string]time.Time // when keys in sessionAutoload0 leave it, for those that do
 	defaultLifetime  time.Duration        // how long a key stays in sessionAutoload0; 0 for ever
@@ -272,8 +274,7 @@ func (a *VaultAgent) Lock(passphrase []byte) error {
 	if a.masterKey == nil {
 		return errAgentLocked
 	}
-	wipe(a.masterKey)
-	a.masterKey = nil
+	a.setMasterKey(nil)
 	return nil
 }
 
@@ -297,10 +298,7 @@ func (a *VaultAgent) UnlockWithRecovery(mnemonic string) error {
 		// to whoever is guessing at phrases.
 		return errWrongPassphrase
 	}
-	if a.masterKey != nil {
-		wipe(a.masterKey)
-	}
-	a.masterKey = masterKey
+	a.setMasterKey(masterKey)
 	return nil
 }
 
@@ -316,10 +314,7 @@ func (a *VaultAgent) Unlock(passphrase []byte) error {
 	if err != nil {
 		return err
 	}
-	if a.masterKey != nil {
-		wipe(a.masterKey)
-	}
-	a.masterKey = masterKey
+	a.setMasterKey(masterKey)
 	return nil
 }
 
@@ -327,26 +322,26 @@ func (a *VaultAgent) Unlock(passphrase []byte) error {
 // Only allows signing for keys that are listed (autoload=true or in session set).
 // The decrypted key material is wiped before returning.
 func (a *VaultAgent) signerForKey(key ssh.PublicKey) (ssh.Signer, error) {
+	// Held until the key is decrypted: locking frees the master key.
 	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if a.masterKey == nil {
-		a.mu.RUnlock()
 		return nil, errLocked
 	}
 	fp := fingerprint(key)
 	encrypted, autoload, found := a.store.GetIdentity(fp)
 	_, inSession := a.sessionAutoload0[fp]
-	a.mu.RUnlock()
 	if !found {
 		return nil, errKeyNotFound
 	}
 	if !autoload && !inSession {
 		return nil, errKeyNotFound
 	}
-	plain, err := decryptBlob(a.masterKey, encrypted)
+	plain, err := decryptBlobSecure(a.masterKey, encrypted)
 	if err != nil {
 		return nil, fmt.Errorf("vault: decrypt key for signing: %w", err)
 	}
-	defer wipe(plain)
+	defer securemem.Free(plain)
 	priv, err := unmarshalPrivateKey(plain, key.Type())
 	if err != nil {
 		return nil, fmt.Errorf("vault: unmarshal private key: %w", err)

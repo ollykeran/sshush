@@ -41,20 +41,29 @@ type CoreSettings struct {
 // ReadCoreSettings reads the CoreSettings in the config file at path, as the
 // file writes them.
 func ReadCoreSettings(path string) (CoreSettings, error) {
+	doc, err := readConfigDocument(path)
+	if err != nil {
+		return CoreSettings{}, err
+	}
+	return coreOf(doc), nil
+}
+
+// readConfigDocument reads the config file at path as it is written.
+func readConfigDocument(path string) (configDocument, error) {
 	path = utils.ExpandHomeDirectory(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return CoreSettings{}, fmt.Errorf("read config: %w", err)
+		return configDocument{}, fmt.Errorf("read config: %w", err)
 	}
 	text, _, ok := decodeTextFile(data)
 	if !ok {
-		return CoreSettings{}, fmt.Errorf("config %s is not a text file sshush can read", utils.DisplayPath(path))
+		return configDocument{}, fmt.Errorf("config %s is not a text file sshush can read", utils.DisplayPath(path))
 	}
 	doc, err := decodeConfigDocument([]byte(text))
 	if err != nil {
-		return CoreSettings{}, fmt.Errorf("parse config: %w", err)
+		return configDocument{}, fmt.Errorf("parse config: %w", err)
 	}
-	return coreOf(doc), nil
+	return doc, nil
 }
 
 func coreOf(doc configDocument) CoreSettings {

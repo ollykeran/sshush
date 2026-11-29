@@ -75,6 +75,14 @@ const (
 	// [KeyPolicy]).
 	OpKeyPolicies  byte = 22
 	OpSetKeyPolicy byte = 23
+	// OpWrapMasterKey returns the vault's master key wrapped under a key the
+	// caller gives, given its passphrase or recovery phrase, and
+	// OpUnlockWrapped unlocks the vault with what it returned.
+	OpWrapMasterKey byte = 24
+	OpUnlockWrapped byte = 25
+	// OpLockPolicy returns when the agent locks by itself, or given a
+	// [LockPolicy] changes that for as long as it runs.
+	OpLockPolicy byte = 26
 )
 
 // Reasons an operation failed. Callers compare with errors.Is rather than
