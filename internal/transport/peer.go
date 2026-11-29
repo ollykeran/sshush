@@ -28,3 +28,7 @@ func PeerProcess(pid uint32) Peer {
 	}
 	return Peer{PID: pid, Exe: processExe(pid), User: processUser(pid)}
 }
+
+// ServerOf identifies the process serving conn, which Dial returned. Only a
+// named pipe's can be told.
+func ServerOf(conn net.Conn) Peer { return PeerProcess(serverPID(conn)) }

@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"errors"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -76,4 +77,32 @@ func broadcastEnvironmentChange() {
 	area, _ := windows.UTF16PtrFromString("Environment")
 	var result uintptr
 	procSendMessageTimeoutW.Call(hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(area)), smtoAbortIfHung, timeoutMillis, uintptr(unsafe.Pointer(&result)))
+}
+
+// MachineEnv returns the machine-wide setting for the environment variable
+// name, which the user's own overrides.
+func MachineEnv(name string) (string, bool) {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`, registry.QUERY_VALUE)
+	if err != nil {
+		return "", false
+	}
+	defer key.Close()
+	value, _, err := key.GetStringValue(name)
+	return value, err == nil
+}
+
+// ClearUserEnv removes the user's own setting for the environment variable
+// name, and tells running programs so, as SetUserEnv does.
+func ClearUserEnv(name string) error {
+	key, err := registry.OpenKey(registry.CURRENT_USER, `Environment`, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	err = key.DeleteValue(name)
+	_ = key.Close()
+	if err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return err
+	}
+	broadcastEnvironmentChange()
+	return nil
 }

@@ -83,6 +83,8 @@ const (
 	// OpLockPolicy returns when the agent locks by itself, or given a
 	// [LockPolicy] changes that for as long as it runs.
 	OpLockPolicy byte = 26
+	// OpVersion returns the version of the sshushd that answers.
+	OpVersion byte = 27
 )
 
 // Reasons an operation failed. Callers compare with errors.Is rather than

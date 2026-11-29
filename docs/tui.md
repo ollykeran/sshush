@@ -160,6 +160,10 @@ Because of that routing, VaultScreen implements `Refresh() tea.Cmd` (returning `
 | tea.WindowSizeMsg | Resize handled by Skeleton and forwarded to active page |
 | tea.KeyPressMsg, tea.MouseReleaseMsg | Routed by Skeleton to active page or tab bar |
 
+### Doctor Screen
+
+`DoctorScreen` (`internal/tui/doctor.go`) runs `internal/doctor`'s checks the first time the tab is shown, and again on `c`. `enter` on a finding with a fix asks, and `y` applies it; while it asks, `HasModal` is true, so the keys are its own.
+
 ### Activity Screen
 
 Lists what the agent was asked to do, newest first. While its tab is shown it keeps one `OpEvents` request open and asks again as each is answered. `Refresh` (called on every tab switch) starts a new generation, and answers to an earlier one are dropped. Leaving the tab ends the asking.

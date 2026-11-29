@@ -7,6 +7,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/ollykeran/sshush/internal/version"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
@@ -218,6 +219,11 @@ func (a *loggingAgent) Extension(extensionType string, contents []byte) ([]byte,
 	switch {
 	case op == OpLockPolicy && a.locker != nil:
 		return a.lockPolicy(start, payload), nil
+	case op == OpVersion:
+		if !a.frontEnd() {
+			return EncodeOpResponse(StatusRefused, nil), nil
+		}
+		return EncodeOpResponse(StatusOK, []byte(version.Version)), nil
 	case op == OpClientInfo:
 		return a.clientInfo(first, payload), nil
 	case op == OpEvents && a.sink != nil:

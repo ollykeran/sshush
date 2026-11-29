@@ -36,6 +36,39 @@ func ReadStore(path string) ([]Key, error) {
 	return out, nil
 }
 
+// ReadPublic reads the public key of every key in the Windows agent's store
+// at path, without decrypting any. One that cannot be read is left nil.
+func ReadPublic(path string) ([]ssh.PublicKey, error) {
+	root, err := registry.OpenKey(registry.CURRENT_USER, path, registry.ENUMERATE_SUB_KEYS)
+	switch {
+	case errors.Is(err, registry.ErrNotExist):
+		return nil, nil
+	case errors.Is(err, windows.ERROR_ACCESS_DENIED):
+		return nil, ErrAccessDenied
+	case err != nil:
+		return nil, fmt.Errorf("wincng: open HKCU\\%s: %w", path, err)
+	}
+	defer root.Close()
+	names, err := root.ReadSubKeyNames(-1)
+	if err != nil {
+		return nil, fmt.Errorf("wincng: list HKCU\\%s: %w", path, err)
+	}
+	out := make([]ssh.PublicKey, len(names))
+	for i, name := range names {
+		sub, err := registry.OpenKey(root, name, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		if blob, _, err := sub.GetBinaryValue("pub"); err == nil {
+			if pub, err := ssh.ParsePublicKey(blob); err == nil {
+				out[i] = pub
+			}
+		}
+		sub.Close()
+	}
+	return out, nil
+}
+
 func readKey(root registry.Key, name string) Key {
 	k := Key{Name: name}
 	sub, err := registry.OpenKey(root, name, registry.QUERY_VALUE)

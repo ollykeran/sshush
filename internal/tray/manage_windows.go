@@ -219,7 +219,9 @@ type mainWindow struct {
 	// restartPending is set when settings the agent reads at start were
 	// saved while it ran, until it next starts.
 	restartPending bool
-	ui             *uiCache
+	// wizardDue is set until the setup wizard has come up by itself.
+	wizardDue bool
+	ui        *uiCache
 	// frame is how much bigger the window is than its client area.
 	frame [2]int32
 	// hidden holds the controls show has hidden.
@@ -252,6 +254,8 @@ type opResult struct {
 	// onYes, when set, makes the report a question: the box gets Yes and No
 	// buttons, and Yes calls onYes on the window's thread.
 	onYes func()
+	// after, when set, runs on the window's thread once the rest is shown.
+	after func()
 	// background marks a refresh nobody asked for, after the agent changed:
 	// it leaves the last action's message unless the agent's state moved on.
 	background bool
@@ -548,6 +552,10 @@ func (w *mainWindow) command(id uint16) bool {
 		w.copyPublicKey()
 	case idMainSelftest:
 		w.selftest()
+	case idMainDoctor:
+		w.doctorWindow()
+	case idSetWizard:
+		w.wizard()
 	case idMainRefresh:
 		w.run("Asking the agent…", nil)
 	case idMainStartup:
@@ -641,6 +649,7 @@ func (w *mainWindow) init() {
 	}
 	w.loadSettings()
 	w.checkTab()
+	w.wizardDue = wizardDue()
 	setText(control(w.hwnd, idMainVersion), "sshush "+version.Version)
 
 	var wr, cr [4]int32
@@ -774,6 +783,13 @@ func (w *mainWindow) finish() {
 		}
 	case res.report != "":
 		messageBoxOwned(w.hwnd, res.report, res.reportFlags)
+	}
+	if res.after != nil {
+		res.after()
+	}
+	if w.wizardDue {
+		w.wizardDue = false
+		procPostMessageW.Call(w.hwnd, wmCommand, idSetWizard, 0)
 	}
 }
 
@@ -909,6 +925,8 @@ func (w *mainWindow) updateButtons() {
 	w.show(idMainRestart, w.state.Managed)
 	enable(idMainRestart, canRestart(w.state) && !w.busy)
 	enable(idMainSelftest, !w.busy)
+	enable(idMainDoctor, !w.busy)
+	enable(idSetWizard, !w.busy)
 	enable(idMainRefresh, !w.busy)
 
 	w.detail = detailOf(w.state, w.selected())
@@ -1091,7 +1109,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	pad, iconW, minW := scale(buttonPad, w.ui.dpi), scale(glyphPixels+glyphGap, w.ui.dpi), scale(buttonMinWidth, w.ui.dpi)
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainRefresh,
-		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest,
+		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idSetWizard,
 		idMainTabKeys, idMainTabVault, idMainTabActivity, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {

@@ -96,7 +96,7 @@ var vaultPage = func() map[uint16]bool {
 // settingsPage holds every control on the Settings page: its own, and the
 // tray's theme and start-up settings.
 var settingsPage = func() map[uint16]bool {
-	m := map[uint16]bool{idMainThemeLabel: true, idMainTheme: true, idMainStartup: true}
+	m := map[uint16]bool{idMainThemeLabel: true, idMainTheme: true, idMainStartup: true, idSetWizard: true}
 	for id := uint16(idSetAgentHeader); id <= idSetDiscard; id++ {
 		m[id] = true
 	}
@@ -193,7 +193,9 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	footY := ch - margin - btnH
 	statusY := footY - gap - s(lyLabelH)
 	out[idMainSelftest] = box{margin, footY, nat(idMainSelftest, 110), btnH}
-	panelX := margin + out[idMainSelftest].w + gap
+	doctorX := margin + out[idMainSelftest].w + gap
+	out[idMainDoctor] = box{doctorX, footY, nat(idMainDoctor, 100), btnH}
+	panelX := doctorX + out[idMainDoctor].w + gap
 	out[idMainLogPanel] = box{panelX, footY, nat(idMainLogPanel, 110), btnH}
 	// The version is the least of the footer: it shortens, then goes.
 	afterSelftest := panelX + out[idMainLogPanel].w + s(lyMargin)
@@ -448,7 +450,9 @@ func settingsLayout(out map[uint16]box, body box, m layoutMetrics) {
 	out[idMainTheme] = box{k.x + k.w - comboW, k.y + s(3), comboW, s(160)}
 	out[idMainThemeLabel] = box{k.x, k.y + s(3) + (s(lyFieldH)-s(lyLabelH))/2, max(k.w-comboW-gap, 0), s(lyLabelH)}
 	k.y += btnH
-	out[idMainStartup] = box{k.x, k.y, k.w, s(24)}
+	ww := min(k.nat(idSetWizard, 130), k.w)
+	out[idSetWizard] = box{k.x + k.w - ww, k.y, ww, s(24)}
+	out[idMainStartup] = box{k.x, k.y, max(k.w-ww-gap, 0), s(24)}
 
 	// The right: two lists that share what height there is, and Save last.
 	rx := body.x + lw + s(lyMargin)

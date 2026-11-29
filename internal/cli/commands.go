@@ -33,4 +33,5 @@ func registerCommands(root *cobra.Command) {
 	root.AddCommand(newValidateCommand())
 	root.AddCommand(newSelftestCommand())
 	root.AddCommand(newRelayCommand())
+	root.AddCommand(newDoctorCommand())
 }

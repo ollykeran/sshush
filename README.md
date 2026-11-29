@@ -35,6 +35,7 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 - **Agent**: start/stop, add/remove, list, reload from config, Unix socket (`SSH_AUTH_SOCK`).
 - **Keys**: create, edit comment, find, export (public key, OpenSSH or PuTTY .ppk), validate. Key files may be OpenSSH, PEM, PKCS#8 or PuTTY .ppk, with or without a passphrase, which is asked for where you run the command, as with `ssh-add`. See [docs/key-files.md](docs/key-files.md). Editing a key's comment (`sshush edit`, or the TUI's `e` key on a loaded agent key) also updates its `.pub` companion file when one exists alongside the private key, so the two stay in sync.
 - **Selftest**: `sshush selftest` checks agent connectivity — env, socket, key list, and signing. `sshush selftest --extended` (`-x`) also logs in over SSH to a temporary sshush server on 127.0.0.1, proving the agent can complete a real login.
+- **Doctor**: `sshush doctor` finds what keeps ssh from using sshush (another agent, an ssh that cannot reach it, a variable that points elsewhere) and offers to fix it. Coming from [Windows' ssh-agent](docs/migrate-from-windows-ssh-agent.md), [Pageant](docs/migrate-from-pageant.md) or [1Password](docs/migrate-from-1password.md)?
 - **TUI**: `sshush tui` for interactive key management. The Agent tab offers keys found in `~/.ssh`, the current directory and any `[agent].search_dirs`; press `f` to search again.
 - **Vault**: Encrypted on-disk key store with lock/unlock and recovery. See [docs/vault.md](docs/vault.md).
 - **SSH server**: Optional TCP SSH server (`sshush server`) serving an interactive shell and remote commands to authorized keys, or to your vault passphrase. Off until you set `[server].listen_port`. See [Config Reference](docs/config.md) `[server]` section.
@@ -57,6 +58,7 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 | `sshush unlock-key` | unlock key files in `key_paths` that need their passphrase |
 | `sshush import windows-agent` / `pageant` / `ppk FILE` | bring keys over from the Windows ssh-agent, Pageant or PuTTY |
 | `sshush selftest [-x]` | test agent connectivity (env, socket, list, sign); `-x` also logs in over SSH to a temporary local server |
+| `sshush doctor [--fix[=ID]] [--yes] [--json]` | find what is in sshush's way, and fix it, asking first |
 | `sshush vault …` / `lock` / `unlock` | optional encrypted vault (see [docs/vault.md](docs/vault.md)) |
 | `sshush server` / `server status` / `server logs` | optional TCP SSH server, off until enabled in config, and its log |
 | `sshush approve [--watch]` / `grants` / `policy` | ask before a program uses a key, and what was allowed ([docs/config.md](docs/config.md#approval)) |

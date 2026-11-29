@@ -1,0 +1,115 @@
+{
+  "version": "1.2.3",
+  "results": [
+    {
+      "id": "agent.running",
+      "title": "Agent",
+      "status": "fail",
+      "detail": "nothing answers at \\\\.\\pipe\\openssh-ssh-agent",
+      "fix": {
+        "describe": "Start the agent",
+        "needs_admin": false
+      }
+    },
+    {
+      "id": "win.sshagent-service",
+      "title": "Windows ssh-agent service",
+      "status": "fail",
+      "detail": "it is running, and holds the pipe sshush is set to use, \\\\.\\pipe\\openssh-ssh-agent",
+      "fix": {
+        "describe": "Stop and disable the ssh-agent service",
+        "needs_admin": true
+      }
+    },
+    {
+      "id": "win.sshagent-keys",
+      "title": "Keys left in the Windows ssh-agent",
+      "status": "ok",
+      "detail": "none"
+    },
+    {
+      "id": "win.pageant-owner",
+      "title": "Pageant",
+      "status": "ok",
+      "detail": "sshush answers as Pageant"
+    },
+    {
+      "id": "env.ssh_auth_sock",
+      "title": "SSH_AUTH_SOCK",
+      "status": "ok",
+      "detail": "not set, and not needed"
+    },
+    {
+      "id": "git.ssh",
+      "title": "Git's ssh",
+      "status": "ok",
+      "detail": "git's default runs C:\\Windows\\System32\\OpenSSH\\ssh.exe"
+    },
+    {
+      "id": "ssh.config",
+      "title": "ssh config",
+      "status": "ok",
+      "detail": "no ~/.ssh/config, or nothing in it"
+    },
+    {
+      "id": "binaries.checksum",
+      "title": "Binary checksum",
+      "status": "ok",
+      "detail": "verified"
+    },
+    {
+      "id": "agent.version",
+      "title": "Agent version",
+      "status": "skip",
+      "detail": "the agent is not running"
+    },
+    {
+      "id": "agent.keys",
+      "title": "Loaded keys",
+      "status": "skip",
+      "detail": "the agent is not running"
+    },
+    {
+      "id": "agent.sign",
+      "title": "Signing",
+      "status": "skip",
+      "detail": "the agent is not running"
+    },
+    {
+      "id": "win.pipe-owner",
+      "title": "Agent pipe",
+      "status": "skip",
+      "detail": "the agent is not running"
+    },
+    {
+      "id": "git.signing",
+      "title": "Git commit signing",
+      "status": "skip",
+      "detail": "git does not sign with SSH keys"
+    },
+    {
+      "id": "ssh.too-many-keys",
+      "title": "Number of keys",
+      "status": "skip",
+      "detail": "the agent is not running"
+    },
+    {
+      "id": "keys.pending",
+      "title": "Key files not loaded",
+      "status": "skip",
+      "detail": "the agent is not running"
+    },
+    {
+      "id": "wsl.distros",
+      "title": "WSL",
+      "status": "skip",
+      "detail": "WSL is not installed"
+    },
+    {
+      "id": "ide.vscode",
+      "title": "VS Code",
+      "status": "skip",
+      "detail": "no VS Code settings"
+    }
+  ]
+}

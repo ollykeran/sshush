@@ -12,3 +12,9 @@ func UserEnv(string) (string, bool) { return "", false }
 // SetUserEnv does nothing off Windows, where there is no one place that every
 // new program's environment comes from.
 func SetUserEnv(string, string) error { return nil }
+
+// MachineEnv has no answer off Windows; see PersistedEnv.
+func MachineEnv(string) (string, bool) { return "", false }
+
+// ClearUserEnv does nothing off Windows; see SetUserEnv.
+func ClearUserEnv(string) error { return nil }

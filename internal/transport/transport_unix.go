@@ -16,3 +16,5 @@ func pipePath(string) (string, bool) { return "", false }
 func dialPipe(string) (net.Conn, error) { return nil, errNoPipes }
 
 func listenPipe(string) (net.Listener, error) { return nil, errNoPipes }
+
+func serverPID(net.Conn) uint32 { return 0 }

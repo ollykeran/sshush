@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -84,6 +85,10 @@ func compareSemver(a, b string) int {
 	}
 	return 0
 }
+
+// ErrChecksumMismatch means this is not the binary, or not built from the
+// source, that was published.
+var ErrChecksumMismatch = errors.New("checksum mismatch")
 
 // ChecksumResult is what VerifyBinaryChecksum found. Verified is true when a check
 // ran and passed; Message says what was checked, or why nothing was.
@@ -186,7 +191,7 @@ func verifyModuleSum(m debug.Module) (ChecksumResult, error) {
 		return ChecksumResult{}, err
 	}
 	if recorded != m.Sum {
-		return ChecksumResult{}, fmt.Errorf("version: module source for %s does not match sum.golang.org", m.Version)
+		return ChecksumResult{}, fmt.Errorf("version: %w: module source for %s does not match sum.golang.org", ErrChecksumMismatch, m.Version)
 	}
 	return ChecksumResult{Verified: true, Message: "built with go install: source matches sum.golang.org"}, nil
 }
@@ -245,7 +250,7 @@ func verifyChecksum(binPath string, r io.Reader) (string, error) {
 		return "", nil
 	}
 	platformKey := platformKeyFor(binPath)
-	return "", fmt.Errorf("version: checksum mismatch for %s", platformKey)
+	return "", fmt.Errorf("version: %w for %s", ErrChecksumMismatch, platformKey)
 }
 
 func readHash(r io.Reader) (string, error) {
