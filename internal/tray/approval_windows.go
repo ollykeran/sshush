@@ -1,7 +1,6 @@
 package tray
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	goruntime "runtime"
@@ -46,32 +45,30 @@ var approvalDialog struct {
 	result agent.ApprovalAnswer
 }
 
-// watchApprovals asks the user about what waits in the agent for their
-// approval, for as long as the tray runs.
-func (t *tray) watchApprovals() {
-	kick := make(chan struct{}, 1)
-	go approval.Follow(context.Background(), func() string { return t.environment().SocketPath }, func(s agent.ApprovalState) {
-		t.approvals.set(s)
-		if h := approvalDialog.hwnd.Load(); h != 0 {
-			procPostMessageW.Call(h, wmApprovalGone, 0, 0) // if it is
-		}
-		select {
-		case kick <- struct{}{}:
-		default: // it will look anyway
-		}
-	})
-	go func() {
-		goruntime.LockOSThread()
-		for range kick {
-			for {
-				req, state, ok := t.approvals.next()
-				if !ok {
-					break
-				}
-				t.askApproval(req, state)
+// takeApprovals takes what waits in the agent for the user's approval.
+func (t *tray) takeApprovals(s agent.ApprovalState) {
+	t.approvals.set(s)
+	if h := approvalDialog.hwnd.Load(); h != 0 {
+		procPostMessageW.Call(h, wmApprovalGone, 0, 0) // if it is
+	}
+	select {
+	case t.approvalKick <- struct{}{}:
+	default: // it will look anyway
+	}
+}
+
+// answerApprovals asks the user about what waits, for as long as the tray runs.
+func (t *tray) answerApprovals() {
+	goruntime.LockOSThread()
+	for range t.approvalKick {
+		for {
+			req, state, ok := t.approvals.next()
+			if !ok {
+				break
 			}
+			t.askApproval(req, state)
 		}
-	}()
+	}
 }
 
 // askApproval shows the dialog for req and has its answer sent.

@@ -113,7 +113,7 @@ func hostsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint32, 
 		label(idHostsFilterLabel, 0, "Search"),
 		{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: idHostsFilter, class: classEdit},
 		btn(idHostsRefresh, "Refresh"),
-		{style: wsChild | wsTabStop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idHostsList, className: classListView},
+		{style: wsChild | wsTabStop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idHostsList, className: classListView, text: "Known hosts"},
 		label(idHostsCaption, 0, hostsCaption),
 		btn(idHostsRemove, "Remove…"),
 	}

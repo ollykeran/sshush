@@ -33,11 +33,12 @@ type autoLocked struct {
 	vault    *vault.VaultAgent // nil in keys mode
 	approver agent.Approver
 	sink     agent.EventSink
+	hub      *agent.Hub
 }
 
-func newAutoLocked(ext sshagent.ExtendedAgent, approver agent.Approver, sink agent.EventSink) *autoLocked {
+func newAutoLocked(ext sshagent.ExtendedAgent, approver agent.Approver, sink agent.EventSink, hub *agent.Hub) *autoLocked {
 	va, _ := ext.(*vault.VaultAgent)
-	return &autoLocked{vault: va, approver: approver, sink: sink}
+	return &autoLocked{vault: va, approver: approver, sink: sink, hub: hub}
 }
 
 func (a *autoLocked) Left() { a.approver.Revoke("") }
@@ -52,6 +53,7 @@ func (a *autoLocked) Lock(why string) {
 		return // it is locked already
 	}
 	a.approver.Locked()
+	a.hub.Notify(agent.WatchState)
 	recordOwn(a.sink, start, agent.EventLock, why)
 }
 

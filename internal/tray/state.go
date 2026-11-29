@@ -1,7 +1,7 @@
 // Package tray is a Windows notification-area front end for sshushd. It is a
 // client like the CLI and TUI: it reaches the agent over the same socket (a
 // named pipe on Windows) through agent.Session and vaultops, never runs inside
-// the daemon, and polls rather than being told about changes.
+// the daemon. It watches the agent, and polls one that cannot be watched.
 //
 // Only the Win32 layer is Windows-specific; the mapping from what the agent
 // reports to what the tray shows, and the poller, build everywhere so they can

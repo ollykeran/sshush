@@ -35,6 +35,7 @@ func registerCommands(root *cobra.Command) {
 	root.AddCommand(newSelftestCommand())
 	root.AddCommand(newRelayCommand())
 	root.AddCommand(newDoctorCommand())
+	root.AddCommand(newInfoCommand())
 	root.AddCommand(newWSLCommand())
 	root.AddCommand(newHostsCommand())
 	root.AddCommand(newSSHConfigCommand())

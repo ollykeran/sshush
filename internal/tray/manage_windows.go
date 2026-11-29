@@ -481,6 +481,12 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			}
 			return 1
 		}
+		if id == idMainFilter {
+			if code == enChange {
+				w.filterChanged()
+			}
+			return 1
+		}
 		if w.hostsCommand(uint16(id), uint16(code)) {
 			return 1
 		}
@@ -503,6 +509,10 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			return 1
 		}
 		return 0
+
+	case wmDropFiles:
+		w.dropped(wParam)
+		return 1
 
 	case wmMainDone:
 		w.finish()
@@ -583,6 +593,10 @@ func (w *mainWindow) command(id uint16) bool {
 		w.rotate()
 	case idMenuRotateFinish:
 		w.finishRotation()
+	case idMainInfo:
+		w.infoWindow()
+	case idSetMore:
+		w.moreSettings()
 	case idMainDoctor:
 		w.doctorWindow()
 	case idSetWizard:
@@ -699,6 +713,7 @@ func (w *mainWindow) init() {
 	w.loadSettings()
 	w.checkTab()
 	w.wizardDue = wizardDue()
+	procDragAcceptFiles.Call(w.hwnd, 1)
 	setText(control(w.hwnd, idMainVersion), "sshush "+version.Version)
 
 	var wr, cr [4]int32
@@ -852,7 +867,7 @@ func (w *mainWindow) finish() {
 func (w *mainWindow) fill(keep string) {
 	list := control(w.hwnd, idMainList)
 	procSendMessageW.Call(list, lvmDeleteAllItems, 0, 0)
-	w.rows = w.state.Rows()
+	w.rows = filterRows(w.state, w.state.Rows(), w.filter())
 	inVault := w.state.showsVault()
 	selected := -1
 	for i, id := range w.rows {
@@ -946,6 +961,7 @@ func (w *mainWindow) updateButtons() {
 	enable(idMainAudit, !w.busy)
 	w.show(idMainProfile, w.state.Managed && len(w.state.Profiles) > 0)
 	enable(idMainProfile, !w.busy)
+	w.show(idMainProfileLabel, w.state.Managed && len(w.state.Profiles) > 0)
 	onKeys(idMainAdd, !needsVault)
 	enable(idMainRemove, a.Remove)
 	enable(idMainAutoload, a.Autoload)
@@ -988,6 +1004,10 @@ func (w *mainWindow) updateButtons() {
 	enable(idMainDoctor, !w.busy)
 	enable(idSetWizard, !w.busy)
 	enable(idSetWSL, !w.busy)
+	enable(idSetMore, !w.busy)
+	enable(idMainInfo, !w.busy)
+	onKeys(idMainFilterLabel, w.filtered())
+	onKeys(idMainFilter, w.filtered())
 	enable(idMainRefresh, !w.busy)
 
 	w.detail = detailOf(w.state, w.selected())
@@ -1182,7 +1202,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	pad, iconW, minW := scale(buttonPad, w.ui.dpi), scale(glyphPixels+glyphGap, w.ui.dpi), scale(buttonMinWidth, w.ui.dpi)
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainAudit, idMainRefresh,
-		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idSetWizard, idSetWSL,
+		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idSetWSL, idSetMore,
 		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsRefresh, idHostsRemove, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
@@ -1204,6 +1224,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	for _, id := range []uint16{idAutoLockSession, idAutoLockSleep} {
 		out[id] = textWidth(w.hwnd, windowText(control(w.hwnd, int(id)))) + iconW + scale(8, w.ui.dpi)
 	}
+	out[idMainFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainFilterLabel)))
 	out[idActFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idActFilterLabel)))
 	out[idHostsFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idHostsFilterLabel)))
 	out[idMainThemeLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainThemeLabel)))
@@ -1513,12 +1534,17 @@ func (w *mainWindow) add() {
 	if !w.actions().Add {
 		return
 	}
+	w.addFrom(pickKeyFiles)
+}
+
+// addFrom adds the key files that find returns.
+func (w *mainWindow) addFrom(find func() ([]string, error)) {
 	socketPath, into := w.t.environment().SocketPath, "the agent"
 	if w.state.isVault() {
 		into = "the vault"
 	}
 	w.run("Adding keys…", func() opResult {
-		paths, err := pickKeyFiles()
+		paths, err := find()
 		if errors.Is(err, errCancelled) {
 			return opResult{}
 		}

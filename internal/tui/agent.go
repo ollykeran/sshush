@@ -21,6 +21,7 @@ import (
 	"github.com/ollykeran/sshush/internal/sshushd"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
+	"github.com/ollykeran/sshush/internal/watch"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
@@ -93,10 +94,13 @@ type vaultStatusMsg struct {
 	locked    bool   // vault mode only: master key absent
 }
 
-// vaultPollMsg requests a periodic re-check of the vault lock state. gen identifies
-// the poll chain; stale chains are dropped after daemon stop/start.
+// vaultPollMsg requests a re-check of the vault lock state. gen identifies
+// the poll chain; stale chains are dropped after daemon stop/start. run and seq
+// are how far the agent has been watched.
 type vaultPollMsg struct {
 	gen int
+	run string
+	seq uint64
 }
 
 const (
@@ -263,7 +267,7 @@ func (s *AgentScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.running {
 			// Start a fresh vault poll chain; bumping the generation drops any stale chain.
 			s.vaultPollGen++
-			return s, pollVaultStateCmd(s.socketPath, s.vaultPollGen)
+			return s, pollVaultStateCmd(s.socketPath, vaultPollMsg{gen: s.vaultPollGen})
 		}
 		s.vaultKnown = false
 		s.vaultLocked = false
@@ -413,7 +417,7 @@ func (s *AgentScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return s, tea.Batch(
 			checkVaultStateCmd(s.socketPath),
-			pollVaultStateCmd(s.socketPath, msg.gen),
+			pollVaultStateCmd(s.socketPath, msg),
 		)
 
 	case tea.MouseClickMsg:
@@ -1328,13 +1332,22 @@ func checkVaultStateCmd(socketPath string) tea.Cmd {
 	}
 }
 
-// pollVaultStateCmd schedules the next periodic vault state check. Only the poll chain
+// vaultPollInterval is how often the state is checked of an agent that does not
+// say when it changes.
+const vaultPollInterval = 2 * time.Second
+
+// pollVaultStateCmd waits for the next vault state check: until the agent says that
+// something changed, or for an agent that does not, a while. Only the poll chain
 // matching the current generation is kept; daemon stop/start bumps the generation to
 // drop stale chains.
-func pollVaultStateCmd(socketPath string, gen int) tea.Cmd {
-	return tea.Tick(2*time.Second, func(time.Time) tea.Msg {
-		return vaultPollMsg{gen: gen}
-	})
+func pollVaultStateCmd(socketPath string, last vaultPollMsg) tea.Cmd {
+	return func() tea.Msg {
+		run, seq, err := watch.Next(socketPath, last.run, last.seq)
+		if err != nil {
+			time.Sleep(vaultPollInterval)
+		}
+		return vaultPollMsg{gen: last.gen, run: run, seq: seq}
+	}
 }
 
 // discoverKeysCmd searches ~/.ssh, the current directory and the

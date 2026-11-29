@@ -175,3 +175,17 @@ func pageantFiles() (paths []string, lines []string) {
 	}
 	return paths, lines
 }
+
+// droppedKeys is those of the dropped paths that may be private keys: not
+// folders, nor the files ssh keeps beside keys.
+func droppedKeys(paths []string, isDir func(string) bool) []string {
+	var out []string
+	for _, p := range paths {
+		name := strings.ToLower(p[strings.LastIndexAny(p, `/\`)+1:])
+		if strings.HasSuffix(name, ".pub") || name == "known_hosts" || name == "authorized_keys" || name == "config" || isDir(p) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}

@@ -38,7 +38,7 @@ func opsOf(sink agent.EventSink) (ops []string) {
 
 func TestAutoLockedVault(t *testing.T) {
 	va, _, sink, pass := lockFixture(t)
-	a := newAutoLocked(va, approval.New(approval.Options{}), sink)
+	a := newAutoLocked(va, approval.New(approval.Options{}), sink, nil)
 	a.Lock("it is locked already")
 	if _, ok := a.UnlockedSince(); ok {
 		t.Error("unlocked before it was")
@@ -63,7 +63,7 @@ func TestAutoLockedVault(t *testing.T) {
 func TestAutoLockedKeys(t *testing.T) {
 	_, _, sink, _ := lockFixture(t)
 	k := agent.NewKeysAgent(nil, "", nil)
-	a := newAutoLocked(k, approval.New(approval.Options{}), sink)
+	a := newAutoLocked(k, approval.New(approval.Options{}), sink, nil)
 	a.Left()
 	a.Lock("the session locks")
 	if _, ok := a.UnlockedSince(); ok {

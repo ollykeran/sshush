@@ -47,11 +47,14 @@ type Options struct {
 	Keep         int
 	ListRequests bool // keep listings at info too
 	EventLog     bool // Windows Event Log
+	// Recorded, when set, is called after each event that is kept.
+	Recorded func()
 }
 
 // Log is the agent's log. It implements [agent.EventSink].
 type Log struct {
-	warn io.Writer
+	warn     io.Writer
+	recorded func()
 
 	mu     sync.Mutex
 	level  string
@@ -78,7 +81,7 @@ type systemLog interface {
 // Event Log that cannot be opened is said on warn and done without: an agent
 // with no log is better than no agent.
 func New(o Options, warn io.Writer) *Log {
-	l := &Log{run: strconv.FormatInt(time.Now().UnixNano(), 36), more: make(chan struct{}), warn: warn}
+	l := &Log{run: strconv.FormatInt(time.Now().UnixNano(), 36), more: make(chan struct{}), warn: warn, recorded: o.Recorded}
 	switch {
 	case o.Level == LevelOff, o.Level == LevelDebug:
 		l.level = o.Level
@@ -152,6 +155,9 @@ func (l *Log) recordLocked(e agent.Event) {
 	l.mu.Unlock()
 	if system != nil {
 		system.write(e)
+	}
+	if l.recorded != nil {
+		l.recorded()
 	}
 }
 

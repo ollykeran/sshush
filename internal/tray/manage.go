@@ -175,6 +175,7 @@ var buttonGlyphs = map[uint16]rune{
 	idVaultRecovery:   0xE895, // Sync
 	idActOpenLog:      0xE8E5, // OpenFile
 	idMainLogPanel:    0xE90D, // DockRight
+	idMainInfo:        0xE946, // Info
 	idHostsRefresh:    0xE72C, // Refresh
 	idHostsRemove:     0xE74D, // Delete
 }
@@ -225,6 +226,8 @@ func mainTemplate() []uint16 {
 		label(idMainStateIcon, ssIcon|ssCenterImage, ""),
 		label(idMainAgent, ssEndEllipsis, ""),
 		label(idMainSource, ssPathEllipsis, ""),
+		// A screen reader names a control by the label before it, or its text.
+		{style: wsChild | ssNoPrefix, id: idMainProfileLabel, class: classStatic, text: "Profile"},
 		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idMainProfile, class: classComboBox},
 		btn(idMainLock, "&Lock vault"),
 		btn(idMainRestart, "Restart agent"),
@@ -243,8 +246,10 @@ func mainTemplate() []uint16 {
 		btn(idMainCreateKey, "Create ke&y…"),
 		btn(idMainAudit, auditLabel(nil)),
 		btn(idMainRefresh, "Refresh"),
-		// The list.
-		{style: stop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idMainList, className: classListView},
+		// The list, and the filter it has when it is long.
+		{style: wsChild, id: idMainFilterLabel, class: classStatic, text: "Filter"},
+		{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: idMainFilter, class: classEdit},
+		{style: stop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idMainList, className: classListView, text: "Keys"},
 		// Details.
 		label(idMainDetailTitle, ssEndEllipsis, ""),
 		label(idMainDetailSub, ssEndEllipsis, ""),
@@ -314,6 +319,7 @@ func mainTemplate() []uint16 {
 		btn(idMainSelftest, "Run s&elftest"),
 		btn(idMainDoctor, "Doctor…"),
 		btn(idMainLogPanel, "Show log"),
+		btn(idMainInfo, "Info…"),
 		label(idMainVersion, ssEndEllipsis, ""),
 	}...)
 	style := uint32(wsPopup | wsCaption | wsSysMenu | wsMinimizeBox | wsMaximizeBox | wsThickFrame | wsClipChildren |
@@ -349,6 +355,7 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		btn(idSetVaultBrowse, "Browse…"),
 		label(idSetVaultCaption, ssEndEllipsis, ""),
 		label(idSetTrayHeader, ssEndEllipsis, "This app"),
+		btn(idSetMore, "More settings…"),
 		// The label's mnemonic moves the focus to the drop-down after it.
 		{style: wsChild, id: idMainThemeLabel, class: classStatic, text: "T&heme"},
 		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idMainTheme, class: classComboBox},
@@ -360,15 +367,15 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		list(idSetKeysList),
 		btn(idSetKeysAdd, "Add files…"),
 		btn(idSetKeysRemove, "Remove"),
-		label(idLogHeader, ssEndEllipsis, "Logging"),
-		label(idLogLevelLabel, ssEndEllipsis, "Record what the agent does"),
-		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idLogLevel, class: classComboBox},
-		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idLogShow, class: classButton, text: "Show the log beside this window"},
 		label(idSetDirsHeader, ssEndEllipsis, "Search folders"),
 		label(idSetDirsCaption, ssEndEllipsis, ""),
 		list(idSetDirsList),
 		btn(idSetDirsAdd, "Add folder…"),
 		btn(idSetDirsRemove, "Remove"),
+		label(idLogHeader, ssEndEllipsis, "Logging"),
+		label(idLogLevelLabel, ssEndEllipsis, "Record what the agent does"),
+		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idLogLevel, class: classComboBox},
+		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idLogShow, class: classButton, text: "Show the log beside this window"},
 		btn(idSetDiscard, "Discard changes"),
 		btn(idSetSave, "Save"),
 	}
@@ -615,6 +622,26 @@ func (s MainState) pendingFor(fp string) *agent.PendingKey {
 		}
 	}
 	return nil
+}
+
+// filterFrom is how many keys the list has before it can be filtered.
+const filterFrom = 8
+
+// filterRows is the rows that have every word of filter somewhere in their
+// name, type, fingerprint, file or tags.
+func filterRows(s MainState, rows []vaultops.IdentityView, filter string) []vaultops.IdentityView {
+	words := strings.Fields(strings.ToLower(filter))
+	if len(words) == 0 {
+		return rows
+	}
+	var out []vaultops.IdentityView
+	for _, id := range rows {
+		text := strings.ToLower(strings.Join(append([]string{identityName(id), keyTypeLabel(id), id.Fingerprint, id.Filepath}, s.Meta[id.Fingerprint].Tags...), "\n"))
+		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) }) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // loadRank orders rows: loaded, then unknown, then not loaded.

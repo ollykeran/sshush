@@ -41,7 +41,7 @@ func suppressAgentModeIndicator(cmd *cobra.Command) bool {
 		switch c.Name() {
 		case "tui", "theme", "help", "completion",
 			"validate", "create", "export", "find", "version",
-			"generate", "selftest", "audit", "profile", "relay", "doctor", "wsl", "known-hosts":
+			"generate", "selftest", "audit", "profile", "relay", "doctor", "info", "wsl", "known-hosts":
 			return true
 		case "vault":
 			if c != cmd && cmd.Name() == "init" {

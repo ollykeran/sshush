@@ -47,6 +47,7 @@ const (
 	idWizIdleLabel
 	idWizIdle
 	idWizHello
+	idWizUpdates
 	// Test.
 	idWizTest
 	idWizGitHub
@@ -84,7 +85,7 @@ var wizardPages = []wizardPage{
 		[]uint16{idWizDistros, idWizSetUpDistro}},
 	wizSecurity: {"Security",
 		"These are saved when you click Next. You can change them later on the Vault and Activity tabs.",
-		[]uint16{idWizAskLabel, idWizAsk, idWizLockSession, idWizLockSleep, idWizIdleLabel, idWizIdle, idWizHello}},
+		[]uint16{idWizAskLabel, idWizAsk, idWizLockSession, idWizLockSleep, idWizIdleLabel, idWizIdle, idWizHello, idWizUpdates}},
 	wizTest: {"Test it",
 		"The test signs with a key, and logs in over SSH to a temporary server on this PC. Trying GitHub connects to github.com, in a window of its own.",
 		[]uint16{idWizTest, idWizGitHub, idWizTestOut}},
@@ -138,6 +139,7 @@ func wizardTemplate() []uint16 {
 		label(idWizIdleLabel, 20, 120, 126, 10, "Lock after no input"),
 		combo(idWizIdle, 118),
 		btn(idWizHello, 20, 142, 140, "Unlock with Windows &Hello…"),
+		check(idWizUpdates, 162, "Check for &updates once a day (asks github.com, and sends nothing about you)"),
 
 		btn(idWizTest, 20, 60, 80, "&Run the test"),
 		btn(idWizGitHub, 106, 60, 80, "Try &GitHub…"),

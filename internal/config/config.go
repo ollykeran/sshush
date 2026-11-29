@@ -99,6 +99,9 @@ type Config struct {
 	// Lock is [lock]: when the agent locks its vault by itself.
 	Lock LockConfig
 
+	// Tray is [tray]: what the tray does. The agent has no use for it.
+	Tray TrayConfig
+
 	// Path is the file this was loaded from, and Dir its directory, or "".
 	Path, Dir string
 
@@ -141,6 +144,7 @@ type configDocument struct {
 
 	Approval *approvalSection `toml:"approval,omitempty"`
 	Lock     *lockSection     `toml:"lock,omitempty"`
+	Tray     *traySection     `toml:"tray,omitempty"`
 
 	Profiles map[string]profileSection `toml:"profiles,omitempty"`
 }
@@ -222,6 +226,7 @@ type configDocumentThemePreset struct {
 
 	Approval *approvalSection `toml:"approval,omitempty"`
 	Lock     *lockSection     `toml:"lock,omitempty"`
+	Tray     *traySection     `toml:"tray,omitempty"`
 
 	Profiles map[string]profileSection `toml:"profiles,omitempty"`
 }
@@ -263,7 +268,7 @@ func toDocument(cfg Config) configDocument {
 	if a.KeyPaths == nil {
 		a.KeyPaths = []string{}
 	}
-	doc := configDocument{Agent: a, Log: logForFile(cfg.Log), Theme: cfg.Theme, Approval: approvalForFile(cfg.Approval), Lock: lockForFile(cfg.Lock),
+	doc := configDocument{Agent: a, Log: logForFile(cfg.Log), Theme: cfg.Theme, Approval: approvalForFile(cfg.Approval), Lock: lockForFile(cfg.Lock), Tray: trayForFile(cfg.Tray),
 		Profiles: profilesForFile(cfg.Profiles)}
 	if cfg.Profile != "" {
 		// Its vault is not [vault]'s.
@@ -297,6 +302,7 @@ func (d configDocument) toPresetDocument(name string) configDocumentThemePreset 
 		}{Name: name},
 		Approval: d.Approval,
 		Lock:     d.Lock,
+		Tray:     d.Tray,
 		Profiles: d.Profiles,
 	}
 }
@@ -498,6 +504,10 @@ func documentToConfig(doc *configDocument) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	trayCfg, err := trayFromFile(doc.Tray)
+	if err != nil {
+		return Config{}, err
+	}
 	lifetime, err := lifetimeFromFile(doc.Agent.DefaultLifetime)
 	if err != nil {
 		return Config{}, err
@@ -520,6 +530,7 @@ func documentToConfig(doc *configDocument) (Config, error) {
 		Rules:                rules,
 		Approval:             approvalCfg,
 		Lock:                 lockCfg,
+		Tray:                 trayCfg,
 		DefaultLifetime:      lifetime,
 		Log:                  logCfg,
 		SocketPath:           doc.Agent.SocketPath,

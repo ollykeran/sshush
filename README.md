@@ -61,6 +61,7 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 | `sshush selftest [-x]` | test agent connectivity (env, socket, list, sign); `-x` also logs in over SSH to a temporary local server |
 | `sshush wsl list`, `setup <distro>`, `remove <distro>` | on Windows: have WSL distros use this agent, with nothing to install in them |
 | `sshush doctor [--fix[=ID]] [--yes] [--json]` | find what is in sshush's way, and fix it, asking first |
+| `sshush info [--diagnostics]` | what sshush is doing and where everything is; JSON for a bug report |
 | `sshush vault …` / `lock` / `unlock` | optional encrypted vault (see [docs/vault.md](docs/vault.md)) |
 | `sshush server` / `server status` / `server logs` | optional TCP SSH server, off until enabled in config, and its log |
 | `sshush approve [--watch]` / `grants` / `policy` | ask before a program uses a key, and what was allowed ([docs/config.md](docs/config.md#approval)) |

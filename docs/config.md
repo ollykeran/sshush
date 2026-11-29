@@ -307,6 +307,18 @@ A time limit is noticed up to 20 seconds late. A keys-mode agent has no passphra
 
 Inside WSL with `type = "windows"`, the agent on Windows goes by the config there.
 
+## `[tray]`
+
+What the Windows tray does. **More settings…** on its Settings page changes these, and a change made in the file takes effect within a few seconds. What else the tray keeps, such as where its window was, is in the registry.
+
+| Option | Meaning | Default |
+|--------|---------|---------|
+| `hotkey_lock`, `hotkey_unlock` | keys that lock the vault or ask to unlock it, whichever program is in front, such as `"win+alt+l"`: at least two of `win`, `ctrl`, `alt` and `shift` (or `win` and a function key), and a letter, digit or `f1` to `f11` | none |
+| `terminal` | what **Connect** opens `ssh` in: `"wt"`, `"conhost"`, or `"custom:"` and a command with `%h` where the host goes. The command is run as it is, without a shell | Windows Terminal if installed, else `conhost` |
+| `putty_sessions` | list PuTTY's saved sessions under **Connect** too | `false` |
+| `check_updates` | ask GitHub once a day for a newer release. A Microsoft Store install never does | `false` |
+| `flash_on_use` | flash the icon when a key is used | `false` |
+
 ## `[server]`
 
 The TCP SSH server runs in a **separate daemon process** (not inside the agent). Start it with `sshush server` (or `sshush serve`), stop it with `sshush server stop`. It uses the same config file; no second config. It is **off until you enable it** — see [Enabling the server](#enabling-the-server).
