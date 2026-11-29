@@ -184,15 +184,34 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 - back the vault up to a file of your choosing (`vault-YYYYMMDD.json` in Documents, by default);
 - import a vault from another PC;
 - switch the agent between serving the vault and serving your key files;
-- choose when the tray locks the vault by itself (**Auto-lock**): when Windows locks or you switch user, when the PC goes to sleep, and after 5 minutes to an hour without keyboard or mouse input. All three are off by default, so the vault stays unlocked until you lock it. The settings are kept in the registry, under `HKCU\Software\sshush\Tray`.
+- unlock with Windows Hello, or automatically at sign-in (see [below](#windows-hello));
+- choose when the agent locks the vault by itself (**Auto-lock**): when Windows locks or you switch user, when the PC goes to sleep, and after 5 minutes to an hour without keyboard or mouse input. All three are off by default, so the vault stays unlocked until you lock it. The settings are [`[lock]`](config.md#lock) in the config, which can also limit how long the vault stays unlocked.
 
-Auto-lock is the tray's: it locks the vault only while the tray is running, and an agent you run without the tray never locks by itself.
+The agent does the locking, so it holds with the tray closed. Auto-lock settings from a version where the tray did it are moved from the registry to the config the first time the tray starts. An agent that was already running then has to be restarted, which the window says.
+
+### Windows Hello
+
+**Unlock with Windows Hello** on the Vault page, or `sshush vault hello enable`, has your face, fingerprint or PIN unlock the vault. Turning it on takes the vault's passphrase, and Windows asks you twice: to make the key, and to use it. From then on the unlock dialog offers Windows Hello first and **Use passphrase…** second, and `sshush unlock --hello` unlocks from a terminal. From WSL, with `type = "windows"`, that has Windows ask too.
+
+- On a PC where Windows Hello is not set up, a TPM key with a PIN of its own takes its place (`--tpm` chooses that anyway).
+- **Unlock automatically when I sign in** (`sshush vault hello enable --at-sign-in`) asks nothing: the agent unlocks the vault when it starts. Any program you run can use the keys while you are signed in, and any can read what unlocks the vault, as with Windows' own ssh-agent. Once locked, the vault stays locked until you unlock it or the agent restarts.
+- It is for this PC only. What it needs is in `hello.bin` beside the config, not in the vault, so a copy or backup of the vault does not carry it.
+- The passphrase and the recovery phrase always work. Resetting Windows Hello or clearing the TPM leaves you with those: turn it off and on again.
+- Changing the passphrase, or importing another vault, turns it off; the tray offers to set it up again. A new recovery phrase does not.
+
+### Hardening
+
+`sshushd` keeps other programs you run, unless they are an administrator's, from reading its memory, taking its handles or running code in it. It loads only DLLs signed by Microsoft, and none from the network, makes no code at run time, and leaves no crash dumps. The vault's master key is kept in memory that is not paged out.
+
+This is a hurdle for casual snooping and no more. An administrator gets past it, as does a program that had hold of the process before. While a key is used, parts of it are in ordinary memory, and in keys mode the keys always are. And nothing here stops a program from asking the agent to sign: that is what [approval](config.md#approval) is for.
+
+### Moving a vault
 
 **Moving a vault to another PC.** The vault is one file, and its keys stay encrypted under its passphrase wherever it goes. Back it up on the old PC, then on the new one choose **Import…** on the Vault page and pick the file. The tray checks the passphrase before changing anything. Then it stops the agent and copies the file in. If a vault was already there, it is kept beside it as `vault.json.bak-<time>`, along with its `recovery.txt`. The config is switched to vault mode if needed, and the agent is started and unlocked. The imported vault's recovery phrase is whatever it was on the old PC.
 
 **Switching modes.** **Use a vault** sets `[agent].type = "vault"` in `config.toml`, and sets `[vault].vault_path` to the default path beside it if none is configured. **Use key files instead** sets it back to `"keys"`. Either way the agent restarts. The tray edits only those lines, so the file's comments and other settings stay as they were.
 
-**Activity** lists what the agent was asked to do, newest first, as it happens: the program (a program in WSL with its distro), the key, the host where OpenSSH gave one, and how it went. Type in **Filter** to narrow it. **Open log file** opens the whole log (see [Config](config.md#log)). **Notify when a key is used** shows a notification such as "id_ed25519 used by git (Ubuntu · WSL)", for every key or only for those you mark: right-click a key on the Keys tab and choose **Notify when used**. It is off by default, and kept in the registry with the auto-lock settings.
+**Activity** lists what the agent was asked to do, newest first, as it happens: the program (a program in WSL with its distro), the key, the host where OpenSSH gave one, and how it went. Type in **Filter** to narrow it. **Open log file** opens the whole log (see [Config](config.md#log)). **Notify when a key is used** shows a notification such as "id_ed25519 used by git (Ubuntu · WSL)", for every key or only for those you mark: right-click a key on the Keys tab and choose **Notify when used**. It is off by default, and kept in the registry, under `HKCU\Software\sshush\Tray`.
 
 **Ask before a key is used**, on the same page, turns on approval (see [Config](config.md#approval)): a dialog above every window names the program, what started it, the key and, where OpenSSH gave one, the host. Click a button, or press its letter: Deny is selected when it opens, and nothing counts for the first moment, so what you were typing is not an answer. **Verify with Windows Hello** has Windows verify you as well. **Allowed…** lists what may use keys without asking, and revokes it. Right-click a key on the Keys tab and choose **Require approval for each use** to be asked about that one every time.
 

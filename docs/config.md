@@ -250,13 +250,32 @@ Asks you before a program uses a key. Off unless you turn it on, apart from keys
 The tray, the TUI and `sshush approve --watch` ask, whichever are running. A request that is not answered in 30 seconds is denied, as is one while 8 others wait. Through the Pageant window, other Pageant programs wait while one is being asked about.
 
 - **What a remembered answer covers**: one key, for one program started by the same chain of programs (`ssh.exe ← git.exe ← Code.exe`), as nearly anything can run `ssh`. A program whose file has changed is asked about again. "Any program" covers every program on the machine, but never a forwarded connection.
-- **When it ends**: when its time is up, when the agent is locked or stops, and, while the tray runs, when Windows locks or sleeps. `sshush grants` lists what is remembered, and `sshush grants --revoke` takes it back.
+- **When it ends**: when its time is up, when the agent is locked or stops, and when the screen locks, you switch user, or the computer sleeps. `sshush grants` lists what is remembered, and `sshush grants --revoke` takes it back.
 - **Per key**: `ssh-add -c` or `sshush add -C` asks before every use of the key, whatever `mode` is, and remembers nothing. (`-c` is `--config` in sshush.) `sshush policy` changes that for a loaded key, and says what becomes of requests over a forwarded connection: `--forward allow|deny|ask`, and `--host` for the only host keys it may sign in to. A vault keeps these; in keys mode they last until the agent stops. Such keys are refused while nothing can ask, even with `headless = "allow"`.
 - **Forwarding** is known only where OpenSSH (8.9 and later) announces it.
 
 **What it protects against.** It stops keys being used without your knowing, by a program or a host that just asks the agent. A program you allow can go on using the key for as long as you said. It is not a barrier against malware that runs as you and knows sshush: that can run `sshush approve` itself. With `method = "hello"` it cannot, as the agent itself has Windows Hello verify you, but it could still edit this file, or change a key's policy. The tray's dialog takes no answer injected by another program; the on-screen keyboard and other assistive input count as that too, and `sshush approve` takes their place.
 
 `[agent].default_lifetime` (such as `"8h"`) forgets a key that long after it is loaded, unless it was added with a lifetime of its own. It counts for `key_paths` too. In a vault it applies to keys loaded for the session only, and unloads them: they stay in the vault.
+
+## `[lock]`
+
+When the agent locks its vault by itself. It never does unless told to. The daemon does the locking, so it holds with no tray or terminal open. `sshush reload` applies a change, and the tray's Vault page applies its own at once.
+
+| Option | Meaning | Default |
+|--------|---------|---------|
+| `on_session_lock` | lock when the screen locks, or you switch user or disconnect | `false` |
+| `on_sleep` | lock when the computer goes to sleep | `false` |
+| `idle_minutes` | lock after so many minutes without keyboard or mouse input; `0` is never | `0` |
+| `max_unlocked` | lock so long after the vault was unlocked, such as `"12h"`; `"0"` is never | `"0"` |
+
+A time limit is noticed up to 20 seconds late. A keys-mode agent has no passphrase to be unlocked with again, so it is not locked; as with a vault, what was [approved](#approval) is forgotten.
+
+- **Windows** tells the daemon of all of these, before the PC sleeps.
+- **Linux** goes by systemd-logind, over D-Bus: the session locking, sleep, and the session being idle, which begins when your desktop says so. Without logind only `max_unlocked` works.
+- **macOS**: a locked screen is noticed within 5 seconds, and sleep on waking.
+
+Inside WSL with `type = "windows"`, the agent on Windows goes by the config there.
 
 ## `[server]`
 
