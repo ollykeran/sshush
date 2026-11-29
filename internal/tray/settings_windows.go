@@ -12,9 +12,15 @@ import (
 // where the main window was, and whether Windows starts the tray at sign-in.
 
 const (
-	runKey        = `Software\Microsoft\Windows\CurrentVersion\Run`
 	runValue      = "sshush"
 	startupSwitch = "--background"
+)
+
+// Where in the user's registry they are: variables so that tests keep theirs
+// elsewhere.
+var (
+	runKey      = `Software\Microsoft\Windows\CurrentVersion\Run`
+	settingsKey = `Software\sshush\Tray`
 )
 
 // saveSetting stores b under name, quietly: a setting that cannot be saved
