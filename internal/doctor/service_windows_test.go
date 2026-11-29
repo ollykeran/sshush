@@ -19,12 +19,13 @@ func TestServiceFix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Disconnect()
+	// Not deferred: the cleanup below, which runs first, needs them.
+	t.Cleanup(func() { _ = m.Disconnect() })
 	s, err := m.OpenService(sshAgentService)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	t.Cleanup(func() { _ = s.Close() })
 	before, err := s.Config()
 	if err != nil {
 		t.Fatal(err)
