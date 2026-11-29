@@ -12,10 +12,6 @@ import (
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
-// extensionSessionBind is how OpenSSH (8.9 and later) tells an agent which
-// host a connection is for, and whether it is being forwarded there.
-const extensionSessionBind = "session-bind@openssh.com"
-
 // OpDescriber is implemented by agents that can say which key an
 // [ExtensionOp] request is about.
 type OpDescriber interface {
@@ -33,6 +29,9 @@ var opNames = map[byte]string{
 	OpPendingKeys:      "pending-keys",
 	OpRescanPending:    "rescan-pending",
 	OpWrapMasterKey:    "wrap-master-key",
+
+	OpSetCertificate:     "set-certificate",
+	OpPersistConstraints: "persist-constraints",
 }
 
 // loggingAgent records every request made of the agent inside it. There is
@@ -42,11 +41,14 @@ type loggingAgent struct {
 	inner  sshagent.ExtendedAgent
 	client Client
 	sink   EventSink
-	host   string // what session-bind last bound the connection to
-	asked  bool   // a request has been made
+	asked  bool // a request has been made
 
-	approver    Approver // nil for nobody to ask
-	hostSession []byte   // the session host was bound for
+	// host is what session-bind last bound the connection to, and hostName
+	// what people call it.
+	host, hostName string
+	bound          bindings
+
+	approver Approver // nil for nobody to ask
 
 	locker LockPolicer // nil for an agent that never locks by itself
 }
@@ -98,7 +100,7 @@ func (a *loggingAgent) record(start time.Time, e Event, err error) {
 		return
 	}
 	e.Time, e.Duration = start, time.Since(start)
-	e.Client, e.Host, e.Result = a.client, a.host, ResultOK
+	e.Client, e.Host, e.HostName, e.Result = a.client, a.host, a.hostName, ResultOK
 	if err != nil {
 		e.Result, e.Err = ResultFailed, err.Error()
 	}
@@ -116,7 +118,7 @@ func (a *loggingAgent) comment(fp string) string {
 		return ""
 	}
 	for _, k := range keys {
-		if ssh.FingerprintSHA256(k) == fp {
+		if KeyFingerprint(k) == fp {
 			return k.Comment
 		}
 	}
@@ -127,6 +129,7 @@ func (a *loggingAgent) List() ([]*sshagent.Key, error) {
 	a.asked = true
 	start := time.Now()
 	keys, err := a.inner.List()
+	keys = a.permitted(keys)
 	a.record(start, Event{Op: EventList, Level: LevelList}, err)
 	return keys, err
 }
@@ -138,12 +141,18 @@ func (a *loggingAgent) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, err
 func (a *loggingAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
 	a.asked = true
 	start := time.Now()
-	err := a.approve(key, data)
+	fp := KeyFingerprint(key)
+	var err error
+	if d := a.destinations(fp); d != nil && !a.bound.permitsSign(d, key, data) {
+		err = errDestination
+	} else {
+		err = a.approve(key, data)
+	}
 	var sig *ssh.Signature
 	if err == nil {
 		sig, err = a.inner.SignWithFlags(key, data, flags)
 	}
-	a.record(start, Event{Op: EventSign, KeyFP: ssh.FingerprintSHA256(key), Flags: uint32(flags)}, err)
+	a.record(start, Event{Op: EventSign, KeyFP: fp, Flags: uint32(flags)}, err)
 	return sig, err
 }
 
@@ -162,7 +171,7 @@ func (a *loggingAgent) Add(key sshagent.AddedKey) error {
 func (a *loggingAgent) Remove(key ssh.PublicKey) error {
 	a.asked = true
 	start := time.Now()
-	fp := ssh.FingerprintSHA256(key)
+	fp := KeyFingerprint(key)
 	comment := a.comment(fp) // the agent cannot say once the key is gone
 	err := a.inner.Remove(key)
 	a.record(start, Event{Op: EventRemove, KeyFP: fp, KeyComment: comment}, err)
@@ -202,10 +211,13 @@ func (a *loggingAgent) Extension(extensionType string, contents []byte) ([]byte,
 	a.asked = true
 	start := time.Now()
 	if extensionType != ExtensionOp {
-		if extensionType == extensionSessionBind {
-			a.bind(contents)
+		var resp []byte
+		var err error
+		if extensionType == ExtensionSessionBind {
+			err = a.bind(contents)
+		} else {
+			resp, err = a.inner.Extension(extensionType, contents)
 		}
-		resp, err := a.inner.Extension(extensionType, contents)
 		a.record(start, Event{Op: EventExtension, Detail: extensionType, Level: LevelDebug}, err)
 		return resp, err
 	}
@@ -217,6 +229,8 @@ func (a *loggingAgent) Extension(extensionType string, contents []byte) ([]byte,
 		return resp, nil
 	}
 	switch {
+	case op == OpListIdentities && a.hidesKeys():
+		return EncodeOpResponse(StatusRefused, nil), nil
 	case op == OpLockPolicy && a.locker != nil:
 		return a.lockPolicy(start, payload), nil
 	case op == OpVersion:
@@ -332,34 +346,4 @@ func (a *loggingAgent) setLevel(start time.Time, level string) []byte {
 		return EncodeOpResponse(StatusBadRequest, nil)
 	}
 	return OKResponse()
-}
-
-// bind notes what a session-bind says. That the connection is forwarded is
-// taken at its word, as it only takes rights away, and is never taken back.
-// The host is noted only when the host's own signature says so.
-func (a *loggingAgent) bind(contents []byte) {
-	var b struct {
-		HostKey    []byte
-		SessionID  []byte
-		Signature  []byte
-		Forwarding bool
-	}
-	if err := ssh.Unmarshal(contents, &b); err != nil {
-		return
-	}
-	if b.Forwarding {
-		a.client.Via, a.client.Remote = ViaForwarded, ""
-	}
-	key, err := ssh.ParsePublicKey(b.HostKey)
-	if err != nil {
-		return
-	}
-	var sig ssh.Signature
-	if ssh.Unmarshal(b.Signature, &sig) != nil || key.Verify(b.SessionID, &sig) != nil {
-		return
-	}
-	a.host, a.hostSession = ssh.FingerprintSHA256(key), b.SessionID
-	if b.Forwarding {
-		a.client.Remote = a.host
-	}
 }

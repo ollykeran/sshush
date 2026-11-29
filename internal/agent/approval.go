@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -65,8 +64,10 @@ type SignRequest struct {
 	KeyComment string
 	// Host is the fingerprint of the host key of the server being signed in
 	// to, when the server's own signature says so, else "".
-	Host   string
-	Policy KeyPolicy
+	Host string
+	// HostName is what known_hosts calls it, if anything.
+	HostName string
+	Policy   KeyPolicy
 	// Held reports that the agent lists the key: nobody is asked about one
 	// that it does not.
 	Held bool
@@ -97,6 +98,7 @@ type ApprovalRequest struct {
 	KeyFP      string `json:"key"`
 	KeyComment string `json:"comment,omitempty"`
 	Host       string `json:"host,omitempty"`
+	HostName   string `json:"host_name,omitempty"`
 	// Cacheable reports that the answer may be remembered; one that is not
 	// is for this use alone, whatever the answer says.
 	Cacheable bool      `json:"cacheable"`
@@ -210,10 +212,13 @@ func (s *Session) jsonOp(op byte, payload []byte, into any) error {
 	return nil
 }
 
-// approvalOp answers the operations about approval. handled is false for any
+// approvalOp answers the operations about approval, and about a key's
+// constraints and certificates. handled is false for any
 // other, and where there is nothing here to answer them.
 func (a *loggingAgent) approvalOp(start time.Time, op byte, payload []byte) (resp []byte, handled bool) {
 	policer, _ := a.inner.(KeyPolicer)
+	keeper, _ := a.inner.(DestinationKeeper)
+	certs, _ := a.inner.(CertificateSetter)
 	var e Event // what only asks is not recorded: front ends ask all the time
 	switch op {
 	case OpApprovals, OpGrants:
@@ -226,11 +231,26 @@ func (a *loggingAgent) approvalOp(start time.Time, op byte, payload []byte) (res
 	case OpSetKeyPolicy:
 		handled = policer != nil
 		e.Op = EventKeyPolicy
+	case OpKeyConstraints:
+		handled = keeper != nil
+	case OpPersistConstraints:
+		handled = keeper != nil
+		e = Event{Op: EventExtension, Detail: opNames[op]}
+	case OpSetCertificate:
+		handled = certs != nil
+		e = Event{Op: EventExtension, Detail: opNames[op]}
 	}
 	if !handled {
 		return nil, false
 	}
-	data, err := a.doApprovalOp(op, payload, policer, &e)
+	var data []byte
+	var err error
+	switch op {
+	case OpKeyConstraints, OpPersistConstraints, OpSetCertificate:
+		data, err = a.doKeyOp(op, payload, keeper, certs, &e)
+	default:
+		data, err = a.doApprovalOp(op, payload, policer, &e)
+	}
 	if e.Op != "" {
 		a.record(start, e, err)
 	}
@@ -246,8 +266,39 @@ func (a *loggingAgent) approvalOp(start time.Time, op byte, payload []byte) (res
 		status = StatusBadRequest
 	case errors.Is(err, ErrVaultLocked):
 		status = StatusLocked
+	case errors.Is(err, ErrOpUnknown):
+		status = StatusUnsupportedOp
 	}
 	return EncodeOpResponse(status, nil), true
+}
+
+// doKeyOp does op, about a key's constraints or certificates, for those
+// [OpEvents] is for, and fills in e.
+func (a *loggingAgent) doKeyOp(op byte, payload []byte, keeper DestinationKeeper, certs CertificateSetter, e *Event) ([]byte, error) {
+	if !a.frontEnd() {
+		return nil, ErrRefused
+	}
+	switch op {
+	case OpSetCertificate:
+		return nil, setCertificate(certs, payload, e)
+	case OpPersistConstraints:
+		fp := string(payload)
+		if keeper.Destinations(fp) == nil {
+			return nil, ErrIdentityNotFound
+		}
+		e.KeyFP = fp // not before it is known to be one
+		return nil, keeper.PersistDestinations(fp)
+	default:
+		all, err := keeper.AllDestinations()
+		if err != nil {
+			return nil, err
+		}
+		out := map[string][]string{}
+		for fp, d := range all {
+			out[fp] = d.Lines()
+		}
+		return json.Marshal(out)
+	}
 }
 
 // doApprovalOp does op for those [OpEvents] is for, and fills in e.
@@ -305,7 +356,7 @@ func (a *loggingAgent) doApprovalOp(op byte, payload []byte, policer KeyPolicer,
 // approve asks the approver about signing data with key. With none, only what
 // nobody needs to be asked about goes ahead.
 func (a *loggingAgent) approve(key ssh.PublicKey, data []byte) error {
-	r := SignRequest{Client: a.client, KeyFP: ssh.FingerprintSHA256(key)}
+	r := SignRequest{Client: a.client, KeyFP: KeyFingerprint(key)}
 	if p, ok := a.inner.(KeyPolicer); ok {
 		r.Policy = p.KeyPolicy(r.KeyFP)
 	}
@@ -316,12 +367,10 @@ func (a *loggingAgent) approve(key ssh.PublicKey, data []byte) error {
 		}
 		return nil
 	}
-	if a.host != "" && bytes.Equal(a.hostSession, signedSession(data)) {
-		r.Host = a.host
-	}
+	r.Host, r.HostName = a.boundHost(data)
 	if keys, err := a.inner.List(); err == nil {
 		for _, k := range keys {
-			if ssh.FingerprintSHA256(k) == r.KeyFP {
+			if KeyFingerprint(k) == r.KeyFP {
 				r.Held, r.KeyComment = true, k.Comment
 				break
 			}

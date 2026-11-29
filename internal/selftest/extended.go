@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
+	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/server"
 	"github.com/ollykeran/sshush/internal/transport"
 	"golang.org/x/crypto/ssh"
@@ -78,8 +80,17 @@ func Extended(socketPath string) Check {
 	if err != nil {
 		return fail("agent: %v", err)
 	}
-	if len(keys) == 0 || len(signers) == 0 {
+	if len(keys) == 0 || len(signers) != len(keys) {
 		return fail("no keys loaded")
+	}
+	if session, err := agent.Open(socketPath); err == nil {
+		usable := unconstrained(session, keys)
+		session.Close()
+		if len(usable) == 0 {
+			return Check{Name: "ssh", Detail: "every key is constrained to its destinations (ssh-add -h); not tried", Status: Warn}
+		}
+		i := slices.Index(keys, usable[0])
+		keys, signers = keys[i:], signers[i:]
 	}
 
 	// One key, the same one the sign check uses, so the line can say which key

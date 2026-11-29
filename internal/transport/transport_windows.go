@@ -123,13 +123,15 @@ func listenPipe(pipe string) (net.Listener, error) {
 }
 
 // ownerOnlySDDL returns a protected DACL granting full access to the current
-// user and to SYSTEM.
+// user and to SYSTEM. The owner is the user too: an elevated process's pipe
+// would be the Administrators group's, and PuTTY turns down an agent's pipe
+// that is not its user's own.
 func ownerOnlySDDL() (string, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return "", fmt.Errorf("transport: current user: %w", err)
 	}
-	return "D:P(A;;GA;;;" + user.User.Sid.String() + ")(A;;GA;;;SY)", nil
+	return "O:" + user.User.Sid.String() + "D:P(A;;GA;;;" + user.User.Sid.String() + ")(A;;GA;;;SY)", nil
 }
 
 // serverPID is the process at the server end of conn, a pipe's client end, or 0.

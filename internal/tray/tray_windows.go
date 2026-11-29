@@ -83,6 +83,7 @@ func (t *tray) ready() {
 	systray.SetOnTapped(t.openMain)
 	go t.migrateAutoLock()
 	t.watchActivity()
+	go t.watchCertificates()
 	t.watchApprovals()
 	if t.openOnReady {
 		t.openMain()

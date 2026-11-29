@@ -106,13 +106,13 @@ func TestMainActions(t *testing.T) {
 		want  MainActions
 	}{
 		{"vault, nothing selected", vaultUp(), nil, MainActions{Add: true, Lock: true, Stop: true}},
-		{"vault, loaded selected", vaultUp(), loaded, MainActions{Add: true, Lock: true, Stop: true, Remove: true, Unload: true, Autoload: true, Rename: true, Copy: true}},
-		{"vault, unloaded selected", vaultUp(), unloaded, MainActions{Add: true, Lock: true, Stop: true, Remove: true, Load: true, Autoload: true, AutoloadOn: true, Rename: true, Copy: true}},
+		{"vault, loaded selected", vaultUp(), loaded, MainActions{Add: true, Lock: true, Stop: true, Remove: true, Unload: true, Autoload: true, AttachCert: true, Rename: true, Copy: true}},
+		{"vault, unloaded selected", vaultUp(), unloaded, MainActions{Add: true, Lock: true, Stop: true, Remove: true, Load: true, Autoload: true, AutoloadOn: true, AttachCert: true, Rename: true, Copy: true}},
 		{"locked", locked, unloaded, MainActions{Unlock: true, Stop: true, Copy: true}},
 		{"agent down", down, unloaded, MainActions{Start: true, Copy: true}},
 		{"no vault yet", noVault, nil, MainActions{CreateVault: true, Stop: true}},
 		{"no vault yet, agent down", MainState{Managed: true, Listing: true}, nil, MainActions{CreateVault: true}},
-		{"keyring", keyring, loaded, MainActions{Add: true, Stop: true, Unload: true, Rename: true, Copy: true}},
+		{"keyring", keyring, loaded, MainActions{Add: true, Stop: true, Unload: true, AttachCert: true, Rename: true, Copy: true}},
 		{"keyring, unparseable key", keyring, unparseable, MainActions{Add: true, Stop: true}},
 		{"external agent", external, loaded, MainActions{Add: true, Unload: true, Copy: true}},
 		{"external agent down", MainState{}, nil, MainActions{}},
@@ -171,7 +171,7 @@ func TestMainStatus(t *testing.T) {
 		{"locked, nothing to read", lockedNoFile, "The vault is locked.", false},
 		{"no vault yet, agent down", MainState{Managed: true, Listing: true}, "Create one", false},
 		{"no vault yet", MainState{Managed: true, Reachable: true, Backend: agent.Backend{Mode: "vault"}, Listing: true}, "Create one", false},
-		{"keyring", MainState{Reachable: true, Backend: agent.Backend{Mode: "keys"}, Keys: make([]*sshagent.Key, 2)}, "2 keys in the agent.", false},
+		{"keyring", MainState{Reachable: true, Backend: agent.Backend{Mode: "keys"}, Keys: []*sshagent.Key{{Blob: []byte("a")}, {Blob: []byte("b")}}}, "2 keys in the agent.", false},
 		{"list failed", failed, "read vault. Check the file.", true},
 	}
 	for _, tc := range tests {

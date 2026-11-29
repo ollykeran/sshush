@@ -55,7 +55,107 @@ type KDFLockedKeyring struct {
 
 	policies map[string]KeyPolicy // by fingerprint
 	lifetime time.Duration        // of a key added without one; 0 for ever
+
+	// dests is what keys are constrained to, by fingerprint. Like policies, a
+	// constraint outlives the key's removal, and is replaced only by another:
+	// RemoveAll and a restart are what lift it.
+	dests map[string]*Destinations
+	// certs are those attached to keys (see [CertificateSetter]), which the
+	// inner agent knows nothing of.
+	certs     []*ssh.Certificate
+	onExpired func(fp, comment string, cert *ssh.Certificate)
 }
+
+// OnCertExpired implements [ExpiryNotifier].
+func (k *KDFLockedKeyring) OnCertExpired(f func(fp, comment string, cert *ssh.Certificate)) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.onExpired = f
+}
+
+// purgeExpired drops the certificates that have expired. The caller holds
+// k.mu.
+func (k *KDFLockedKeyring) purgeExpired() {
+	now := time.Now()
+	list, _ := k.inner.List()
+	dropped := func(cert *ssh.Certificate, comment string) {
+		k.logf("certificate %q has expired and was dropped", cert.KeyId)
+		if k.onExpired != nil {
+			k.onExpired(KeyFingerprint(cert), comment, cert)
+		}
+	}
+	for _, key := range list {
+		if cert := CertOf(key); cert != nil && CertExpired(cert, now) && k.inner.Remove(key) == nil {
+			dropped(cert, key.Comment)
+		}
+	}
+	k.certs = slices.DeleteFunc(k.certs, func(cert *ssh.Certificate) bool {
+		if !CertExpired(cert, now) {
+			return false
+		}
+		comment := ""
+		for _, key := range list {
+			if KeyFingerprint(key) == KeyFingerprint(cert) {
+				comment = key.Comment
+			}
+		}
+		dropped(cert, comment)
+		return true
+	})
+}
+
+// SetCertificate implements [CertificateSetter]. The certificate lasts until
+// the agent stops.
+func (k *KDFLockedKeyring) SetCertificate(cert *ssh.Certificate) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.locked {
+		return ErrVaultLocked
+	}
+	list, err := k.list()
+	if err != nil {
+		return err
+	}
+	base := cert.Key.Marshal()
+	if !slices.ContainsFunc(list, func(key *sshagent.Key) bool { return bytes.Equal(key.Blob, base) }) {
+		return ErrIdentityNotFound
+	}
+	for _, key := range list {
+		if old := CertOf(key); old != nil && SameIssue(old, cert) {
+			_ = k.inner.Remove(key) // not there when it was attached
+		}
+	}
+	k.certs = slices.DeleteFunc(k.certs, func(old *ssh.Certificate) bool { return SameIssue(old, cert) })
+	k.certs = append(k.certs, cert)
+	return nil
+}
+
+// attached is the index in k.certs of the certificate key is, or -1. The
+// caller holds k.mu.
+func (k *KDFLockedKeyring) attached(key ssh.PublicKey) int {
+	blob := key.Marshal()
+	return slices.IndexFunc(k.certs, func(c *ssh.Certificate) bool { return bytes.Equal(c.Marshal(), blob) })
+}
+
+// Destinations implements [DestinationKeeper].
+func (k *KDFLockedKeyring) Destinations(fp string) *Destinations {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.dests[fp]
+}
+
+// AllDestinations implements [DestinationKeeper].
+func (k *KDFLockedKeyring) AllDestinations() (map[string]*Destinations, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.locked {
+		return nil, ErrVaultLocked
+	}
+	return maps.Clone(k.dests), nil
+}
+
+// PersistDestinations implements [DestinationKeeper]: there is nowhere to.
+func (k *KDFLockedKeyring) PersistDestinations(string) error { return ErrOpUnknown }
 
 // SetDefaultLifetime has keys added from now on without a lifetime expire
 // after d.
@@ -65,8 +165,8 @@ func (k *KDFLockedKeyring) SetDefaultLifetime(d time.Duration) {
 	k.lifetime = d
 }
 
-// addInner gives key to the inner agent, less its confirm constraint, which
-// becomes the key's policy for the connection's wrapper to enforce. The
+// addInner gives key to the inner agent, less its confirm and destination
+// constraints, which are kept here for the connection's wrapper to enforce. The
 // policy outlives the key's removal: renaming a key is removing it and adding
 // it again. The caller holds k.mu.
 func (k *KDFLockedKeyring) addInner(key sshagent.AddedKey) error {
@@ -75,22 +175,33 @@ func (k *KDFLockedKeyring) addInner(key sshagent.AddedKey) error {
 	if key.LifetimeSecs == 0 {
 		key.LifetimeSecs = LifetimeSecs(k.lifetime)
 	}
-	if !confirm {
-		return k.inner.Add(key)
+	dest, err := DestinationsOf(key.ConstraintExtensions)
+	if err != nil {
+		return err
 	}
+	key.ConstraintExtensions = nil
 	signer, err := ssh.NewSignerFromKey(key.PrivateKey)
 	if err != nil {
 		return err
 	}
-	pub := signer.PublicKey()
 	if key.Certificate != nil {
-		pub = key.Certificate
+		if err := CheckCertificate(key.Certificate, signer.PublicKey()); err != nil {
+			return err
+		}
 	}
 	// Before the key is there to be used.
-	fp := ssh.FingerprintSHA256(pub)
-	p := k.policies[fp]
-	p.Confirm = true
-	k.setPolicy(fp, p)
+	fp := KeyFingerprint(signer.PublicKey())
+	if confirm {
+		p := k.policies[fp]
+		p.Confirm = true
+		k.setPolicy(fp, p)
+	}
+	if dest != nil {
+		if k.dests == nil {
+			k.dests = map[string]*Destinations{}
+		}
+		k.dests[fp] = dest
+	}
 	return k.inner.Add(key)
 }
 
@@ -138,7 +249,7 @@ func (k *KDFLockedKeyring) SetKeyPolicy(fp string, p KeyPolicy) error {
 		return ErrVaultLocked
 	}
 	_, has := k.policies[fp]
-	if !has && !slices.ContainsFunc(list, func(key *sshagent.Key) bool { return ssh.FingerprintSHA256(key) == fp }) {
+	if !has && !slices.ContainsFunc(list, func(key *sshagent.Key) bool { return KeyFingerprint(key) == fp }) {
 		return ErrIdentityNotFound
 	}
 	k.setPolicy(fp, p)
@@ -272,6 +383,11 @@ func (k *KDFLockedKeyring) unlockDeferred(i int) error {
 	if err := k.addInner(sshagent.AddedKey{PrivateKey: raw, Comment: p.Name()}); err != nil {
 		return err
 	}
+	if cert, err := CertificateBeside(p.Path, p.PublicKey); err != nil {
+		k.logf("certificate not loaded: %v", err)
+	} else if cert != nil && k.attached(cert) < 0 {
+		k.certs = append(k.certs, cert)
+	}
 	k.dropPending(p.PublicKey)
 	return nil
 }
@@ -340,6 +456,12 @@ func (k *KDFLockedKeyring) List() ([]*sshagent.Key, error) {
 	if k.locked {
 		return nil, nil
 	}
+	return k.list()
+}
+
+// list is List while unlocked. The caller holds k.mu.
+func (k *KDFLockedKeyring) list() ([]*sshagent.Key, error) {
+	k.purgeExpired()
 	list, err := k.inner.List()
 	if err != nil {
 		return nil, err
@@ -347,6 +469,14 @@ func (k *KDFLockedKeyring) List() ([]*sshagent.Key, error) {
 	for _, p := range k.pending {
 		if p.Deferred && p.PublicKey != nil {
 			list = append(list, &sshagent.Key{Format: p.PublicKey.Type(), Blob: p.PublicKey.Marshal(), Comment: p.Name()})
+		}
+	}
+	for _, cert := range k.certs {
+		// Only beside its key, which may have been removed since.
+		base, blob := cert.Key.Marshal(), cert.Marshal()
+		i := slices.IndexFunc(list, func(key *sshagent.Key) bool { return bytes.Equal(key.Blob, base) })
+		if i >= 0 && !slices.ContainsFunc(list, func(key *sshagent.Key) bool { return bytes.Equal(key.Blob, blob) }) {
+			list = append(list, &sshagent.Key{Format: cert.Type(), Blob: blob, Comment: list[i].Comment})
 		}
 	}
 	return list, nil
@@ -382,6 +512,11 @@ func (k *KDFLockedKeyring) Remove(key ssh.PublicKey) error {
 	if k.locked {
 		return errKDFAgentLocked
 	}
+	if i := k.attached(key); i >= 0 {
+		k.certs = slices.Delete(k.certs, i, i+1)
+		_ = k.inner.Remove(key) // it may be there as well
+		return nil
+	}
 	if k.deferredFor(key) >= 0 {
 		k.dropPending(key)
 		return nil
@@ -404,6 +539,7 @@ func (k *KDFLockedKeyring) RemoveAll() error {
 		}
 	}
 	k.pending = out
+	k.certs, k.dests = nil, nil
 	return k.inner.RemoveAll()
 }
 
@@ -424,6 +560,10 @@ func (k *KDFLockedKeyring) SignWithFlags(key ssh.PublicKey, data []byte, flags s
 	defer k.mu.Unlock()
 	if k.locked {
 		return nil, errKDFAgentLocked
+	}
+	k.purgeExpired()
+	if i := k.attached(key); i >= 0 {
+		key = k.certs[i].Key // a certificate's signatures are its key's
 	}
 	if i := k.deferredFor(key); i >= 0 {
 		if err := k.unlockDeferred(i); err != nil {
@@ -447,6 +587,12 @@ func (k *KDFLockedKeyring) Extension(extensionType string, contents []byte) ([]b
 	}
 	return k.inner.Extension(extensionType, contents)
 }
+
+var (
+	_ CertificateSetter = (*KDFLockedKeyring)(nil)
+	_ DestinationKeeper = (*KDFLockedKeyring)(nil)
+	_ ExpiryNotifier    = (*KDFLockedKeyring)(nil)
+)
 
 // handleOp serves the lock, unlock and pending-key operations. A keys-mode
 // agent has no vault, so every other op reports itself unsupported.

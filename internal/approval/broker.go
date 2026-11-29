@@ -133,7 +133,7 @@ func (b *Broker) Approve(r agent.SignRequest) error {
 		key:  key,
 		done: make(chan error, 1),
 		req: agent.ApprovalRequest{
-			ID: newID(), Client: r.Client, KeyFP: r.KeyFP, KeyComment: r.KeyComment, Host: r.Host,
+			ID: newID(), Client: r.Client, KeyFP: r.KeyFP, KeyComment: r.KeyComment, Host: r.Host, HostName: r.HostName,
 			Cacheable: key != "", Expires: time.Now().Add(b.o.Timeout),
 		},
 	}

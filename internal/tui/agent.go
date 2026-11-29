@@ -299,10 +299,11 @@ func (s *AgentScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return s, nil
 		}
 		s.pending = msg.pending
+		msg.keys = agent.WithoutCertificates(msg.keys)
 		rows := make([]table.Row, len(msg.keys))
 		s.loadedFPs = make(map[string]bool)
 		for i, k := range msg.keys {
-			fp := ssh.FingerprintSHA256(k)
+			fp := agent.KeyFingerprint(k)
 			rows[i] = table.Row{k.Type(), fp, k.Comment}
 			s.loadedFPs[fp] = true
 		}

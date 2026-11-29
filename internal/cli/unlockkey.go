@@ -150,7 +150,11 @@ func unlockPendingKeys(session *agent.Session, targets []agent.PendingKey, out *
 		}
 		if err == nil {
 			agent.RegisterFilepath(ssh.FingerprintSHA256(pub), p.Path)
-			err = session.Add(sshagent.AddedKey{PrivateKey: raw, Comment: comment})
+			if err = session.Add(sshagent.AddedKey{PrivateKey: raw, Comment: comment}); err == nil {
+				if _, certErr := session.AttachCertificateBeside(p.Path); certErr != nil {
+					out.Warn("certificate not added: " + describeCertError(certErr))
+				}
+			}
 		}
 		if err != nil {
 			failed++

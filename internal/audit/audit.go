@@ -227,6 +227,9 @@ func Line(e agent.Event) string {
 	if e.Host != "" {
 		b.WriteString(" host=" + e.Host)
 	}
+	if e.HostName != "" {
+		b.WriteString(" name=" + Clean(e.HostName))
+	}
 	b.WriteString("  " + e.Result)
 	if e.Err != "" {
 		b.WriteString(": " + Clean(e.Err))
@@ -240,6 +243,15 @@ func Key(e agent.Event) string {
 		return Clean(e.KeyComment)
 	}
 	return Clean(e.KeyFP)
+}
+
+// Host names the host e is for: as known_hosts does, else by its key's
+// fingerprint.
+func Host(e agent.Event) string {
+	if e.HostName != "" {
+		return Clean(e.HostName)
+	}
+	return e.Host
 }
 
 // App names the program e came from, for people: "git.exe", or

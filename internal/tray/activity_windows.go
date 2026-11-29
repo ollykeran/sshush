@@ -114,6 +114,20 @@ func (t *tray) watchActivity() {
 	}()
 }
 
+// watchCertificates says, where that is turned on, when a certificate is about
+// to expire, for as long as the tray runs.
+func (t *tray) watchCertificates() {
+	var n certNotifier
+	for ; ; time.Sleep(time.Minute) {
+		if !t.notifyPolicy().CertExpiry {
+			continue
+		}
+		for _, text := range n.texts(Probe(t.environment().SocketPath).Keys, time.Now()) {
+			showToast(text)
+		}
+	}
+}
+
 // notifyActivity tells an open main window that there is more to show.
 func notifyActivity() {
 	if h := mainWindowHwnd.Load(); h != 0 {
@@ -177,6 +191,7 @@ func (w *mainWindow) initActivity() {
 	p := w.t.notifyPolicy()
 	procSendMessageW.Call(control(w.hwnd, idActNotify), bmSetCheck, boolArg(p.On), 0)
 	procSendMessageW.Call(control(w.hwnd, idActNotifyMarked), bmSetCheck, boolArg(p.MarkedOnly), 0)
+	procSendMessageW.Call(control(w.hwnd, idActNotifyCert), bmSetCheck, boolArg(p.CertExpiry), 0)
 }
 
 // appIcon is the index in the list's images of e's program's icon, or
@@ -274,13 +289,13 @@ func (w *mainWindow) activityCommand(id, code uint16) bool {
 		w.showGrants()
 	case id == idActOpenLog:
 		w.openLogFile()
-	case id == idActNotify || id == idActNotifyMarked:
+	case id == idActNotify || id == idActNotifyMarked || id == idActNotifyCert:
 		checked := func(id int) bool {
 			r, _, _ := procSendMessageW.Call(control(w.hwnd, id), bmGetCheck, 0, 0)
 			return r == 1
 		}
 		p := w.t.notifyPolicy()
-		p.On, p.MarkedOnly = checked(idActNotify), checked(idActNotifyMarked)
+		p.On, p.MarkedOnly, p.CertExpiry = checked(idActNotify), checked(idActNotifyMarked), checked(idActNotifyCert)
 		w.t.setNotifyPolicy(p)
 		w.updateActivity()
 	}

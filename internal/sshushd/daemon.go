@@ -31,6 +31,7 @@ import (
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/version"
 	"github.com/ollykeran/sshush/internal/winhello"
+	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
@@ -131,8 +132,9 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 	}
 
 	var handle func(net.Conn)
-	var cygwinDone <-chan struct{} // closed once the Cygwin socket has stopped, if it was started
-	var hvDone <-chan struct{}     // the same, for the Hyper-V socket
+	var pageantDone <-chan struct{} // closed once the Pageant pipe has stopped, if it was started
+	var cygwinDone <-chan struct{}  // closed once the Cygwin socket has stopped, if it was started
+	var hvDone <-chan struct{}      // the same, for the Hyper-V socket
 	if cfg.RelaysToWindows() {
 		// No keyring here at all: every connection goes to the agent on Windows.
 		windows, err := bridge.Find(cfg.WindowsSSHush)
@@ -170,6 +172,12 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		} else {
 			ext = agent.NewKeysAgentWithLifetime(cfg.KeyPaths, cfg.EncryptedKeys, cfg.DefaultLifetime, os.Stderr)
 		}
+		if n, ok := ext.(agent.ExpiryNotifier); ok {
+			n.OnCertExpired(func(fp, comment string, cert *ssh.Certificate) {
+				sink.Record(agent.Event{Time: time.Now(), Op: agent.EventCertExpired, KeyFP: fp, KeyComment: comment,
+					Detail: cert.KeyId, Result: agent.ResultOK})
+			})
+		}
 		approver := newApprover(cfg)
 		asks := agent.WithApprover(approver)
 		locks := watchLocks(ctx, cfg, newAutoLocked(ext, approver, sink), os.Stderr)
@@ -184,9 +192,16 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			// after `sshush start` finds it.
 			onPipe := listening
 			listening = func() {
-				pageant.Serve(func(pid uint32) sshagent.Agent {
+				status := pageant.Serve(func(pid uint32) sshagent.Agent {
 					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink, asks)
 				}, os.Stderr)
+				// A program that has the window may have the pipe's place as
+				// well, or leave it free; either way PuTTY is left to it.
+				if status == pageant.Serving || status == pageant.Failed {
+					pageantDone = pageant.ServePipe(ctx, func(conn net.Conn) {
+						agent.ServeClient(ext, conn, agent.ClientFor(agent.ViaPageant, transport.PeerOf(conn)), sink, asks)
+					}, os.Stderr)
+				}
 				onPipe()
 			}
 		}
@@ -214,6 +229,9 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 	os.Setenv("SSH_AUTH_SOCK", socketPath)
 	err = agent.ListenAndHandle(ctx, socketPath, handle, agent.WithReady(listening))
 	stop()
+	if pageantDone != nil {
+		<-pageantDone
+	}
 	if cygwinDone != nil {
 		<-cygwinDone // its socket file is removed before the daemon exits
 	}

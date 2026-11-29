@@ -225,7 +225,7 @@ func activityCells(e agent.Event) [6]string {
 	if e.Err != "" {
 		result += ": " + audit.Clean(e.Err)
 	}
-	return [6]string{e.Time.Local().Format("02 Jan 15:04"), e.Op, audit.App(e), audit.Key(e), e.Host, result}
+	return [6]string{e.Time.Local().Format("02 Jan 15:04"), e.Op, audit.App(e), audit.Key(e), audit.Host(e), result}
 }
 
 // View implements tea.Model.

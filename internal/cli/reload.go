@@ -38,6 +38,7 @@ type keyInfo struct {
 	comment     string
 	pubKey      ssh.PublicKey
 	privKey     interface{}
+	path        string // the key file
 }
 
 func runReload(cmd *cobra.Command, _ []string) error {
@@ -144,7 +145,7 @@ func desiredKeysFromConfig(newCfg config.Config) (after []diffEntry, configByFP 
 		}
 		fp := ssh.FingerprintSHA256(pubKey)
 		after = append(after, diffEntry{fp: fp, comment: comment, keyType: pubKey.Type()})
-		configByFP[fp] = keyInfo{fingerprint: fp, comment: comment, pubKey: pubKey, privKey: privKey}
+		configByFP[fp] = keyInfo{fingerprint: fp, comment: comment, pubKey: pubKey, privKey: privKey, path: path}
 	}
 	if vp := newCfg.VaultPathForAgent(); vp != "" {
 		resolved := vault.ResolveToFile(vp)
@@ -176,7 +177,7 @@ func buildDiff(session *agent.Session, newCfg config.Config, socketChanged bool,
 	if err != nil {
 		return style.NewOutput().Error(fmt.Sprintf("list agent keys: %v", err))
 	}
-	before := agentKeysToEntries(liveKeys)
+	before := agentKeysToEntries(agent.WithoutCertificates(liveKeys))
 
 	after, _, skipWarnings := desiredKeysFromConfig(newCfg)
 
@@ -199,7 +200,7 @@ func applyDiff(session *agent.Session, newCfg config.Config) {
 	}
 	liveByFP := make(map[string]*sshagent.Key, len(liveKeys))
 	for _, k := range liveKeys {
-		liveByFP[ssh.FingerprintSHA256(k)] = k
+		liveByFP[agent.KeyFingerprint(k)] = k
 	}
 
 	_, configByFP, _ := desiredKeysFromConfig(newCfg)
@@ -216,14 +217,14 @@ func applyDiff(session *agent.Session, newCfg config.Config) {
 				applyErrs.Error(fmt.Sprintf("add %s: %v", info.comment, err))
 			}
 		}
+		// The certificate may be newer than the one the agent has.
+		if _, err := session.AttachCertificateBeside(info.path); err != nil && !errors.Is(err, agent.ErrOpUnsupported) && !errors.Is(err, agent.ErrOpUnknown) && !errors.Is(err, agent.ErrVaultLocked) {
+			applyErrs.Warn(fmt.Sprintf("certificate of %s: %v", info.comment, err))
+		}
 	}
 	for fp, k := range liveByFP {
 		if _, exists := configByFP[fp]; !exists {
-			pubKey, err := ssh.ParsePublicKey(k.Marshal())
-			if err != nil {
-				continue
-			}
-			if err := session.Remove(pubKey); err != nil {
+			if _, err := session.RemoveByFingerprint(fp); err != nil {
 				applyErrs.Error(fmt.Sprintf("remove %s: %v", k.Comment, err))
 			}
 		}

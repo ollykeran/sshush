@@ -78,15 +78,29 @@ func AddKeyFromPath(keyring sshagent.Agent, path string) error {
 
 // AddKeyFromPathWithPassphrase is [AddKeyFromPath] for a file that may be
 // protected by a passphrase, which ask supplies. The agent only ever sees
-// the decrypted key, as with ssh-add.
+// the decrypted key, as with ssh-add, and is given the certificate beside it.
 func AddKeyFromPathWithPassphrase(keyring sshagent.Agent, path string, ask keys.PassphraseFunc) error {
+	_, err := addKeyAndCertificate(keyring, path, ask)
+	return err
+}
+
+// addKeyAndCertificate adds the key file at path and the certificate beside
+// it, as ssh-add does. certErr is why there is one that was not added, which
+// does not keep the key out.
+func addKeyAndCertificate(keyring sshagent.Agent, path string, ask keys.PassphraseFunc) (certErr, err error) {
 	pubKey, comment, key, err := ParseKeyFromPathWithPassphrase(path, ask)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	fp := ssh.FingerprintSHA256(pubKey)
-	RegisterFilepath(fp, path)
-	return keyring.Add(sshagent.AddedKey{PrivateKey: key, Comment: comment})
+	RegisterFilepath(ssh.FingerprintSHA256(pubKey), path)
+	if err := keyring.Add(sshagent.AddedKey{PrivateKey: key, Comment: comment}); err != nil {
+		return nil, err
+	}
+	cert, certErr := CertificateBeside(path, pubKey)
+	if cert != nil {
+		certErr = keyring.Add(sshagent.AddedKey{PrivateKey: key, Comment: comment, Certificate: cert})
+	}
+	return certErr, nil
 }
 
 // Reasons a key file in [agent].key_paths was not loaded, as [PendingKey]
@@ -162,8 +176,11 @@ func LoadKeys(keyring sshagent.Agent, paths []string, errOut io.Writer) error {
 func LoadKeysPending(keyring sshagent.Agent, paths []string, mode string, errOut io.Writer) []PendingKey {
 	var pending []PendingKey
 	for _, path := range paths {
-		err := AddKeyFromPath(keyring, path)
+		certErr, err := addKeyAndCertificate(keyring, path, nil)
 		if err == nil {
+			if certErr != nil && errOut != nil {
+				fmt.Fprintln(errOut, style.Warn("certificate not loaded: "+certErr.Error()))
+			}
 			continue
 		}
 		p := classifyLoadError(path, err)

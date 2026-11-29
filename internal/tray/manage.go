@@ -52,6 +52,9 @@ const (
 	idMainPubLabel
 	idMainPub
 	idMainCopyPub
+	idMainCertLabel
+	idMainCert
+	idMainAttachCert
 	idMainFromLabel
 	idMainFrom
 	idMainRename
@@ -153,6 +156,7 @@ var buttonGlyphs = map[uint16]rune{
 	idMainRename:      0xE8AC, // Rename
 	idMainCopyFp:      0xE8C8, // Copy
 	idMainCopyPub:     0xE8C8, // Copy
+	idMainAttachCert:  0xEB95, // Certificate
 	idMainSelftest:    0xE9D9, // Diagnostic
 	idMainDoctor:      0xE95E, // Health
 	idMainRefresh:     0xE72C, // Refresh
@@ -241,6 +245,9 @@ func mainTemplate() []uint16 {
 		label(idMainPubLabel, 0, "Public key"),
 		field(idMainPub, esMultiline|esAutoVScroll),
 		btn(idMainCopyPub, "Co&py"),
+		label(idMainCertLabel, 0, "Certificate"),
+		field(idMainCert, esMultiline|esAutoVScroll),
+		btn(idMainAttachCert, "Attach…"),
 		label(idMainFromLabel, 0, "Added from"),
 		label(idMainFrom, ssPathEllipsis, ""),
 		btn(idMainOpenFrom, "Show in E&xplorer"),
@@ -399,6 +406,8 @@ type MainState struct {
 	// Policies is what must be asked before keys are used, by fingerprint;
 	// nil when the agent does not say: it is locked, or keeps none.
 	Policies map[string]agent.KeyPolicy
+	// Constraints is where keys are constrained to be used, by fingerprint.
+	Constraints map[string][]string
 	// KeyFiles maps the fingerprints of the files in [agent].key_paths to
 	// the files, for an agent that is not a vault.
 	KeyFiles map[string]string
@@ -443,6 +452,7 @@ func ProbeMain(env vaultops.Env) MainState {
 	if s.Reachable && s.Backend.SpeaksOps {
 		if session, err := agent.Open(env.SocketPath); err == nil {
 			s.Policies, _ = session.KeyPolicies()
+			s.Constraints, _ = session.KeyConstraints()
 			session.Close()
 		}
 	}
@@ -532,10 +542,22 @@ func (s MainState) Rows() []vaultops.IdentityView {
 		return nil
 	}
 	rows := make([]vaultops.IdentityView, 0, len(s.Keys))
+	certs := map[string][][]byte{}
 	for _, k := range s.Keys {
+		if cert := agent.CertOf(k); cert != nil {
+			fp := agent.KeyFingerprint(cert)
+			certs[fp] = append(certs[fp], k.Blob)
+		}
+	}
+	for _, k := range agent.WithoutCertificates(s.Keys) {
 		row := vaultops.IdentityView{Comment: k.Comment, KeyType: k.Format, Loaded: vaultops.LoadYes, PublicKey: k.Blob}
 		if pub, err := ssh.ParsePublicKey(k.Blob); err == nil {
-			row.Fingerprint = ssh.FingerprintSHA256(pub)
+			row.Fingerprint = agent.KeyFingerprint(pub)
+			row.Certificates = certs[row.Fingerprint]
+			if agent.CertOf(pub) != nil { // with no key beside it
+				base := agent.BaseKey(pub)
+				row.PublicKey, row.KeyType = base.Marshal(), base.Type()
+			}
 		}
 		row.Filepath = s.KeyFiles[row.Fingerprint]
 		if p := s.pendingFor(row.Fingerprint); p != nil {
@@ -586,7 +608,9 @@ func Dimmed(id vaultops.IdentityView) bool { return id.Loaded != vaultops.LoadYe
 type MainActions struct {
 	Add, Remove, Load, Unload, Autoload bool
 	Rename, Copy                        bool
-	Lock, Unlock, CreateVault           bool
+	// AttachCert gives the selected key a certificate.
+	AttachCert                bool
+	Lock, Unlock, CreateVault bool
 	// UnlockKey asks for the selected key file's passphrase and gives the
 	// agent the key: it is waiting for one.
 	UnlockKey bool
@@ -624,6 +648,7 @@ func mainActions(s MainState, sel *vaultops.IdentityView) MainActions {
 		return a
 	}
 	a.Unload = sel.Loaded == vaultops.LoadYes
+	a.AttachCert = s.Backend.SpeaksOps
 	if inVault {
 		a.Remove = true
 		a.Load = sel.Loaded == vaultops.LoadNo
@@ -761,6 +786,9 @@ type DetailView struct {
 	// FromLinux is the Linux path of a key added from WSL by a client too
 	// old to record the distro, which the window looks for in each distro.
 	FromLinux string
+	// Certificate describes the key's certificates and where it is constrained
+	// to be used, a line for each thing.
+	Certificate []string
 	// Empty reports that nothing is selected, and the fields are hidden.
 	Empty bool
 }
@@ -807,6 +835,7 @@ func detailOf(s MainState, sel *vaultops.IdentityView) DetailView {
 		}
 	}
 	d.Sub = strings.Join(parts, " · ")
+	d.Certificate = certificateLines(*sel, s.Constraints[sel.Fingerprint], time.Now())
 	switch {
 	case sel.Filepath != "":
 		d.setSource(utils.KeySource(sel.Filepath))
@@ -819,6 +848,24 @@ func detailOf(s MainState, sel *vaultops.IdentityView) DetailView {
 		d.Fingerprint = "The key does not parse"
 	}
 	return d
+}
+
+// certificateLines describes id's certificates, and the destinations it is
+// constrained to.
+func certificateLines(id vaultops.IdentityView, destinations []string, now time.Time) []string {
+	var lines []string
+	for _, blob := range id.Certificates {
+		if cert := agent.CertOf(&sshagent.Key{Blob: blob}); cert != nil {
+			lines = append(lines, agent.CertLines(cert, now)...)
+		}
+	}
+	if len(lines) == 0 {
+		lines = []string{"None"}
+	}
+	if len(destinations) > 0 {
+		lines = append(lines, "Key only for: "+strings.Join(destinations, ", "))
+	}
+	return lines
 }
 
 // authorizedLine is id's public key as one authorized_keys line, or "".
@@ -858,7 +905,7 @@ func mainStatus(s MainState) (text string, isErr bool) {
 	case s.ListErr != nil:
 		return describeLine(s.ListErr), true
 	case s.Reachable && !s.isVault():
-		return plural(len(s.Keys), "key") + " in the agent.", false
+		return plural(len(agent.WithoutCertificates(s.Keys)), "key") + " in the agent.", false
 	case !s.Reachable && !s.showsVault():
 		if s.Managed {
 			return "The agent is not running. Start it to use your keys.", false

@@ -74,9 +74,8 @@ func window() (hwnd uintptr, pid uint32) {
 // Each request is answered by what agentFor returns for the process that sent
 // it, 0 when that cannot be told.
 //
-// Only the window is served, not Pageant's named pipe: every Pageant client
-// falls back to the window, and the library's pipe takes requests of any size
-// from anyone.
+// Only the window is served here. The pipe PuTTY 0.75 and later try first is
+// [ServePipe]'s: the library's is open to anyone.
 func Serve(agentFor func(pid uint32) sshagent.Agent, w io.Writer) Status {
 	if windowExists() {
 		fmt.Fprintln(w, "sshushd: another program already answers as Pageant; leaving PuTTY-family programs to it")

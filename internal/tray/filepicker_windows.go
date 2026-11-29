@@ -179,14 +179,24 @@ func pickSaveFileFlags(owner uintptr, suggested, title, filter, defExt string, f
 // owner, and returns its path. It returns errCancelled when the user closes
 // the dialog.
 func pickVaultFile(owner uintptr) (string, error) {
+	return pickOneFile(owner, "Import a vault", vaultFilter)
+}
+
+// pickCertificate is pickVaultFile for a certificate, as ssh-keygen -s names it.
+func pickCertificate(owner uintptr) (string, error) {
+	return pickOneFile(owner, "Attach a certificate", "Certificates (*-cert.pub)\x00*-cert.pub\x00All files (*.*)\x00*.*\x00\x00")
+}
+
+// pickOneFile shows the Open dialog for one file.
+func pickOneFile(owner uintptr, titleText, filterText string) (string, error) {
 	goruntime.LockOSThread()
 	defer goruntime.UnlockOSThread()
 	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err == nil {
 		defer windows.CoUninitialize()
 	}
 	buf := make([]uint16, windows.MAX_LONG_PATH)
-	filter := utf16.Encode([]rune(vaultFilter))
-	title, _ := windows.UTF16PtrFromString("Import a vault")
+	filter := utf16.Encode([]rune(filterText))
+	title, _ := windows.UTF16PtrFromString(titleText)
 	ofn := openFileName{
 		owner:       windows.HWND(owner),
 		filter:      &filter[0],

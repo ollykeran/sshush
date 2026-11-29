@@ -45,6 +45,36 @@ The public key of an encrypted OpenSSH or `.ppk` file can be read without its pa
 
 `sshush edit --comment`, the TUI and the tray change a comment by rewriting the key file. They do that only for an unencrypted OpenSSH file, because rewriting any other file would change its format or drop its passphrase. For an encrypted key use `ssh-keygen -c -f FILE`, and for a `.ppk` use PuTTYgen. A key in a vault can always be renamed there.
 
+## Certificates
+
+Where ssh would use `<key>-cert.pub` beside a key file, so does sshush: `sshush add`, `[agent].key_paths`, `sshush reload`, `sshush unlock-key` and the tray add the certificate with the key. The agent lists both, as ssh-agent does, and a certificate needs whatever approval its key needs.
+
+A CA tool that issues a new certificate every few hours need not add the key again:
+
+```sh
+sshush add --cert ~/.ssh/id_ed25519-cert.pub
+```
+
+This attaches the certificate to the key the agent already has, and replaces one for that key from the same CA. In the tray it is **Attach…** beside the key's certificate. A vault keeps certificates. An agent that serves key files forgets the attached ones when it stops.
+
+`sshush list -v` and the tray show the key ID, the principals, how long it is valid and the CA. An expired certificate is dropped, which the log records as `cert-expired`. The tray's Activity page can notify you 15 minutes before that.
+
+## Destination constraints
+
+`ssh-add -h` limits where a key can be used, and through which hosts a forwarded agent may use it:
+
+```sh
+ssh-add -h github.com -h jump.example.com -h "jump.example.com>git@inner.example.com" ~/.ssh/id_ed25519
+```
+
+sshush enforces this as OpenSSH's agent does. It needs OpenSSH 8.9 or later at each step, which tells the agent the host it is signing in to; a constrained key is refused to anything that does not, PuTTY among them. The constraint covers the key's certificates too. A host certificate that names no principals does not match a constraint.
+
+The `ssh-add` that comes with Windows has no `-h`. Git for Windows' does, through the [Cygwin socket](windows.md#git-bash-msys2-and-cygwin), and Windows' own `ssh` can then use the key.
+
+- Constraints last until the agent stops. With a vault, `sshush add --persist-constraints KEY` keeps the ones the key has now.
+- Unlike with ssh-agent, adding the key again without `-h` does not lift them. In a vault, removing the key does. An agent that serves key files keeps them until `ssh-add -D` or a restart.
+- `sshush list -v` and the tray show them.
+
 ## Exporting
 
 ```

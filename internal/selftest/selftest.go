@@ -6,10 +6,12 @@ package selftest
 import (
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/transport"
 	ssh "golang.org/x/crypto/ssh"
+	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
 // Status is how one check came out.
@@ -118,11 +120,16 @@ func Run(socketPath, authSock, persisted string) Report {
 	}
 	add("list", fmt.Sprintf("%d key(s) loaded  ✓", len(keys)), OK)
 
-	if err := Sign(session, keys[0]); err != nil {
+	usable := unconstrained(session, keys)
+	if len(usable) == 0 {
+		add("sign", "every key is constrained to its destinations (ssh-add -h); not tried", Warn)
+		return r
+	}
+	if err := Sign(session, usable[0]); err != nil {
 		add("sign", fmt.Sprintf("✗ %v", err), Fail)
 		return r
 	}
-	add("sign", keys[0].Comment+"  ✓", OK)
+	add("sign", usable[0].Comment+"  ✓", OK)
 	return r
 }
 
@@ -144,6 +151,19 @@ func authSockEnvLine(authSock, persisted, socketPath string) (line string, ok bo
 	default:
 		return "SSH_AUTH_SOCK not set", false
 	}
+}
+
+// unconstrained is the keys that can be used for something other than to sign
+// in to where they are constrained to.
+func unconstrained(session *agent.Session, keys []*sshagent.Key) []*sshagent.Key {
+	constraints, err := session.KeyConstraints()
+	if err != nil {
+		return keys // the agent keeps none
+	}
+	return slices.DeleteFunc(slices.Clone(keys), func(k *sshagent.Key) bool {
+		_, constrained := constraints[agent.KeyFingerprint(k)]
+		return constrained
+	})
 }
 
 // Sign has the agent behind session sign with k, and checks nothing but that it

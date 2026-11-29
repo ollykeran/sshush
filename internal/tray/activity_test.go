@@ -69,7 +69,7 @@ func TestNotifyPolicyRoundTrip(t *testing.T) {
 			t.Errorf("got %+v, want %+v", got, p)
 		}
 	}
-	for _, b := range []string{"", "x", "1", "111"} {
+	for _, b := range []string{"", "x", "1", "1111"} {
 		if p := decodeNotifyPolicy([]byte(b)); p.On || len(p.Marked) != 0 {
 			t.Errorf("%q: %+v", b, p)
 		}

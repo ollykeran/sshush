@@ -190,6 +190,17 @@ func settingsCaptionFor(field uint16, s config.CoreSettings, problems []FieldPro
 	if problem == nil && field == idSetCygwinCaption && s.CygwinSocket {
 		return "In Git Bash: export SSH_AUTH_SOCK=" + cygwinSocketShown(s.CygwinSocketPath)
 	}
+	if problem == nil && field == idSetPageantCaption && s.PageantEmulation {
+		if window, pipe := pageantServes(); window {
+			mark := func(on bool) string {
+				if on {
+					return "✓"
+				}
+				return "✗"
+			}
+			return "Pageant: window " + mark(window) + "  pipe " + mark(pipe) + ". For MobaXterm, WinSCP and PuTTY."
+		}
+	}
 	return text
 }
 

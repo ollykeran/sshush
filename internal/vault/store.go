@@ -46,6 +46,19 @@ type Identity struct {
 	Confirm       bool     `json:"confirm,omitempty"`
 	ForwardPolicy string   `json:"forward_policy,omitempty"`
 	ForwardHosts  []string `json:"forward_hosts,omitempty"`
+	// Certificates are those for the key, oldest first.
+	Certificates []Certificate `json:"certificates,omitempty"`
+	// Destinations is where the key may be used, for one whose constraint was
+	// asked to be kept; see agent.Destinations.
+	Destinations []byte `json:"destinations,omitempty"`
+}
+
+// Certificate is one of an identity's certificates.
+type Certificate struct {
+	Blob []byte `json:"blob"` // wire format
+	// ExpiresAt is when it goes, if that was asked for; it goes when it is no
+	// longer valid either way.
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
 }
 
 // VaultStore holds the vault path, in-memory metadata and identities, and a mutex.
@@ -158,14 +171,23 @@ func (s *VaultStore) ListIdentitiesForAgent(sessionSet, hiddenSet map[string]str
 			if _, hidden := hiddenSet[id.Fingerprint]; hidden {
 				continue
 			}
-			out = append(out, identityRow{id.PublicKey, id.Comment})
+			out = append(out, id.rows()...)
 			continue
 		}
 		if _, ok := sessionSet[id.Fingerprint]; ok {
-			out = append(out, identityRow{id.PublicKey, id.Comment})
+			out = append(out, id.rows()...)
 		}
 	}
 	return out, nil
+}
+
+// rows is what the agent lists for id: the key, then its certificates.
+func (id Identity) rows() []identityRow {
+	out := []identityRow{{id.PublicKey, id.Comment}}
+	for _, c := range id.Certificates {
+		out = append(out, identityRow{c.Blob, id.Comment})
+	}
+	return out
 }
 
 type identityRow struct {

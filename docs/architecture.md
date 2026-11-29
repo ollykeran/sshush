@@ -207,6 +207,7 @@ Every connection gets its own wrapper around the one shared agent (`agent.WithCl
 | Named pipe | `pipe` | `GetNamedPipeClientProcessId` |
 | Unix socket | `unix` | `SO_PEERCRED`, `LOCAL_PEERPID`, or `SIO_AF_UNIX_GETPEERPID` on Windows |
 | Pageant window | `pageant` | the window's procedure is subclassed to see each `WM_COPYDATA`. PuTTY and its relatives pass no window of their own, so the thread id they name their shared memory after is used |
+| Pageant pipe | `pageant` | `GetNamedPipeClientProcessId` |
 | Cygwin socket | `cygwin` | the other end of the TCP connection in `GetExtendedTcpTable` |
 | WSL relay | `wsl` | the daemon in the distro sends a line of JSON to `sshush.exe relay --client-info`, which passes it to the agent (`OpClientInfo`) |
 | Forwarded | `forwarded` | OpenSSH's `session-bind@openssh.com`, 8.9 and later |
@@ -220,6 +221,12 @@ The same wrapper puts every request to sign to an `agent.Approver` (`internal/ap
 Front ends follow what waits with `OpApprovals`, a long poll, and answer with `OpApprove`. Holding that poll open is what counts as listening. With Windows Hello the broker does the verifying itself, after the answer, so it does not depend on what a front end says. These operations follow the rule of `OpEvents`, and answers, revocations and policy changes are recorded.
 
 A destination host is believed only when the host's signature over the session ID verifies and that session ID is the one in the data to be signed.
+
+## Destination constraints
+
+The wrapper also keeps the hops session-bind gave for its connection: at most 16, each session once, and none after one that is not forwarding. A key with `agent.Destinations` is listed and signs only where `bindings.permits` finds the hops allowed, which follows `identity_permitted` in OpenSSH's `ssh-agent.c`. The agents inside only keep the constraint (`agent.DestinationKeeper`), under the fingerprint of the key itself, so that a certificate cannot get round it. One that cannot be parsed allows nothing. While any key is constrained, a bound connection is refused `OpListIdentities`, which would name keys that `List` hides.
+
+Through the Pageant window each request has a wrapper of its own, so nothing is ever bound and a constrained key never signs.
 
 ## Auto-lock
 

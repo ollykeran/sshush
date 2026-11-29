@@ -96,7 +96,9 @@ func reloadKeyInAgent(session *agent.Session, backend agent.Backend, privateKeyP
 			existingFP = ssh.FingerprintSHA256(pubKey)
 		}
 	}
-	if existingFP != "" {
+	// Not from a vault, where that deletes the key with its certificates and what
+	// it is constrained to: there, adding it again replaces it.
+	if existingFP != "" && backend.Mode != "vault" {
 		for _, k := range agentKeys {
 			pub, parseErr := ssh.ParsePublicKey(k.Blob)
 			if parseErr != nil {
