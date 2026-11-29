@@ -58,6 +58,7 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 | `sshush selftest [-x]` | test agent connectivity (env, socket, list, sign); `-x` also logs in over SSH to a temporary local server |
 | `sshush vault …` / `lock` / `unlock` | optional encrypted vault (see [docs/vault.md](docs/vault.md)) |
 | `sshush server` / `server status` / `server logs` | optional TCP SSH server, off until enabled in config, and its log |
+| `sshush approve [--watch]` / `grants` / `policy` | ask before a program uses a key, and what was allowed ([docs/config.md](docs/config.md#approval)) |
 | `sshush logs [-f]` | what the agent was asked to do, by which program and with which key ([docs/config.md](docs/config.md#log)) |
 | `sshush theme` / `completion` / `version` | theming, shell completion, build info |
 

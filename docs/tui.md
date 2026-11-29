@@ -164,6 +164,10 @@ Because of that routing, VaultScreen implements `Refresh() tea.Cmd` (returning `
 
 Lists what the agent was asked to do, newest first. While its tab is shown it keeps one `OpEvents` request open and asks again as each is answered. `Refresh` (called on every tab switch) starts a new generation, and answers to an earlier one are dropped. Leaving the tab ends the asking.
 
+### Approval prompt (`approval.go`)
+
+While the TUI runs it follows the agent's waiting requests, and shows the oldest over every tab. It takes all keys but ctrl+c, none for its first 700 ms, and Deny is selected when it opens.
+
 ## Component Mapping
 
 | Component | Package | Used In | Purpose |
