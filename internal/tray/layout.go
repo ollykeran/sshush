@@ -120,7 +120,7 @@ var secondaryLabels = map[uint16]bool{
 	idVaultPasswdCaption: true, idVaultRecoveryCaption: true, idVaultFileCaption: true,
 	idVaultHelloCaption: true, idAutoLockCaption: true, idSetTypeCaption: true, idSetSocketCaption: true, idSetVaultCaption: true,
 	idSetKeysCaption: true, idSetDirsCaption: true, idSetPageantCaption: true,
-	idSetCygwinCaption: true, idHostsCaption: true,
+	idSetCygwinCaption: true, idSetCardsCaption: true, idHostsCaption: true,
 }
 
 // detailButtons are the selected key's actions, in reading order. Remove is
@@ -468,6 +468,9 @@ func settingsLayout(out map[uint16]box, body box, m layoutMetrics) {
 	out[idSetCygwin] = box{k.x, k.y, k.w, s(lyCheckH)}
 	k.y += s(lyCheckH)
 	k.line(idSetCygwinCaption)
+	out[idSetCards] = box{k.x, k.y, k.w, s(lyCheckH)}
+	k.y += s(lyCheckH)
+	k.line(idSetCardsCaption)
 
 	k.header(idSetVaultHeader, false)
 	k.field(idSetVaultTitle, idSetVaultPath, idSetVaultBrowse, idSetVaultCaption, bw)

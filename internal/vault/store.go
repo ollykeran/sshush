@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/secfile"
 )
 
@@ -46,15 +47,18 @@ type VaultMetadata struct {
 
 // Identity is one vault identity: fingerprint, public key, encrypted private key blob, and metadata.
 type Identity struct {
-	Fingerprint   string    `json:"fingerprint"`
-	PublicKey     []byte    `json:"public_key"`
-	EncryptedBlob []byte    `json:"encrypted_blob"`
-	Comment       string    `json:"comment,omitempty"`
-	Filepath      string    `json:"filepath,omitempty"`
-	AccessTime    string    `json:"access_time,omitempty"`
-	AddedAt       string    `json:"added_at,omitempty"`
-	Autoload      bool      `json:"autoload"`
-	ExpiresAt     time.Time `json:"expires_at,omitempty"`
+	Fingerprint   string `json:"fingerprint"`
+	PublicKey     []byte `json:"public_key"`
+	EncryptedBlob []byte `json:"encrypted_blob"`
+	Comment       string `json:"comment,omitempty"`
+	Filepath      string `json:"filepath,omitempty"`
+	AccessTime    string `json:"access_time,omitempty"`
+	AddedAt       string `json:"added_at,omitempty"`
+	Autoload      bool   `json:"autoload"`
+	// Hardware says what device the key is in, nil for none. EncryptedBlob then
+	// has no private key but how to have the device sign.
+	Hardware  *hw.Info  `json:"hardware,omitempty"`
+	ExpiresAt time.Time `json:"expires_at,omitempty"`
 	// What must be asked before the key is used; see agent.KeyPolicy.
 	Confirm       bool     `json:"confirm,omitempty"`
 	ForwardPolicy string   `json:"forward_policy,omitempty"`

@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/pageant"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/platform/wincng"
@@ -80,6 +81,9 @@ type System interface {
 	PageantOwner() (transport.Peer, bool)
 	ClosePageant() error
 	Checksum() (version.ChecksumResult, error)
+	// Device reports whether keys in this kind of hardware (see package hw)
+	// can be used, or why not.
+	Device(kind string) error
 }
 
 // Local is this machine, with the config file at configPath.
@@ -106,6 +110,8 @@ func (local) Exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
+
+func (local) Device(kind string) error { return hw.Available(kind) }
 
 func (local) Output(ctx context.Context, stdin, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)

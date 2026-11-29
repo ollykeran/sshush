@@ -6,6 +6,7 @@ import (
 	"net"
 	"sync/atomic"
 
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/transport"
 	ssh "golang.org/x/crypto/ssh"
@@ -72,7 +73,12 @@ func (s *Session) SocketPath() string { return s.socketPath }
 func (s *Session) List() ([]*sshagent.Key, error) { return s.client.List() }
 
 // Add adds a private key to the agent.
-func (s *Session) Add(key sshagent.AddedKey) error { return s.client.Add(key) }
+func (s *Session) Add(key sshagent.AddedKey) error {
+	if k, ok := key.PrivateKey.(*hw.Key); ok {
+		return s.addHardware(key, k)
+	}
+	return s.client.Add(key)
+}
 
 // Remove removes the key matching key from the agent.
 func (s *Session) Remove(key ssh.PublicKey) error { return s.client.Remove(key) }
@@ -120,7 +126,7 @@ func (s *Session) Extension(extensionType string, contents []byte) ([]byte, erro
 // registering the fingerprint-to-filepath mapping for later lookup. Parse errors
 // are returned unwrapped so callers can match [openssh.ErrEncryptedPrivateKey].
 func (s *Session) AddKeyFromPath(path string) error {
-	return AddKeyFromPath(s.client, path)
+	return AddKeyFromPath(s, path)
 }
 
 // RemoveByFingerprint removes the key with the given SHA256 fingerprint, and
@@ -147,5 +153,5 @@ func (s *Session) RemoveByFingerprint(fingerprint string) (bool, error) {
 // be protected by a passphrase, which ask supplies. The key is decrypted
 // here; the agent receives the plain key, as from ssh-add.
 func (s *Session) AddKeyFromPathWithPassphrase(path string, ask keys.PassphraseFunc) error {
-	return AddKeyFromPathWithPassphrase(s.client, path, ask)
+	return AddKeyFromPathWithPassphrase(s, path, ask)
 }

@@ -55,6 +55,7 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 | `sshush reload` | match agent to `config.toml` |
 | `sshush tui` | interactive UI |
 | `sshush create` / `edit` / `export` / `find` | key file operations |
+| `sshush hardware` | security keys, the TPM and smartcards ([docs/hardware-keys.md](docs/hardware-keys.md)) |
 | `sshush validate` | validate and inspect a key file (private or public) |
 | `sshush unlock-key` | unlock key files in `key_paths` that need their passphrase |
 | `sshush import windows-agent` / `pageant` / `ppk FILE` | bring keys over from the Windows ssh-agent, Pageant or PuTTY |

@@ -46,6 +46,8 @@ func (r *watchReducer) work(p agent.WatchPage, now time.Time, certs bool) watchW
 			}
 			r.said[e.KeyFP] = now
 			w.Toasts = append(w.Toasts, name+" was asked for, and needs its passphrase first. Unlock it on the Keys tab.")
+		case agent.WatchTouch:
+			w.Toasts = append(w.Toasts, audit.Clean(e.Detail)+" "+name+".")
 		case agent.WatchCertExpiring:
 			if certs && e.Expires != nil && now.Before(*e.Expires) {
 				w.Toasts = append(w.Toasts, "The certificate of "+name+" expires in "+agent.ShortDuration(e.Expires.Sub(now))+".")

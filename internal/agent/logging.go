@@ -7,6 +7,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/version"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
@@ -59,6 +60,8 @@ type loggingAgent struct {
 
 	locker LockPolicer // nil for an agent that never locks by itself
 
+	cards func() []CardKey // nil for none
+
 	hub *Hub // nil for one that cannot be watched
 }
 
@@ -92,7 +95,7 @@ func ServeClient(ext sshagent.ExtendedAgent, conn net.Conn, c Client, sink Event
 	a := newLoggingAgent(ext, c, sink, opts)
 	start := time.Now()
 	a.record(start, Event{Op: EventOpen, Level: LevelDebug}, nil)
-	err := sshagent.ServeAgent(a, conn)
+	err := sshagent.ServeAgent(a, &skConn{Conn: conn, agent: a})
 	if errors.Is(err, io.EOF) {
 		err = nil
 	}
@@ -126,7 +129,7 @@ func (a *loggingAgent) comment(fp string) string {
 	if err != nil {
 		return ""
 	}
-	for _, k := range keys {
+	for _, k := range a.withCards(keys) {
 		if KeyFingerprint(k) == fp {
 			return k.Comment
 		}
@@ -139,7 +142,9 @@ func (a *loggingAgent) List() ([]*sshagent.Key, error) {
 	start := time.Now()
 	a.hub.saw(a.client, start)
 	keys, err := a.inner.List()
-	keys = a.offered(a.permitted(keys))
+	if err == nil {
+		keys = a.offered(a.withCards(a.permitted(keys)))
+	}
 	a.record(start, Event{Op: EventList, Level: LevelList}, err)
 	return keys, err
 }
@@ -161,7 +166,7 @@ func (a *loggingAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshag
 	}
 	var sig *ssh.Signature
 	if err == nil {
-		sig, err = a.inner.SignWithFlags(key, data, flags)
+		sig, err = a.signInner(key, data, flags)
 		if err == nil {
 			a.hub.signedOne(time.Now())
 			a.used(key, data, flags)
@@ -181,7 +186,7 @@ func (a *loggingAgent) Add(key sshagent.AddedKey) error {
 	a.asked = true
 	start := time.Now()
 	e := Event{Op: EventAdd, KeyComment: key.Comment}
-	if signer, err := ssh.NewSignerFromKey(key.PrivateKey); err == nil {
+	if signer, err := hw.NewSigner(key.PrivateKey); err == nil {
 		e.KeyFP = ssh.FingerprintSHA256(signer.PublicKey())
 	}
 	err := a.inner.Add(key)
@@ -263,6 +268,8 @@ func (a *loggingAgent) Extension(extensionType string, contents []byte) ([]byte,
 		return EncodeOpResponse(StatusRefused, nil), nil
 	case op == OpListIdentities && a.hidesKeys():
 		return EncodeOpResponse(StatusRefused, nil), nil
+	case op == OpAddHardware:
+		return a.addHardwareOp(payload), nil
 	case op == OpLockPolicy && a.locker != nil:
 		return a.lockPolicy(start, payload), nil
 	case op == OpVersion:

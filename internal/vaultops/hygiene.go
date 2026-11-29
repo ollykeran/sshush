@@ -13,6 +13,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/keys"
+	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/syncdir"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
@@ -134,6 +135,10 @@ func Rotate(env Env, selector string, o RotateOptions) (RotateResult, error) {
 			Hint: "Remove it with 'sshush rotate --finish " + old.Fingerprint + "'."}
 	}
 	typ, bits := o.Type, o.Bits
+	if typ == "" && (old.Meta.Hardware != nil || openssh.IsSKType(old.KeyType)) {
+		return RotateResult{}, &OpError{Code: CodeBadRotation, Msg: "that key is in hardware, and another like it is not made here",
+			Hint: "Make one with 'sshush create', or give --type to replace it with a key that is not in hardware."}
+	}
 	if typ == "" {
 		typ, bits = Replacement(old)
 	}

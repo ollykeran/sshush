@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/secfile"
 	"github.com/ollykeran/sshush/internal/vault"
@@ -29,7 +30,7 @@ type Imported struct {
 // ToVault stores raw in the vault behind s with autoload on. source names
 // where it came from, for the vault's record ("" for none).
 func ToVault(s *agent.Session, raw any, comment, source string) (Imported, error) {
-	block, err := ssh.MarshalPrivateKey(raw, comment)
+	block, err := hw.MarshalPrivateKey(raw, comment)
 	if err != nil {
 		return Imported{}, fmt.Errorf("marshal key: %w", err)
 	}
@@ -50,15 +51,15 @@ func ToFile(dir string, raw any, comment string, passphrase []byte) (Imported, e
 	if err := secfile.MkdirAll(dir); err != nil {
 		return Imported{}, fmt.Errorf("create %s: %w", dir, err)
 	}
-	signer, err := ssh.NewSignerFromKey(raw)
+	signer, err := hw.NewSigner(raw)
 	if err != nil {
 		return Imported{}, err
 	}
 	var block *pem.Block
 	if len(passphrase) > 0 {
-		block, err = ssh.MarshalPrivateKeyWithPassphrase(raw, comment, passphrase)
+		block, err = hw.MarshalPrivateKeyWithPassphrase(raw, comment, passphrase)
 	} else {
-		block, err = ssh.MarshalPrivateKey(raw, comment)
+		block, err = hw.MarshalPrivateKey(raw, comment)
 	}
 	if err != nil {
 		return Imported{}, fmt.Errorf("marshal key: %w", err)
@@ -111,6 +112,9 @@ func FileName(comment, keyType string) string {
 			ssh.KeyAlgoECDSA256: "ecdsa",
 			ssh.KeyAlgoECDSA384: "ecdsa",
 			ssh.KeyAlgoECDSA521: "ecdsa",
+
+			ssh.KeyAlgoSKED25519:  "ed25519_sk",
+			ssh.KeyAlgoSKECDSA256: "ecdsa_sk",
 		}[keyType]
 		if short == "" {
 			short = "key"
@@ -121,7 +125,7 @@ func FileName(comment, keyType string) string {
 }
 
 func fingerprint(raw any) string {
-	s, err := ssh.NewSignerFromKey(raw)
+	s, err := hw.NewSigner(raw)
 	if err != nil {
 		return ""
 	}

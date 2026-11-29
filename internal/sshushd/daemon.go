@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	goruntime "runtime"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/ollykeran/sshush/internal/cygsock"
 	"github.com/ollykeran/sshush/internal/hostrules"
 	"github.com/ollykeran/sshush/internal/hvsock"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/keymeta"
 	"github.com/ollykeran/sshush/internal/pageant"
 	"github.com/ollykeran/sshush/internal/platform"
@@ -193,6 +195,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		asks := agent.WithApprover(approver)
 		rules := agent.WithHostRules(hostrules.Follow(cfg))
 		watch := agent.WithHub(hub)
+		cards := agent.WithCards(cardKeys(cfg.Hardware, os.Stderr))
 		go hub.WatchExpiring(ctx, certNotice, func() []agent.WatchEvent { return certificates(ext) })
 		meta, flush := keyMeta(cfg, ext, os.Stderr)
 		defer func() {
@@ -202,7 +205,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		}()
 		locks := watchLocks(ctx, cfg, newAutoLocked(ext, approver, sink, hub), os.Stderr)
 		handle = func(conn net.Conn) {
-			agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks, rules, meta, watch, agent.WithLockPolicer(locks))
+			agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks, rules, meta, watch, cards, agent.WithLockPolicer(locks))
 		}
 		onSocket := listening
 		listening = func() {
@@ -218,7 +221,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			onPipe := listening
 			listening = func() {
 				status := pageant.Serve(func(pid uint32) sshagent.Agent {
-					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink, asks, rules, meta, watch)
+					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink, asks, rules, meta, watch, cards)
 				}, os.Stderr)
 				if status == pageant.Serving {
 					hub.Serving(agent.Endpoint{Via: agent.ViaPageant, Address: "window"})
@@ -227,7 +230,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 				// well, or leave it free; either way PuTTY is left to it.
 				if status == pageant.Serving || status == pageant.Failed {
 					pageantDone = pageant.ServePipe(ctx, func(conn net.Conn) {
-						agent.ServeClient(ext, conn, agent.ClientFor(agent.ViaPageant, transport.PeerOf(conn)), sink, asks, rules, meta, watch)
+						agent.ServeClient(ext, conn, agent.ClientFor(agent.ViaPageant, transport.PeerOf(conn)), sink, asks, rules, meta, watch, cards)
 					}, os.Stderr)
 					if pageantDone != nil {
 						hub.Serving(agent.Endpoint{Via: agent.ViaPageant, Address: "pipe"})
@@ -244,7 +247,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			listening = func() {
 				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext, sink, func() {
 					hub.Serving(agent.Endpoint{Via: agent.ViaCygwin, Address: cfg.CygwinSocket})
-				}, asks, rules, meta, watch)
+				}, asks, rules, meta, watch, cards)
 				onPipe()
 			}
 		}
@@ -253,7 +256,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			onPipe := listening
 			listening = func() {
 				hvDone = serveHyperV(ctx, cfg.HyperVPort, socketPath, func(conn net.Conn, c agent.Client) {
-					agent.ServeClient(ext, conn, c, sink, asks, rules, meta, watch, agent.WithLockPolicer(locks))
+					agent.ServeClient(ext, conn, c, sink, asks, rules, meta, watch, cards, agent.WithLockPolicer(locks))
 				}, func() {
 					hub.Serving(agent.Endpoint{Via: agent.ViaWSL, Address: fmt.Sprintf("Hyper-V socket, port %d", cfg.HyperVPort)})
 				})
@@ -285,6 +288,31 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 	return nil
 }
 
+// cardKeys gives the keys of the smartcards that [[hardware]] in config names,
+// or nil when it names none. Windows is asked each time: cards come and go.
+func cardKeys(list []config.Hardware, w io.Writer) func() []agent.CardKey {
+	if len(list) == 0 {
+		return nil
+	}
+	if err := hw.Available(hw.KindCard); err != nil {
+		fmt.Fprintf(w, "sshushd: [[hardware]] is not used: %v\n", err)
+		return nil
+	}
+	named := map[string]bool{}
+	auto := false
+	for _, h := range list {
+		auto = auto || h.Auto
+		named[hw.Thumbprint(h.Thumbprint)] = h.Thumbprint != ""
+	}
+	return func() []agent.CardKey {
+		keys, err := hw.ListCards()
+		if err != nil {
+			return nil
+		}
+		return slices.DeleteFunc(keys, func(k agent.CardKey) bool { return !auto && !named[k.Thumbprint] })
+	}
+}
+
 // keyMeta keeps the details of an agent's keys, when that is not for the agent
 // to do. flush writes what is yet to be written.
 func keyMeta(cfg config.Config, ext sshagent.ExtendedAgent, w io.Writer) (opt agent.ClientOption, flush func()) {
@@ -307,8 +335,10 @@ func newApprover(cfg config.Config, hub *agent.Hub) agent.Approver {
 		Method:   cfg.Approval.Method,
 		Remember: cfg.Approval.Remember,
 		Headless: cfg.Approval.Headless,
-		Verify:   winhello.Verify,
-		Changed:  func() { hub.Notify(agent.WatchApproval) },
+
+		SkipTouch: cfg.Approval.SkipTouch,
+		Verify:    winhello.Verify,
+		Changed:   func() { hub.Notify(agent.WatchApproval) },
 	})
 }
 

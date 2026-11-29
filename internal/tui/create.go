@@ -4,17 +4,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	zone "github.com/lrstanley/bubblezone"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/utils"
 )
 
 type keyGenDoneMsg struct {
+	keyType   string
 	pubKeyStr string
 	privPath  string
 	pubPath   string
@@ -30,13 +33,35 @@ const (
 )
 
 var (
-	keyTypes     = []string{"ed25519", "rsa", "ecdsa"}
+	softwareKeyTypes = []string{"ed25519", "rsa", "ecdsa"}
+	hardwareKeyTypes = []string{keys.TypeED25519SK, keys.TypeECDSASK, keys.TypeECDSATPM, keys.TypeRSATPM}
+
+	skOptions  = []string{"touch", "touch + PIN", "resident", "resident + PIN"}
+	tpmOptions = []string{"no prompt", "PIN", "Windows Hello"}
+
 	rsaOptions   = []string{"2048", "3072", "4096"}
 	ecdsaOptions = []string{"256", "384", "521"}
 )
 
+// optionsFor is what there is to choose of a key type, nil for nothing.
+func optionsFor(keyType string) []string {
+	switch {
+	case keyType == "rsa":
+		return rsaOptions
+	case keyType == "ecdsa":
+		return ecdsaOptions
+	case keys.IsSKType(keyType):
+		return skOptions
+	case keys.IsTPMType(keyType):
+		return tpmOptions
+	}
+	return nil
+}
+
 // CreateScreen is the create tab for generating new SSH keypairs.
 type CreateScreen struct {
+	keyTypes []string // those that can be made here
+
 	sk        *Skeleton
 	typeRow   ButtonRow
 	optionRow ButtonRow
@@ -68,6 +93,17 @@ func NewCreateScreen(sk *Skeleton) *CreateScreen {
 	pathIn.Prompt = ""
 	pathIn.SetValue(defaultKeyPath("ed25519"))
 
+	keyTypes := slices.Clone(softwareKeyTypes)
+	for _, t := range hardwareKeyTypes {
+		kind := hw.KindTPM
+		if keys.IsSKType(t) {
+			kind = hw.KindFIDO
+		}
+		if hw.Available(kind) == nil {
+			keyTypes = append(keyTypes, t)
+		}
+	}
+
 	typeRow := NewButtonRow(keyTypes...)
 	typeRow.ZonePrefix = prefix + "type-"
 	optionRow := NewButtonRow(rsaOptions...)
@@ -77,6 +113,7 @@ func NewCreateScreen(sk *Skeleton) *CreateScreen {
 
 	s := &CreateScreen{
 		sk:          sk,
+		keyTypes:    keyTypes,
 		typeRow:     typeRow,
 		optionRow:   optionRow,
 		commentIn:   comment,
@@ -88,7 +125,7 @@ func NewCreateScreen(sk *Skeleton) *CreateScreen {
 		ring:        NewFocusRing(5), // type, options, comment, path, save
 	}
 	s.ring.SetSkip(func(i int) bool {
-		return i == createFocusOptions && s.currentKeyType() == "ed25519"
+		return i == createFocusOptions && optionsFor(s.currentKeyType()) == nil
 	})
 	return s
 }
@@ -103,7 +140,7 @@ func (s *CreateScreen) HasActiveTextInput() bool {
 }
 
 // defaultKeyFile is the file name ssh-keygen would use for a key type.
-func defaultKeyFile(keyType string) string { return "id_" + keyType }
+func defaultKeyFile(keyType string) string { return keys.FileName(keyType) }
 
 // defaultKeyPath is where a new key of keyType goes by default, as the Path
 // field shows it: ~/.ssh/id_<type>.
@@ -133,6 +170,9 @@ func (s *CreateScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			s.genResult = &msg
 			s.status = "key saved"
+			if keys.IsHardwareType(msg.keyType) {
+				s.status = "key saved. It cannot be backed up: add a second key to your servers too"
+			}
 			s.statusErr = false
 		}
 		return s, nil
@@ -174,7 +214,7 @@ func (s *CreateScreen) handleMouse(x, y int) (tea.Model, tea.Cmd) {
 		s.updateButtonFocus()
 		return s, nil
 	}
-	if s.currentKeyType() != "ed25519" {
+	if optionsFor(s.currentKeyType()) != nil {
 		if btn := s.optionRow.HandleMouse(x, y); btn >= 0 {
 			s.blurInputs()
 			s.ring.SetIndex(createFocusOptions)
@@ -331,7 +371,23 @@ func (s *CreateScreen) updateButtonFocus() {
 }
 
 func (s *CreateScreen) currentKeyType() string {
-	return keyTypes[s.typeRow.Active]
+	return s.keyTypes[s.typeRow.Active]
+}
+
+// spec is the key to make, with what is chosen of one in hardware.
+func (s *CreateScreen) spec() keys.Spec {
+	spec := keys.Spec{Type: s.currentKeyType(), Bits: s.currentBits(), Comment: s.commentIn.Value()}
+	i := s.optionRow.Active
+	switch {
+	case keys.IsSKType(spec.Type):
+		spec.Verify, spec.Resident = i == 1 || i == 3, i >= 2
+	case keys.IsTPMType(spec.Type):
+		spec.Protect = []string{"", hw.ProtectPIN, hw.ProtectHello}[i%len(tpmOptions)]
+	}
+	if spec.Comment == "" {
+		spec.Comment = keys.DefaultComment()
+	}
+	return spec
 }
 
 func (s *CreateScreen) currentBits() int {
@@ -359,12 +415,8 @@ func (s *CreateScreen) syncKeyTypeChange() {
 	}
 	s.renameDefaultKeyFile(s.lastKeyType, kt)
 	s.lastKeyType = kt
-	switch kt {
-	case "rsa":
-		s.optionRow = NewButtonRow(rsaOptions...)
-		s.optionRow.ZonePrefix = s.zonePrefix + "opt-"
-	case "ecdsa":
-		s.optionRow = NewButtonRow(ecdsaOptions...)
+	if opts := optionsFor(kt); opts != nil {
+		s.optionRow = NewButtonRow(opts...)
 		s.optionRow.ZonePrefix = s.zonePrefix + "opt-"
 	}
 }
@@ -438,14 +490,11 @@ func (s *CreateScreen) generate() (tea.Model, tea.Cmd) {
 	s.saveBtn.Press()
 	s.genResult = nil
 
-	keyType := s.currentKeyType()
-	bits := s.currentBits()
-	comment := s.commentIn.Value()
-	if comment == "" {
-		comment = keys.DefaultComment()
+	spec := s.spec()
+	if keys.IsSKType(spec.Type) {
+		s.status, s.statusErr = "follow Windows' prompt, and touch your security key", false
 	}
-
-	return s, tea.Batch(generateKeyCmd(keyType, bits, comment, dir, filename), ButtonFlashCmd())
+	return s, tea.Batch(generateKeyCmd(spec, dir, filename), ButtonFlashCmd())
 }
 
 func (s *CreateScreen) View() tea.View {
@@ -504,7 +553,7 @@ func (s *CreateScreen) viewCreatePanel(w int, active bool) string {
 	sections = append(sections, st.SectionBox("Type", s.typeRow.View(st), w, focused(createFocusType)))
 
 	kt := s.currentKeyType()
-	if kt == "rsa" || kt == "ecdsa" {
+	if optionsFor(kt) != nil {
 		sections = append(sections, st.SectionBox("Options", s.optionRow.View(st), w, focused(createFocusOptions)))
 	}
 
@@ -560,22 +609,19 @@ func (s *CreateScreen) StatusTextRaw() (string, bool) {
 	return s.status, s.statusErr
 }
 
-func generateKeyCmd(keyType string, bits int, comment, dir, filename string) tea.Cmd {
+func generateKeyCmd(spec keys.Spec, dir, filename string) tea.Cmd {
 	return func() tea.Msg {
-		privPEM, pubAuth, err := keys.Generate(keyType, bits, comment)
+		pubAuth, err := keys.CreatePair(spec, dir, filename)
 		if err != nil {
 			return keyGenDoneMsg{err: err}
 		}
 		privPath := filepath.Join(dir, filename)
 		pubPath := privPath + ".pub"
 
-		if err := keys.SavePair(dir, filename, privPEM, pubAuth); err != nil {
-			return keyGenDoneMsg{err: fmt.Errorf("save keypair: %w", err)}
-		}
-
 		pubKeyStr := strings.TrimSpace(string(pubAuth))
 
 		return keyGenDoneMsg{
+			keyType:   spec.Type,
 			pubKeyStr: pubKeyStr,
 			privPath:  privPath,
 			pubPath:   pubPath,

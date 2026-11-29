@@ -184,7 +184,9 @@ func checkKey(k Key, l Limits, now time.Time) []Finding {
 				"update the server or the program")
 		}
 	case ssh.KeyAlgoECDSA256:
-		add("key.ecdsa-p256", Note, "is an ECDSA P-256 key; Ed25519 is the better choice for a new one", "")
+		if k.Meta.Hardware == nil { // a TPM, or a card, has no Ed25519
+			add("key.ecdsa-p256", Note, "is an ECDSA P-256 key; Ed25519 is the better choice for a new one", "")
+		}
 	}
 	if Due(k.Meta.ExpiresOn, now) {
 		add("key.expired", Warn, "was to be replaced by "+k.Meta.ExpiresOn, rotate)
@@ -322,6 +324,9 @@ func MetaLines(m agent.KeyMeta, now time.Time) []string {
 	}
 	if !m.AddedAt.IsZero() {
 		out = append(out, "Age: "+Ago(m.AddedAt, now)+" (added "+m.AddedAt.Local().Format(agent.DateFormat)+")")
+	}
+	if m.Hardware != nil {
+		out = append(out, "Hardware: "+m.Hardware.String())
 	}
 	if len(m.Tags) > 0 {
 		out = append(out, "Tags: "+strings.Join(m.Tags, ", "))

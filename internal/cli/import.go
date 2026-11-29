@@ -43,7 +43,8 @@ func newImportCommand() *cobra.Command {
 		Long: "Bring keys over from another agent.\n\n" +
 			"  windows-agent  the keys the Windows OpenSSH agent service holds (often the only copy, if the file was deleted after ssh-add)\n" +
 			"  pageant        the .ppk files PuTTY's saved sessions and a Pageant started at logon use\n" +
-			"  ppk FILE...    PuTTY .ppk files\n\n" +
+			"  ppk FILE...    PuTTY .ppk files\n" +
+			"  fido-resident  the resident keys a security key remembers\n\n" +
 			"--to vault stores the keys in the vault (the default when the agent is a vault). --to files writes OpenSSH key files " +
 			"in --dir, encrypted with a new passphrase unless none is given. For .ppk files, --to config (the default in keys mode) " +
 			"adds them to [agent].key_paths as they are, since the agent reads .ppk files, and loads them now.",
@@ -64,6 +65,7 @@ func newImportCommand() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runImportWindowsAgent(cmd, opts) },
 	})
+	cmd.AddCommand(newImportFIDOCommand(opts))
 	cmd.AddCommand(&cobra.Command{
 		Use:   "pageant",
 		Short: "Import the .ppk files PuTTY and Pageant use",

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/kdf"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
@@ -180,9 +181,14 @@ func (k *KDFLockedKeyring) addInner(key sshagent.AddedKey) error {
 		return err
 	}
 	key.ConstraintExtensions = nil
-	signer, err := ssh.NewSignerFromKey(key.PrivateKey)
+	signer, err := hw.NewSigner(key.PrivateKey)
 	if err != nil {
 		return err
+	}
+	if h, ok := key.PrivateKey.(*hw.Key); ok {
+		if err := hw.Available(h.Kind); err != nil {
+			return err
+		}
 	}
 	if key.Certificate != nil {
 		if err := CheckCertificate(key.Certificate, signer.PublicKey()); err != nil {
@@ -266,7 +272,7 @@ func LifetimeSecs(d time.Duration) uint32 {
 
 // NewKDFLockedKeyring wraps the given agent (typically *sshagent.Keyring) for keys-only mode.
 func NewKDFLockedKeyring(inner sshagent.ExtendedAgent) sshagent.ExtendedAgent {
-	return &KDFLockedKeyring{inner: inner, mode: EncryptedPrompt}
+	return &KDFLockedKeyring{inner: newHWKeyring(inner), mode: EncryptedPrompt}
 }
 
 // NewKeysAgent is the keys-mode agent: a [KDFLockedKeyring] holding the keys
@@ -284,8 +290,7 @@ func NewKeysAgentWithLifetime(paths []string, mode string, lifetime time.Duratio
 	if mode == "" {
 		mode = EncryptedPrompt
 	}
-	inner := sshagent.NewKeyring().(sshagent.ExtendedAgent)
-	k := &KDFLockedKeyring{inner: inner, mode: mode, log: log, lifetime: lifetime}
+	k := &KDFLockedKeyring{inner: newKeyring(), mode: mode, log: log, lifetime: lifetime}
 	k.pending = LoadKeysPending(k, paths, mode, log)
 	return k
 }
@@ -322,7 +327,7 @@ func (k *KDFLockedKeyring) RescanPending(paths []string) error {
 		}
 	}
 	var pending []PendingKey
-	scratch := sshagent.NewKeyring()
+	scratch := newKeyring()
 	for _, path := range paths {
 		got := LoadKeysPending(scratch, []string{path}, k.mode, nil)
 		if len(got) == 0 {
@@ -498,7 +503,7 @@ func (k *KDFLockedKeyring) Add(key sshagent.AddedKey) error {
 	if err := k.addInner(key); err != nil {
 		return err
 	}
-	if signer, err := ssh.NewSignerFromKey(key.PrivateKey); err == nil {
+	if signer, err := hw.NewSigner(key.PrivateKey); err == nil {
 		k.dropPending(signer.PublicKey())
 	}
 	return nil
@@ -573,7 +578,22 @@ func (k *KDFLockedKeyring) SignWithFlags(key ssh.PublicKey, data []byte, flags s
 			return nil, errKDFAgentLocked
 		}
 	}
-	return k.inner.SignWithFlags(key, data, flags)
+	r, ok := k.inner.(*hwKeyring)
+	if !ok {
+		return k.inner.SignWithFlags(key, data, flags)
+	}
+	s := r.signer(key)
+	if s == nil {
+		return k.inner.SignWithFlags(key, data, flags)
+	}
+	// It waits for the user, and the rest must not wait with it.
+	k.mu.Unlock()
+	sig, err := SignWithSigner(s, data, flags)
+	k.mu.Lock()
+	if err == nil && k.locked {
+		return nil, errKDFAgentLocked
+	}
+	return sig, err
 }
 
 // Extension implements sshagent.ExtendedAgent. It answers [ExtensionOp] itself

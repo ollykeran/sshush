@@ -36,6 +36,8 @@ const (
 	idSetPageantCaption
 	idSetCygwin
 	idSetCygwinCaption
+	idSetCards
+	idSetCardsCaption
 	idSetVaultHeader
 	idSetVaultTitle
 	idSetVaultPath
@@ -92,6 +94,7 @@ var settingsCaptions = map[uint16]string{
 	idSetVaultCaption:   "The vault file. It need not exist yet: create it on the Vault page.",
 	idSetPageantCaption: "Lets MobaXterm (Use external Pageant), WinSCP and PuTTY use these keys.",
 	idSetCygwinCaption:  "Lets Git Bash's ssh, and git with its own ssh, use these keys.",
+	idSetCardsCaption:   "Offers the keys of the smartcards Windows knows, which ask for their PIN.",
 	idSetKeysCaption:    "Loaded when the agent serves key files.",
 	idSetDirsCaption:    "Also searched for keys by the TUI and 'sshush find', besides your .ssh folder.",
 }

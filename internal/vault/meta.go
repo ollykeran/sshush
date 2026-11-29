@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
-	ssh "golang.org/x/crypto/ssh"
+	"github.com/ollykeran/sshush/internal/hw"
 )
 
 // flushEvery is the least time between two writes of the vault that are only
@@ -20,7 +20,7 @@ func (id Identity) meta(since time.Time) agent.KeyMeta {
 	return agent.KeyMeta{
 		AddedAt: id.added(), LastUsed: id.LastUsedAt, LastSHA1: id.LastSHA1At, UseSince: since,
 		ExpiresOn: id.ExpiresOn, Tags: id.Tags, Notes: id.Notes, Notify: id.Notify,
-		RetireOn: id.RetireOn, ReplacedBy: id.ReplacedBy,
+		RetireOn: id.RetireOn, ReplacedBy: id.ReplacedBy, Hardware: id.Hardware,
 	}
 }
 
@@ -138,7 +138,7 @@ func (a *VaultAgent) rotate(r rotateRequest) error {
 	if err != nil {
 		return err
 	}
-	signer, err := ssh.NewSignerFromKey(key.PrivateKey)
+	signer, err := hw.NewSigner(key.PrivateKey)
 	if err != nil {
 		return fmt.Errorf("vault: create signer: %w", err)
 	}
@@ -169,6 +169,7 @@ func (a *VaultAgent) rotate(r rotateRequest) error {
 	id := old
 	id.Fingerprint, id.PublicKey, id.EncryptedBlob, id.Comment = fp, signer.PublicKey().Marshal(), blob, key.Comment
 	id.Filepath, id.AccessTime, id.Certificates = "", "", nil
+	id.Hardware = hardwareOf(key.PrivateKey)
 	id.LastUsedAt, id.LastSHA1At = time.Time{}, time.Time{}
 	id.ExpiresOn, id.RetireOn, id.ReplacedBy = "", "", ""
 	id.Tags, id.Hosts, id.ForwardHosts = slices.Clone(old.Tags), slices.Clone(old.Hosts), slices.Clone(old.ForwardHosts)

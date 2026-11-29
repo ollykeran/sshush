@@ -288,6 +288,12 @@ The tray, the TUI and `sshush approve --watch` ask, whichever are running. A req
 
 `[agent].default_lifetime` (such as `"8h"`) forgets a key that long after it is loaded, unless it was added with a lifetime of its own. It counts for `key_paths` too. In a vault it applies to keys loaded for the session only, and unloads them: they stay in the vault.
 
+`skip_touch = true` leaves asking about a key in a security key to the security key (see [Hardware keys](hardware-keys.md)). The default is `false`.
+
+## `[[hardware]]`
+
+The smartcards whose keys the agent offers. Each has `kind = "cng-cert"` and either `thumbprint` or `auto = true`. See [Hardware keys](hardware-keys.md#smartcards).
+
 ## `[lock]`
 
 When the agent locks its vault by itself. It never does unless told to. The daemon does the locking, so it holds with no tray or terminal open. `sshush reload` applies a change, and the tray's Vault page applies its own at once.

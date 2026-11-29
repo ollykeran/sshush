@@ -53,7 +53,11 @@ func Decide(mode string, r agent.SignRequest) Decision {
 		}
 	}
 	switch {
-	case r.Policy.Confirm, mode == ModeEveryUse:
+	case r.Policy.Confirm:
+		return AskAlways
+	case r.Touch && !forwarded:
+		return Allow // the security key asks
+	case mode == ModeEveryUse:
 		return AskAlways
 	case mode == ModeNewApp, forwarded && r.Policy.Forward == agent.ForwardAsk:
 		return Ask

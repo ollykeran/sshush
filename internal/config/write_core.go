@@ -36,6 +36,8 @@ type CoreSettings struct {
 	// ApprovalHello whether [approval].method is "hello".
 	ApprovalMode  string
 	ApprovalHello bool
+	// Cards is whether [[hardware]] has the agent offer every smartcard's key.
+	Cards bool
 }
 
 // ReadCoreSettings reads the CoreSettings in the config file at path, as the
@@ -75,6 +77,8 @@ func coreOf(doc configDocument) CoreSettings {
 		ApprovalMode:  cmp.Or(strings.TrimSpace(approval.Mode), DefaultApproval.Mode),
 		ApprovalHello: strings.TrimSpace(approval.Method) == "hello",
 
+		Cards: slices.ContainsFunc(doc.Hardware, func(h hardwareSection) bool { return h.Kind == HardwareCard && h.Auto }),
+
 		AgentType:  doc.Agent.Type,
 		SocketPath: doc.Agent.SocketPath,
 		KeyPaths:   doc.Agent.KeyPaths,
@@ -98,7 +102,7 @@ func cygwinSocketPath(v *string) string {
 // not compared: it is never written.
 func (s CoreSettings) Equal(o CoreSettings) bool {
 	return s.AgentType == o.AgentType && s.SocketPath == o.SocketPath && s.VaultPath == o.VaultPath &&
-		s.PageantEmulation == o.PageantEmulation && s.CygwinSocket == o.CygwinSocket &&
+		s.PageantEmulation == o.PageantEmulation && s.CygwinSocket == o.CygwinSocket && s.Cards == o.Cards &&
 		cmp.Or(s.ApprovalMode, DefaultApproval.Mode) == cmp.Or(o.ApprovalMode, DefaultApproval.Mode) && s.ApprovalHello == o.ApprovalHello &&
 		slices.Equal(s.KeyPaths, o.KeyPaths) && slices.Equal(s.SearchDirs, o.SearchDirs)
 }
@@ -140,6 +144,9 @@ func WriteCoreSettingsToPath(path string, s CoreSettings) error {
 				line = ""
 			}
 			text = setKey(text, "agent", "cygwin_socket", line)
+		}
+		if s.Cards != old.Cards {
+			text = setCards(text, s.Cards)
 		}
 		mode := cmp.Or(s.ApprovalMode, DefaultApproval.Mode)
 		if (mode != old.ApprovalMode || s.ApprovalHello != old.ApprovalHello) && doc.Approval == nil {

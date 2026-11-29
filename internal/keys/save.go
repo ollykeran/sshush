@@ -7,10 +7,9 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/secfile"
-
-	ssh "golang.org/x/crypto/ssh"
 )
 
 // SavePair writes the private key, readable only by the current user, and the
@@ -50,6 +49,9 @@ func checkEditable(path string) error {
 		return err
 	}
 	defer clear(data)
+	if hw.IsRef(data) {
+		return nil
+	}
 	if pemFormat(data) != FormatOpenSSH {
 		return ErrNotEditable
 	}
@@ -66,7 +68,7 @@ func SaveWithComment(rawKey interface{}, comment, privPath string) error {
 	if err := checkEditable(privPath); err != nil {
 		return err
 	}
-	block, err := ssh.MarshalPrivateKey(rawKey, comment)
+	block, err := hw.MarshalPrivateKey(rawKey, comment)
 	if err != nil {
 		return fmt.Errorf("marshal key: %w", err)
 	}
@@ -89,7 +91,7 @@ func SaveWithComment(rawKey interface{}, comment, privPath string) error {
 // WritePub writes the .pub companion file for rawKey with the given comment.
 // Unlike SaveWithComment, it always writes, regardless of whether pubPath already exists.
 func WritePub(rawKey interface{}, comment, pubPath string) error {
-	signer, err := ssh.NewSignerFromKey(rawKey)
+	signer, err := hw.NewSigner(rawKey)
 	if err != nil {
 		return fmt.Errorf("create signer: %w", err)
 	}

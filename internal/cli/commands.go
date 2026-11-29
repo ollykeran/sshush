@@ -13,6 +13,7 @@ func registerCommands(root *cobra.Command) {
 	root.AddCommand(newAddCommand())
 	root.AddCommand(newRemoveCommand())
 	root.AddCommand(newCreateCommand())
+	root.AddCommand(newHardwareCommand())
 	root.AddCommand(newEditCommand())
 	root.AddCommand(newExportCommand())
 	root.AddCommand(newImportCommand())
