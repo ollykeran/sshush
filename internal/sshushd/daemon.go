@@ -20,6 +20,7 @@ import (
 	"github.com/ollykeran/sshush/internal/bridge"
 	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/cygsock"
+	"github.com/ollykeran/sshush/internal/hostrules"
 	"github.com/ollykeran/sshush/internal/hvsock"
 	"github.com/ollykeran/sshush/internal/pageant"
 	"github.com/ollykeran/sshush/internal/platform"
@@ -180,9 +181,10 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		}
 		approver := newApprover(cfg)
 		asks := agent.WithApprover(approver)
+		rules := agent.WithHostRules(hostrules.Follow(cfg))
 		locks := watchLocks(ctx, cfg, newAutoLocked(ext, approver, sink), os.Stderr)
 		handle = func(conn net.Conn) {
-			agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks, agent.WithLockPolicer(locks))
+			agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks, rules, agent.WithLockPolicer(locks))
 		}
 		if cfg.PageantEmulation {
 			// Pageant clients get the same keyring, but only once the pipe is
@@ -193,13 +195,13 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			onPipe := listening
 			listening = func() {
 				status := pageant.Serve(func(pid uint32) sshagent.Agent {
-					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink, asks)
+					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink, asks, rules)
 				}, os.Stderr)
 				// A program that has the window may have the pipe's place as
 				// well, or leave it free; either way PuTTY is left to it.
 				if status == pageant.Serving || status == pageant.Failed {
 					pageantDone = pageant.ServePipe(ctx, func(conn net.Conn) {
-						agent.ServeClient(ext, conn, agent.ClientFor(agent.ViaPageant, transport.PeerOf(conn)), sink, asks)
+						agent.ServeClient(ext, conn, agent.ClientFor(agent.ViaPageant, transport.PeerOf(conn)), sink, asks, rules)
 					}, os.Stderr)
 				}
 				onPipe()
@@ -211,7 +213,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			// is ready.
 			onPipe := listening
 			listening = func() {
-				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext, sink, asks)
+				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext, sink, asks, rules)
 				onPipe()
 			}
 		}
@@ -220,7 +222,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			onPipe := listening
 			listening = func() {
 				hvDone = serveHyperV(ctx, cfg.HyperVPort, socketPath, func(conn net.Conn, c agent.Client) {
-					agent.ServeClient(ext, conn, c, sink, asks, agent.WithLockPolicer(locks))
+					agent.ServeClient(ext, conn, c, sink, asks, rules, agent.WithLockPolicer(locks))
 				})
 				onPipe()
 			}

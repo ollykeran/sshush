@@ -111,6 +111,10 @@ Messages flow from tea.Cmd functions to Update. Custom message types carry async
 | ButtonFlashDoneMsg | ButtonFlashCmd | Button flash animation done |
 | commentOverlaySavedMsg | saveCommentOverlayCmd | Comment edit save result (see below) |
 
+**Key menu** (`key_menu.go`): pressing `m` on a selected key opens a menu of what can be done
+with it elsewhere. Each item runs the sshush command that does it with the terminal to itself
+(`tea.Exec`), as it may ask anything.
+
 **Comment overlay**: pressing `e` on a selected key in the loaded-keys table opens a
 small comment-edit overlay. Saving resolves the key's source file from the agent's
 filepath registry, falling back to the key files in `[agent].key_paths`, writes the new comment to the key file (and `.pub` companion if

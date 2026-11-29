@@ -46,6 +46,8 @@ type Identity struct {
 	Confirm       bool     `json:"confirm,omitempty"`
 	ForwardPolicy string   `json:"forward_policy,omitempty"`
 	ForwardHosts  []string `json:"forward_hosts,omitempty"`
+	// Hosts are those the key is offered to, none for all; see agent.KeyHosts.
+	Hosts []string `json:"hosts,omitempty"`
 	// Certificates are those for the key, oldest first.
 	Certificates []Certificate `json:"certificates,omitempty"`
 	// Destinations is where the key may be used, for one whose constraint was

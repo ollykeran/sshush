@@ -213,12 +213,13 @@ func (s *Session) jsonOp(op byte, payload []byte, into any) error {
 }
 
 // approvalOp answers the operations about approval, and about a key's
-// constraints and certificates. handled is false for any
+// constraints, certificates and hosts. handled is false for any
 // other, and where there is nothing here to answer them.
 func (a *loggingAgent) approvalOp(start time.Time, op byte, payload []byte) (resp []byte, handled bool) {
 	policer, _ := a.inner.(KeyPolicer)
 	keeper, _ := a.inner.(DestinationKeeper)
 	certs, _ := a.inner.(CertificateSetter)
+	hosts, _ := a.inner.(HostKeeper)
 	var e Event // what only asks is not recorded: front ends ask all the time
 	switch op {
 	case OpApprovals, OpGrants:
@@ -239,6 +240,11 @@ func (a *loggingAgent) approvalOp(start time.Time, op byte, payload []byte) (res
 	case OpSetCertificate:
 		handled = certs != nil
 		e = Event{Op: EventExtension, Detail: opNames[op]}
+	case OpKeyHosts:
+		handled = hosts != nil || a.rules != nil
+	case OpSetKeyHosts:
+		handled = hosts != nil
+		e = Event{Op: EventExtension, Detail: opNames[op]}
 	}
 	if !handled {
 		return nil, false
@@ -248,6 +254,8 @@ func (a *loggingAgent) approvalOp(start time.Time, op byte, payload []byte) (res
 	switch op {
 	case OpKeyConstraints, OpPersistConstraints, OpSetCertificate:
 		data, err = a.doKeyOp(op, payload, keeper, certs, &e)
+	case OpKeyHosts, OpSetKeyHosts:
+		data, err = a.doHostsOp(op, payload, &e)
 	default:
 		data, err = a.doApprovalOp(op, payload, policer, &e)
 	}

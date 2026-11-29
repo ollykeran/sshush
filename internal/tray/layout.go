@@ -6,7 +6,7 @@ package tray
 // plain arithmetic, so it is tested on every OS.
 //
 // Under a header naming the agent, with the button that starts or stops it,
-// a tab strip switches the body between four pages. The Keys page follows
+// a tab strip switches the body between five pages. The Keys page follows
 // the list/details pattern: a command bar for what is not about one key, the
 // keys on the left, and on the right everything about the one selected, with
 // what can be done to it. The Vault page is laid out the same way: what the
@@ -119,7 +119,7 @@ var secondaryLabels = map[uint16]bool{
 	idVaultPasswdCaption: true, idVaultRecoveryCaption: true, idVaultFileCaption: true,
 	idVaultHelloCaption: true, idAutoLockCaption: true, idSetTypeCaption: true, idSetSocketCaption: true, idSetVaultCaption: true,
 	idSetKeysCaption: true, idSetDirsCaption: true, idSetPageantCaption: true,
-	idSetCygwinCaption: true,
+	idSetCygwinCaption: true, idHostsCaption: true,
 }
 
 // detailButtons are the selected key's actions, in reading order. Remove is
@@ -171,11 +171,12 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 
 	// The page tabs, side by side, the same width.
 	tabY := margin + s(lyTitleH+lyLabelH) + gap
-	tw := max(nat(idMainTabKeys, 90), nat(idMainTabVault, 90), nat(idMainTabSettings, 90), nat(idMainTabActivity, 90))
+	tw := max(nat(idMainTabKeys, 90), nat(idMainTabVault, 90), nat(idMainTabSettings, 90), nat(idMainTabActivity, 90), nat(idMainTabHosts, 90))
 	out[idMainTabKeys] = box{margin, tabY, tw, btnH}
 	out[idMainTabVault] = box{margin + tw, tabY, tw, btnH}
 	out[idMainTabActivity] = box{margin + 2*tw, tabY, tw, btnH}
-	out[idMainTabSettings] = box{margin + 3*tw, tabY, tw, btnH}
+	out[idMainTabHosts] = box{margin + 3*tw, tabY, tw, btnH}
+	out[idMainTabSettings] = box{margin + 4*tw, tabY, tw, btnH}
 	out[idMainTabLine] = box{margin, tabY + btnH, right - margin, max(s(1), 1)}
 
 	// Command bar: what is not about one key.
@@ -280,6 +281,7 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	page := box{margin, barY, inner, max(statusY-gap-barY, 0)}
 	vaultLayout(out, page, m)
 	activityLayout(out, page, m)
+	hostsLayout(out, page, m)
 	settingsLayout(out, page, m)
 	return out
 }

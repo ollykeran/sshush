@@ -235,6 +235,7 @@ func (a *VaultAgent) addKey(key sshagent.AddedKey, dest *agent.Destinations, aut
 	if stored {
 		id.Confirm, id.ForwardPolicy, id.ForwardHosts = old.Confirm, old.ForwardPolicy, old.ForwardHosts
 		id.Certificates, id.Destinations = old.Certificates, old.Destinations
+		id.Hosts = old.Hosts
 	}
 	if dest != nil {
 		a.sessionDest[fp] = dest // before the key is there to be used

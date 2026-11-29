@@ -10,6 +10,7 @@ build arch="": deps
       if [ "$os" = "windows" ]; then ext=".exe"; fi
       CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshushd$ext" ./cmd/sshushd
       CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshush$ext" ./cmd/sshush
+      CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshush-sign$ext" ./cmd/sshush-sign
       if [ "$os" = "windows" ]; then
         # GUI subsystem: Windows opens no console window for the tray.
         CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-H=windowsgui -X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshush-tray$ext" ./cmd/sshush-tray
@@ -93,7 +94,7 @@ pkg target="": (build "linux")
     set -euo pipefail
     make_tarball() {
       local src_dir="$1" suffix="$2"
-      tar czf "{{ build_dir }}/sshush-{{ version }}-${suffix}.tar.gz" -C "{{ build_dir }}/${src_dir}" sshush sshushd
+      tar czf "{{ build_dir }}/sshush-{{ version }}-${suffix}.tar.gz" -C "{{ build_dir }}/${src_dir}" sshush sshushd sshush-sign
     }
     # Windows users expect a zip. Uses zip when installed, python3's zipfile otherwise.
     make_zip() {
@@ -101,9 +102,9 @@ pkg target="": (build "linux")
       local out="$(cd "{{ build_dir }}" && pwd)/sshush-{{ version }}-${suffix}.zip"
       rm -f "$out"
       if command -v zip >/dev/null 2>&1; then
-        (cd "{{ build_dir }}/${src_dir}" && zip -q "$out" sshush.exe sshushd.exe sshush-tray.exe sshush-wsl-relay-linux-amd64 sshush-wsl-relay-linux-arm64)
+        (cd "{{ build_dir }}/${src_dir}" && zip -q "$out" sshush.exe sshushd.exe sshush-sign.exe sshush-tray.exe sshush-wsl-relay-linux-amd64 sshush-wsl-relay-linux-arm64)
       else
-        (cd "{{ build_dir }}/${src_dir}" && python3 -m zipfile -c "$out" sshush.exe sshushd.exe sshush-tray.exe sshush-wsl-relay-linux-amd64 sshush-wsl-relay-linux-arm64)
+        (cd "{{ build_dir }}/${src_dir}" && python3 -m zipfile -c "$out" sshush.exe sshushd.exe sshush-sign.exe sshush-tray.exe sshush-wsl-relay-linux-amd64 sshush-wsl-relay-linux-arm64)
       fi
     }
     case "{{ target }}" in
@@ -237,12 +238,16 @@ check-artifacts ver="dev":
     echo
     check "$dir/linux-amd64/sshush"                     "ELF"
     check "$dir/linux-amd64/sshushd"                    "ELF"
+    check "$dir/linux-amd64/sshush-sign"                "ELF"
     check "$dir/darwin-arm64/sshush"                    "Mach-O"
     check "$dir/darwin-arm64/sshushd"                   "Mach-O"
+    check "$dir/darwin-arm64/sshush-sign"               "Mach-O"
     check "$dir/darwin-amd64/sshush"                    "Mach-O"
     check "$dir/darwin-amd64/sshushd"                   "Mach-O"
+    check "$dir/darwin-amd64/sshush-sign"               "Mach-O"
     check "$dir/windows-amd64/sshush.exe"               "PE32+"
     check "$dir/windows-amd64/sshushd.exe"              "PE32+"
+    check "$dir/windows-amd64/sshush-sign.exe"          "PE32+"
     check "$dir/windows-amd64/sshush-tray.exe"          "PE32+"
     check "$dir/windows-amd64/sshush-wsl-relay-linux-amd64" "ELF"
     check "$dir/windows-amd64/sshush-wsl-relay-linux-arm64" "ELF"
@@ -268,7 +273,7 @@ checksums:
     {
         for plat in linux-amd64 darwin-arm64 darwin-amd64 windows-amd64; do
             # sshush-tray is built for Windows only; the -f check skips it elsewhere.
-            for bin in sshush sshushd sshush-tray; do
+            for bin in sshush sshushd sshush-sign sshush-tray; do
                 f="$dir/$plat/$bin"
                 # Listed as bin-os-arch, without .exe: what `sshush selftest`
                 # looks up (see platformKeyFor in internal/version).

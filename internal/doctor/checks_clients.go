@@ -176,7 +176,46 @@ func (e *env) gitSigning(ctx context.Context) Result {
 	if !loaded(a, pub) {
 		return warn("the key git signs with, %s, is not loaded; load it with 'sshush add', or choose a loaded one for user.signingkey", fp)
 	}
+	if r, bad := e.signingProgram(ctx, git); bad {
+		return r
+	}
+	if signers, _ := e.gitConfig(ctx, git, "gpg.ssh.allowedSignersFile"); signers == "" {
+		return ok("the key git signs with, %s, is loaded; git cannot verify signatures, as gpg.ssh.allowedSignersFile is not set ('sshush git signing setup' sets it)", fp)
+	}
 	return ok("the key git signs with, %s, is loaded", fp)
+}
+
+// signingProgram finds that git signs with a program that cannot open the pipe.
+func (e *env) signingProgram(ctx context.Context, git string) (r Result, bad bool) {
+	if !e.windows() || e.usesCygwinSocket() {
+		return Result{}, false
+	}
+	program, _ := e.gitConfig(ctx, git, "gpg.ssh.program")
+	path := msysToWindows(program)
+	if program == "" || strings.TrimSuffix(strings.ToLower(program), ".exe") == "ssh-keygen" {
+		// Git for Windows puts its own programs before PATH's.
+		path = ""
+		for dir := parentDir(git); dir != "" && path == ""; dir = parentDir(dir) {
+			if p := dir + `\usr\bin\ssh-keygen.exe`; e.sys.Exists(p) {
+				path = p
+			}
+		}
+	}
+	if path == "" || !isMSYSSSH(path) {
+		return Result{}, false
+	}
+	r = warn("git signs with %s, which cannot open sshush's pipe; 'sshush git signing setup' has it use sshush-sign", path)
+	win := e.system32SSH()
+	if win == "" {
+		return r, true
+	}
+	value := strings.ReplaceAll(parentDir(win), `\`, "/") + "/ssh-keygen.exe"
+	return r.fixedBy("Set git's global gpg.ssh.program to "+value, func(ctx context.Context) error {
+		if _, err := e.sys.Output(ctx, "", git, "config", "--global", "gpg.ssh.program", value); err != nil {
+			return fmt.Errorf("git config: %w", err)
+		}
+		return nil
+	}), true
 }
 
 // readSigningKey is the key user.signingkey names: literally, or by its file.

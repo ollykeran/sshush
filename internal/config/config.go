@@ -76,14 +76,17 @@ type Config struct {
 	// a lifetime is kept; 0 for as long as the agent runs.
 	DefaultLifetime time.Duration
 
+	// Rules is [[agent.rules]]: the hosts keys are offered to.
+	Rules []KeyRule
+
 	// Approval is [approval]: what is asked before a key is used.
 	Approval ApprovalConfig
 
 	// Lock is [lock]: when the agent locks its vault by itself.
 	Lock LockConfig
 
-	// Dir is the directory of the file this was loaded from, or "".
-	Dir string
+	// Path is the file this was loaded from, and Dir its directory, or "".
+	Path, Dir string
 
 	// Log is [log]: the agent's record of what it was asked.
 	Log LogConfig
@@ -149,6 +152,8 @@ type agentSection struct {
 	EncryptedKeys string `toml:"encrypted_keys,omitempty"`
 	// DefaultLifetime is a duration; empty or "0" is none.
 	DefaultLifetime string `toml:"default_lifetime,omitempty"`
+	// Rules must be last: what follows an array of tables is in it.
+	Rules []ruleSection `toml:"rules,omitempty"`
 }
 
 // pageantEmulation is [agent].pageant_emulation, true when the file leaves it
@@ -211,6 +216,7 @@ func toDocument(cfg Config) configDocument {
 		EncryptedKeys: encryptedKeysForFile(cfg.EncryptedKeys),
 
 		DefaultLifetime: lifetimeForFile(cfg.DefaultLifetime),
+		Rules:           rulesForFile(cfg.Rules),
 	}
 	if !cfg.PageantEmulation {
 		// Only false is written: left out, it is true.
@@ -298,7 +304,7 @@ func LoadConfig(path string) (Config, error) {
 	}
 
 	if abs, err := filepath.Abs(path); err == nil {
-		cfg.Dir = filepath.Dir(abs)
+		cfg.Path, cfg.Dir = abs, filepath.Dir(abs)
 	}
 	cfg.SocketPath = utils.ExpandHomeDirectory(cfg.SocketPath)
 	if cfg.SocketPath != "" {
@@ -462,7 +468,13 @@ func documentToConfig(doc *configDocument) (Config, error) {
 		return Config{}, err
 	}
 
+	rules, err := rulesFromFile(doc.Agent.Rules)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
+		Rules:                rules,
 		Approval:             approvalCfg,
 		Lock:                 lockCfg,
 		DefaultLifetime:      lifetime,

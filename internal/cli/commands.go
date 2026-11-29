@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/ollykeran/sshush/internal/forge"
 	"github.com/spf13/cobra"
 )
 
@@ -35,4 +36,11 @@ func registerCommands(root *cobra.Command) {
 	root.AddCommand(newRelayCommand())
 	root.AddCommand(newDoctorCommand())
 	root.AddCommand(newWSLCommand())
+	root.AddCommand(newHostsCommand())
+	root.AddCommand(newSSHConfigCommand())
+	root.AddCommand(newCopyIDCommand())
+	root.AddCommand(newForgeCommand(forge.GitHub, "github"))
+	root.AddCommand(newForgeCommand(forge.GitLab, "gitlab"))
+	root.AddCommand(newGitCommand())
+	root.AddCommand(newKnownHostsCommand())
 }

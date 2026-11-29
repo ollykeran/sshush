@@ -51,6 +51,8 @@ func tabPage(id uint16) int {
 		return pageVault
 	case idMainTabActivity:
 		return pageActivity
+	case idMainTabHosts:
+		return pageHosts
 	case idMainTabSettings:
 		return pageSettings
 	}

@@ -53,11 +53,13 @@ const (
 type Event struct {
 	// Run and Seq are the sink's: Run identifies the agent process, and Seq
 	// counts up from 1 in it.
-	Run    string    `json:"run"`
-	Seq    uint64    `json:"seq"`
-	Time   time.Time `json:"time"`
-	Op     string    `json:"op"`
-	Detail string    `json:"detail,omitempty"` // for EventExtension, which
+	Run  string    `json:"run"`
+	Seq  uint64    `json:"seq"`
+	Time time.Time `json:"time"`
+	Op   string    `json:"op"`
+	// Detail is for EventExtension which, and for EventSign of a message
+	// rather than a login "sshsig:" and its namespace.
+	Detail string `json:"detail,omitempty"`
 	Client
 	KeyFP      string        `json:"key,omitempty"`
 	KeyComment string        `json:"comment,omitempty"`

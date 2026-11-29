@@ -92,6 +92,10 @@ const (
 	// and OpKeyConstraints lists those of all keys (see [Destinations]).
 	OpPersistConstraints byte = 29
 	OpKeyConstraints     byte = 30
+	// OpKeyHosts lists the hosts keys are offered to, and OpSetKeyHosts changes
+	// what a vault keeps of them (see [KeyHosts]).
+	OpKeyHosts    byte = 31
+	OpSetKeyHosts byte = 32
 )
 
 // Reasons an operation failed. Callers compare with errors.Is rather than
