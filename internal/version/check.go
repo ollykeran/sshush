@@ -136,7 +136,9 @@ var SumDBLookupURL = "https://sum.golang.org/lookup/"
 // its version.
 //
 // A release build is compared byte for byte with its SHA-256 in the GitHub
-// release's checksums.txt. A go install build cannot be: the go command compiled it locally, with
+// release's checksums.txt. Those are of the files as published, so whether the
+// files are signed makes no difference, as long as they are signed before they
+// are hashed. A go install build cannot be: the go command compiled it locally, with
 // different settings, so its bytes never match. Instead the module source hash Go
 // embedded in it is compared with the Go checksum database, which the go command
 // checks downloaded modules against by default. That proves the binary was built

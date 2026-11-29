@@ -1,4 +1,4 @@
-# Build binaries: `just build linux`, `just build darwin`, `just build windows`, `just build all`
+# Build binaries: `just build linux`, `just build darwin`, `just build windows`, `just build windows-all`, `just build all`
 build arch="": deps
     #!/bin/bash
     set -euo pipefail
@@ -60,6 +60,16 @@ build arch="": deps
         echo "Building windows/amd64..."
         build_local windows amd64 "{{ build_dir }}/windows-amd64"
         ;;
+      windows-arm64)
+        echo "Building windows/arm64..."
+        build_local windows arm64 "{{ build_dir }}/windows-arm64"
+        ;;
+      windows-all)
+        echo "Building windows/amd64..."
+        build_local windows amd64 "{{ build_dir }}/windows-amd64"
+        echo "Building windows/arm64..."
+        build_local windows arm64 "{{ build_dir }}/windows-arm64"
+        ;;
       wsl-relay)
         echo "Building the WSL relay..."
         build_wsl_relay "{{ build_dir }}/windows-amd64"
@@ -73,6 +83,8 @@ build arch="": deps
         build_local darwin amd64 "{{ build_dir }}/darwin-amd64"
         echo "Building windows/amd64..."
         build_local windows amd64 "{{ build_dir }}/windows-amd64"
+        echo "Building windows/arm64..."
+        build_local windows arm64 "{{ build_dir }}/windows-arm64"
         ;;
       "")
         host_os="$(go env GOOS)"
@@ -82,12 +94,13 @@ build arch="": deps
         ;;
       *)
         echo "Unknown arch: {{ arch }}" >&2
-        echo "Usage: just build [linux|darwin|darwin-arm64|darwin-amd64|darwin-all|windows|wsl-relay|all|dev]" >&2
+        echo "Usage: just build [linux|darwin|darwin-arm64|darwin-amd64|darwin-all|windows|windows-arm64|windows-all|wsl-relay|all|dev]" >&2
         exit 1
         ;;
     esac
 
-# `just pkg msix` needs the Windows SDK, so `all` leaves it out; see packaging/msix/README.md.
+# `just pkg msix` needs the Windows SDK and `just pkg msi` WiX, so `all` leaves them out; see
+# packaging/msix/README.md and packaging/msi/README.md.
 # Package: `just pkg tarball`, `just pkg zip-windows`, `just pkg msix`, `just pkg deb`, `just pkg all`
 pkg target="": (build "linux")
     #!/bin/bash
@@ -123,9 +136,17 @@ pkg target="": (build "linux")
         make_tarball "darwin-amd64" "darwin-amd64"
         ;;
       zip-windows)
-        just build windows
-        echo "Creating Windows amd64 zip..."
+        just build windows-all
+        echo "Creating Windows zips..."
         make_zip "windows-amd64" "windows-amd64"
+        make_zip "windows-arm64" "windows-arm64"
+        ;;
+      msi)
+        # WiX builds it, on Windows; see packaging/msi/README.md.
+        just build windows-all
+        for goarch in amd64 arm64; do
+          bash scripts/msi.sh build "{{ version }}" "$goarch" "{{ build_dir }}/windows-$goarch" "{{ build_dir }}/sshush-{{ version }}-windows-$goarch.msi"
+        done
         ;;
       msix)
         # The Windows SDK's makeappx packs it, so this runs on Windows (or WSL
@@ -168,9 +189,10 @@ pkg target="": (build "linux")
         make_tarball "darwin-arm64" "darwin-arm64"
         echo "Creating macOS amd64 tarball..."
         make_tarball "darwin-amd64" "darwin-amd64"
-        just build windows
-        echo "Creating Windows amd64 zip..."
+        just build windows-all
+        echo "Creating Windows zips..."
         make_zip "windows-amd64" "windows-amd64"
+        make_zip "windows-arm64" "windows-arm64"
         echo "Building .deb package..."
         VERSION={{ version }} nfpm pkg --packager deb --target {{ build_dir }}/sshush-{{ version }}-amd64.deb
         echo "Building .rpm package..."
@@ -181,12 +203,12 @@ pkg target="": (build "linux")
         VERSION={{ version }} nfpm pkg --packager archlinux --target {{ build_dir }}/sshush-{{ version }}-amd64.pkg.tar.zst
         ;;
       "")
-        echo "Usage: just pkg [tarball|tarball-darwin-arm64|tarball-darwin-amd64|tarball-all|zip-windows|msix|deb|rpm|source|archlinux|all]" >&2
+        echo "Usage: just pkg [tarball|tarball-darwin-arm64|tarball-darwin-amd64|tarball-all|zip-windows|msi|msix|deb|rpm|source|archlinux|all]" >&2
         exit 1
         ;;
       *)
         echo "Unknown target: {{ target }}" >&2
-        echo "Usage: just pkg [tarball|tarball-darwin-arm64|tarball-darwin-amd64|tarball-all|zip-windows|msix|deb|rpm|source|archlinux|all]" >&2
+        echo "Usage: just pkg [tarball|tarball-darwin-arm64|tarball-darwin-amd64|tarball-all|zip-windows|msi|msix|deb|rpm|source|archlinux|all]" >&2
         exit 1
         ;;
     esac
@@ -245,16 +267,20 @@ check-artifacts ver="dev":
     check "$dir/darwin-amd64/sshush"                    "Mach-O"
     check "$dir/darwin-amd64/sshushd"                   "Mach-O"
     check "$dir/darwin-amd64/sshush-sign"               "Mach-O"
-    check "$dir/windows-amd64/sshush.exe"               "PE32+"
-    check "$dir/windows-amd64/sshushd.exe"              "PE32+"
-    check "$dir/windows-amd64/sshush-sign.exe"          "PE32+"
-    check "$dir/windows-amd64/sshush-tray.exe"          "PE32+"
-    check "$dir/windows-amd64/sshush-wsl-relay-linux-amd64" "ELF"
-    check "$dir/windows-amd64/sshush-wsl-relay-linux-arm64" "ELF"
+    for goarch in amd64:x86-64 arm64:aarch64; do
+        win="$dir/windows-${goarch%%:*}"
+        for bin in sshush sshushd sshush-sign sshush-tray; do
+            # file says Aarch64 or ARM64, depending on its version.
+            check "$win/$bin.exe" "PE32+.*\(${goarch##*:}\|${goarch%%:*}\)"
+        done
+        check "$win/sshush-wsl-relay-linux-amd64" "ELF"
+        check "$win/sshush-wsl-relay-linux-arm64" "ELF"
+    done
     check "$dir/sshush-{{ ver }}-linux-amd64.tar.gz"   "gzip"
     check "$dir/sshush-{{ ver }}-darwin-arm64.tar.gz"  "gzip"
     check "$dir/sshush-{{ ver }}-darwin-amd64.tar.gz"  "gzip"
     check "$dir/sshush-{{ ver }}-windows-amd64.zip"    "Zip archive"
+    check "$dir/sshush-{{ ver }}-windows-arm64.zip"    "Zip archive"
     check "$dir/sshush-{{ ver }}-amd64.deb"            "Debian"
     check "$dir/sshush-{{ ver }}-amd64.rpm"            "RPM"
     check "$dir/sshush-{{ ver }}.src.rpm"              "RPM"
@@ -271,13 +297,13 @@ checksums:
     dir="{{ build_dir }}"
     out="$dir/checksums.txt"
     {
-        for plat in linux-amd64 darwin-arm64 darwin-amd64 windows-amd64; do
+        for plat in linux-amd64 darwin-arm64 darwin-amd64 windows-amd64 windows-arm64; do
             # sshush-tray is built for Windows only; the -f check skips it elsewhere.
             for bin in sshush sshushd sshush-sign sshush-tray; do
                 f="$dir/$plat/$bin"
                 # Listed as bin-os-arch, without .exe: what `sshush selftest`
                 # looks up (see platformKeyFor in internal/version).
-                if [ "$plat" = "windows-amd64" ]; then f="$f.exe"; fi
+                case "$plat" in windows-*) f="$f.exe" ;; esac
                 if [ -f "$f" ]; then
                     printf '%s  %s\n' "$(sha256sum "$f" | cut -d' ' -f1)" "$bin-$plat"
                 fi
@@ -288,13 +314,18 @@ checksums:
         # In a subshell: a cd here would also move the mv below into $dir.
         (
             cd "$dir"
-            for f in sshush-*.tar.gz sshush-*.zip sshush-*.deb sshush-*.rpm sshush-*.pkg.tar.zst; do
+            for f in sshush-*.tar.gz sshush-*.zip sshush-*.msi sshush-*.deb sshush-*.rpm sshush-*.pkg.tar.zst; do
                 sha256sum "$f"
             done
         )
     } > "$out.tmp"
     mv "$out.tmp" "$out"
     echo "Wrote $(wc -l < "$out") checksums to $out"
+
+# Needs checksums.txt, with the MSIs and zips in it; see packaging/winget/README.md.
+# Fill in the winget, Scoop and Chocolatey manifests for a release, in build/manifests
+manifests ver:
+    bash scripts/manifests.sh all "{{ ver }}" "{{ build_dir }}/checksums.txt" "{{ build_dir }}/manifests"
 
 # Remove all build artifacts
 clean:

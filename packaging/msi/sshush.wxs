@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSI for sshush on Windows, built by scripts/msi.sh with WiX 4. See README.md.
+
+  One package installs either for one user, the default, which needs no
+  administrator, or for everyone, with ALLUSERS=1. Windows Installer calls
+  that a dual-purpose package: ProgramFiles6432Folder is
+  %LOCALAPPDATA%\Programs in the first and %ProgramFiles% in the second, and
+  HKMU is HKCU or HKLM.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- The UpgradeCode never changes: it is how a version finds the last one.
+       ProductCode and Version come from msi.sh. -->
+  <Package
+    Name="sshush"
+    Manufacturer="ollykeran"
+    Version="$(MsiVersion)"
+    ProductCode="$(ProductCode)"
+    UpgradeCode="6B0C5F0E-2B7C-4E39-9B57-0D3B6E5C7A41"
+    Scope="perUserOrMachine"
+    InstallerVersion="500"
+    Compressed="yes">
+    <SummaryInformation Description="sshush $(ReleaseVersion): SSH agent with a tray, a TUI and an optional encrypted key vault" />
+
+    <!-- The same version counts as an upgrade, so that the x64 package can be
+         replaced by the arm64 one, and one development build by the next. -->
+    <MajorUpgrade
+      AllowSameVersionUpgrades="yes"
+      DowngradeErrorMessage="A newer version of sshush is installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="sshush.ico" SourceFile="$(IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="sshush.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/ollykeran/sshush" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- Whether the tray is started at sign-in already, so that an upgrade
+         does not turn on again what was turned off in the tray. -->
+    <Property Id="STARTSATSIGNIN">
+      <RegistrySearch Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="sshush" Type="raw" />
+    </Property>
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="sshush" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="sshush" Description="The agent, the command line, the tray, and the relay for WSL." AllowAbsent="no">
+      <Component Directory="INSTALLFOLDER">
+        <File Id="sshush.exe" Source="$(BinDir)\sshush.exe" KeyPath="yes" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Id="sshushd.exe" Source="$(BinDir)\sshushd.exe" KeyPath="yes" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Id="sshush_sign.exe" Source="$(BinDir)\sshush-sign.exe" KeyPath="yes" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Id="sshush_tray.exe" Source="$(BinDir)\sshush-tray.exe" KeyPath="yes" />
+      </Component>
+      <!-- Linux programs, which "sshush wsl setup" copies into a distro. -->
+      <Component Directory="INSTALLFOLDER">
+        <File Id="wsl_relay_amd64" Source="$(BinDir)\sshush-wsl-relay-linux-amd64" KeyPath="yes" />
+      </Component>
+      <Component Directory="INSTALLFOLDER">
+        <File Id="wsl_relay_arm64" Source="$(BinDir)\sshush-wsl-relay-linux-arm64" KeyPath="yes" />
+      </Component>
+
+      <Component Id="StartMenu" Directory="ProgramMenuFolder">
+        <Shortcut Id="TrayShortcut" Name="sshush" Description="SSH agent and key manager" Target="[INSTALLFOLDER]sshush-tray.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKMU" Key="Software\sshush\Installer" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <!-- Last on PATH, so that a sshush put there by hand still wins. Which
+           of the two PATHs is fixed when the package is built, hence two. -->
+      <Component Id="UserPath" Directory="INSTALLFOLDER" Condition="NOT (ALLUSERS = 1)">
+        <Environment Id="UserPathEntry" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last" System="no" Permanent="no" />
+        <RegistryValue Root="HKCU" Key="Software\sshush\Installer" Name="UserPath" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="MachinePath" Directory="INSTALLFOLDER" Condition="ALLUSERS = 1">
+        <Environment Id="MachinePathEntry" Name="PATH" Value="[INSTALLFOLDER]" Action="set" Part="last" System="yes" Permanent="no" />
+        <RegistryValue Root="HKLM" Key="Software\sshush\Installer" Name="MachinePath" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </Feature>
+
+    <!-- The same value the tray's "Start at sign-in" sets and removes
+         (internal/tray/settings_windows.go). For everyone, it is up to each
+         of them: the tray could not turn off what is in HKLM. -->
+    <Feature Id="StartAtSignIn" Title="Start at sign-in" Description="Start the tray when you sign in.">
+      <Level Value="0" Condition="ALLUSERS = 1" />
+      <Component Id="RunKey" Directory="INSTALLFOLDER" Condition="NOT WIX_UPGRADE_DETECTED OR STARTSATSIGNIN">
+        <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="sshush" Type="string" Value="&quot;[INSTALLFOLDER]sshush-tray.exe&quot; --background" KeyPath="yes" />
+      </Component>
+    </Feature>
+
+    <!-- Only if it is asked for by name, and only for everyone, as it changes
+         something that is everyone's. Level 1000 is above the INSTALLLEVEL
+         of 1, so nothing else turns it on. -->
+    <Feature Id="DisableSshAgent" Level="1000" Title="Stop and disable Windows' ssh-agent"
+             Description="Stops the OpenSSH Authentication Agent service (ssh-agent) and sets its startup type to Disabled, for everyone on this PC, so that sshush can use its pipe. The keys in it stay there. Uninstalling sshush does not enable it again.">
+      <Level Value="0" Condition="NOT (ALLUSERS = 1)" />
+      <Component Id="SshAgentDisabled" Directory="INSTALLFOLDER">
+        <RegistryValue Root="HKLM" Key="Software\sshush\Installer" Name="SshAgentDisabled" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </Feature>
+
+    <!-- A program that runs cannot be replaced, and Windows Installer would
+         ask for a restart. These two have no window to ask to close. -->
+    <CustomAction Id="QuitRunning" FileRef="sshush_tray.exe" ExeCommand="--quit" Execute="immediate" Return="ignore" />
+    <CustomAction Id="StartTray" FileRef="sshush_tray.exe" ExeCommand="--background --resume" Execute="immediate" Return="asyncNoWait" />
+    <!-- Not there, or stopped already: nothing to do, so failing is fine. -->
+    <CustomAction Id="DisableService" Directory="INSTALLFOLDER" ExeCommand="&quot;[System64Folder]sc.exe&quot; config ssh-agent start= disabled" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="StopService" Directory="INSTALLFOLDER" ExeCommand="&quot;[System64Folder]sc.exe&quot; stop ssh-agent" Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="QuitRunning" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="DisableService" After="InstallFiles" Condition="&amp;DisableSshAgent = 3 AND ALLUSERS = 1" />
+      <Custom Action="StopService" After="DisableService" Condition="&amp;DisableSshAgent = 3 AND ALLUSERS = 1" />
+      <!-- The tray QuitRunning stopped, and through it the agent. For everyone, this may be an
+           administrator, who should not get a tray that runs as one. -->
+      <Custom Action="StartTray" After="InstallFinalize" Condition="WIX_UPGRADE_DETECTED AND STARTSATSIGNIN AND NOT (ALLUSERS = 1)" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

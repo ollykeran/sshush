@@ -9,6 +9,11 @@
 // affects sshushd, though it can start and stop it as 'sshush start' and
 // 'sshush stop' do.
 //
+// Given --quit it opens nothing: it stops the tray, the agents and the relays
+// that run from its own folder, for an installer about to replace them.
+// --resume, which the installer passes afterwards, starts the agent again if
+// --quit stopped one.
+//
 // Build it as a GUI program so Windows opens no console window:
 //
 //	go build -ldflags -H=windowsgui ./cmd/sshush-tray
@@ -33,7 +38,16 @@ import (
 
 func main() {
 	background := flag.Bool("background", false, "start in the notification area without opening the window")
+	quit := flag.Bool("quit", false, "stop the sshush programs that run from this folder, and exit")
+	resume := flag.Bool("resume", false, "start the agent if --quit stopped it")
 	flag.Parse()
+	if *quit {
+		// Before anything that writes: an uninstall must not make a config.
+		if left, err := tray.QuitAll(); err != nil || len(left) > 0 {
+			os.Exit(1)
+		}
+		return
+	}
 	// A Store install may never run the CLI, so the tray does its first-run
 	// setup too: the default config (without which sshushd will not start),
 	// ssh's IdentityAgent and the PowerShell profile line. Each step checks
@@ -53,6 +67,10 @@ func main() {
 	// Only once this tray can run does it replace a running one.
 	if err := tray.TakeOver(); err != nil {
 		fatal("could not replace the running tray: " + err.Error())
+	}
+	if *resume && !cfg.IsExternal() {
+		// The tray shows that it is not running, and can start it.
+		_ = tray.ResumeAgent(socketPath)
 	}
 	// A Store install starts at sign-in through its StartupTask, which passes
 	// no arguments, so it asks Windows instead of reading -background.

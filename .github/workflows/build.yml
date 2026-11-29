@@ -66,3 +66,97 @@ jobs:
         run: |
           bash scripts/msix.sh stage dev x64 build/windows-amd64 build/msix-amd64
           bash scripts/msix.sh pack build/msix-amd64 build/sshush-dev-windows-amd64.msix
+
+  # Builds the MSIs (packaging/msi): each version's, and a higher one's to
+  # upgrade to, which packaging/msi/smoke.ps1 then installs.
+  msi:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: build
+        run: |
+          for goarch in amd64 arm64; do
+            for bin in sshush sshushd sshush-sign sshush-tray; do
+              flags=""
+              if [ "$bin" = sshush-tray ]; then flags="-H=windowsgui"; fi
+              GOARCH=$goarch go build -buildvcs=false -ldflags "$flags" -o "build/windows-$goarch/$bin.exe" "./cmd/$bin"
+            done
+            for linux in amd64 arm64; do
+              GOOS=linux GOARCH=$linux go build -o "build/windows-$goarch/sshush-wsl-relay-linux-$linux" ./cmd/sshush-wsl-relay
+            done
+          done
+      - name: pack
+        run: |
+          bash scripts/msi.sh tools build/wix
+          export WIX="$PWD/build/wix/wix.exe"
+          for goarch in amd64 arm64; do
+            bash scripts/msi.sh build 0.0.2 "$goarch" "build/windows-$goarch" "build/msi/sshush-old-windows-$goarch.msi"
+            bash scripts/msi.sh build 0.0.3 "$goarch" "build/windows-$goarch" "build/msi/sshush-new-windows-$goarch.msi"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msi
+          path: build/msi
+          if-no-files-found: error
+          retention-days: 3
+
+  msi-install:
+    needs: msi
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goarch: amd64, runner: windows-latest }
+          - { goarch: arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: msi
+          path: build/msi
+      - name: Install, upgrade and uninstall
+        shell: pwsh
+        run: >-
+          ./packaging/msi/smoke.ps1
+          -Msi build/msi/sshush-old-windows-${{ matrix.goarch }}.msi
+          -Upgrade build/msi/sshush-new-windows-${{ matrix.goarch }}.msi
+          -Selftest
+      - name: Keep the installer's logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msi-logs-${{ matrix.goarch }}
+          path: build/msi-logs
+
+  # The winget, Scoop and Chocolatey manifests, filled in with made-up checksums.
+  manifests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fill them in
+        shell: bash
+        run: bash scripts/manifests.sh selfcheck build/manifests
+      - name: Check the Scoop manifest
+        shell: pwsh
+        run: Get-Content build/manifests/scoop/sshush.json -Raw | ConvertFrom-Json | Out-Null
+      - name: Pack the Chocolatey package
+        run: choco pack build/manifests/chocolatey/sshush.nuspec --outputdirectory build
+      - name: winget validate
+        shell: pwsh
+        run: |
+          # Server images do not all have it.
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
+            Repair-WinGetPackageManager -AllUsers
+          }
+          winget validate --manifest build/manifests/winget --disable-interactivity
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

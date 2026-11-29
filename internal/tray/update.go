@@ -14,7 +14,7 @@ const (
 	updateEvery = 24 * time.Hour
 	// releasePage is fixed: nothing an answer says is ever opened.
 	releasePage = "https://github.com/ollykeran/sshush/releases/latest"
-	wingetID    = "sshush"
+	wingetID    = "ollykeran.sshush"
 )
 
 // updateState is what is kept of the checks.
