@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/quickunlock"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/vaultops"
@@ -88,6 +89,10 @@ const (
 	idVaultFileTitle
 	idVaultFileCaption
 	idMainOpenFrom
+	// Quick unlock, in the Security group.
+	idVaultHello
+	idVaultSignIn
+	idVaultHelloCaption
 	// The Vault page's facts take two IDs each, from here on; see
 	// vaultRowLabel. Nothing may follow this in the list.
 	idVaultRows
@@ -266,6 +271,9 @@ func mainTemplate() []uint16 {
 		hiddenLabel(idVaultRecoveryTitle, ssEndEllipsis, "Recovery phrase"),
 		hiddenLabel(idVaultRecoveryCaption, ssEndEllipsis, ""),
 		hiddenBtn(idVaultRecovery, "Ne&w phrase…"),
+		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idVaultHello, class: classButton, text: helloLabel},
+		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idVaultSignIn, class: classButton, text: "Unlock automatically when I sign in"},
+		hiddenLabel(idVaultHelloCaption, ssEndEllipsis, ""),
 		// Auto-lock.
 		hiddenLabel(idAutoLockTitle, ssEndEllipsis, "Auto-lock"),
 		hiddenLabel(idAutoLockCaption, ssEndEllipsis, ""),
@@ -413,6 +421,10 @@ type MainState struct {
 	FileFound   bool
 	FileSize    int64
 	FileModTime time.Time
+	// Hello is how quick unlock stands, and HelloMethod the method that asks
+	// the user that this PC has, or "".
+	Hello       vaultops.HelloStatus
+	HelloMethod quickunlock.Method
 }
 
 // ProbeMain asks the agent what it is and what it holds, and lists the vault
@@ -436,6 +448,10 @@ func ProbeMain(env vaultops.Env) MainState {
 		s.ConfiguredVault = vault.ResolveToFile(utils.ExpandHomeDirectory(env.VaultPath))
 	}
 	s.ConfigIsVault = env.AgentVaultPath != ""
+	s.Hello = vaultops.Hello(env)
+	if s.isVault() {
+		s.HelloMethod, _ = vaultops.HelloMethod(env)
+	}
 	switch {
 	case s.isVault() || (!s.Reachable && s.ConfigIsVault):
 		s.Listing = true

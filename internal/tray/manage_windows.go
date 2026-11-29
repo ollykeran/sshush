@@ -580,6 +580,8 @@ func (w *mainWindow) command(id uint16) bool {
 		w.restart()
 	case idAutoLockSession, idAutoLockSleep:
 		w.autoLockChanged()
+	case idVaultHello, idVaultSignIn:
+		w.helloToggled(id)
 	case idVaultPasswd:
 		w.changePassphrase()
 	case idVaultRecovery:
@@ -742,6 +744,9 @@ func (w *mainWindow) finish() {
 	setText(control(w.hwnd, idMainAgent), agentLine(w.state.Reachable, w.state.Managed, w.state.Backend))
 	setText(control(w.hwnd, idMainSource), sourceLine(w.state))
 
+	if w.t.lockNeedsRestart.Swap(false) {
+		w.restartPending = true
+	}
 	if !w.state.Reachable {
 		w.restartPending = false // it starts with the settings as they are
 	}
@@ -962,7 +967,8 @@ func (w *mainWindow) updateButtons() {
 	enable(idVaultRecovery, va.NewRecovery)
 	enable(idVaultBackup, va.Backup)
 	enable(idVaultImport, va.Import)
-	// Auto-lock is a setting the tray keeps, whatever the agent serves now.
+	w.showHello()
+	// Auto-lock is a setting in the config, whatever the agent serves now.
 	for _, id := range autoLockControls {
 		procEnableWindow.Call(control(w.hwnd, int(id)), boolArg(!w.busy))
 	}
@@ -1020,8 +1026,11 @@ func (w *mainWindow) selectPage(page int) {
 		w.loadSettings() // the file may have changed since
 	case page == pageActivity:
 		w.fillActivity()
-	case page == pageVault && !w.busy:
-		w.run("", nil)
+	case page == pageVault:
+		w.showAutoLock() // the file may have changed since
+		if !w.busy {
+			w.run("", nil)
+		}
 	}
 }
 

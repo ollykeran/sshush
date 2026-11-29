@@ -77,6 +77,9 @@ type inputSpec struct {
 	extraLabel string
 	// masked hides what is typed, for a passphrase.
 	masked bool
+	// noField leaves the field out: the buttons are the answer. It makes the
+	// default button wider too, as it then names what it does.
+	noField bool
 }
 
 // inputTemplate lays out an input dialog: message, field, an error line
@@ -96,6 +99,10 @@ func inputTemplate(spec inputSpec) []uint16 {
 		{style: wsChild | wsVisible | ssNoPrefix, x: 10, y: 58, cx: 220, cy: 10, id: idError, class: classStatic, text: spec.errText},
 		{style: wsChild | wsVisible | wsTabStop | bsDefPush, x: 126, y: 74, cx: 50, cy: 14, id: idOK, class: classButton, text: ok},
 		{style: wsChild | wsVisible | wsTabStop, x: 180, y: 74, cx: 50, cy: 14, id: idCancel, class: classButton, text: "Cancel"},
+	}
+	if spec.noField {
+		items[3].x, items[3].cx = 104, 72
+		items = append(items[:1], items[2:]...)
 	}
 	if spec.extraLabel != "" {
 		items = append(items, dlgItem{style: wsChild | wsVisible | wsTabStop, x: 10, y: 74, cx: 90, cy: 14, id: idExtra, class: classButton, text: spec.extraLabel})

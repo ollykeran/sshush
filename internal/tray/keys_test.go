@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/vaultops"
 	ssh "golang.org/x/crypto/ssh"
@@ -244,5 +245,12 @@ func TestUnloadFromVaultKeepsTheIdentity(t *testing.T) {
 func TestAddKeysAgentDown(t *testing.T) {
 	if _, err := AddKeys(filepath.Join(t.TempDir(), "nothing.sock"), []string{"x"}, nil); err == nil {
 		t.Error("want an error when no agent answers")
+	}
+}
+
+// An agent that cannot lock by itself takes the policy when it is restarted.
+func TestApplyLockPolicyToAnOlderAgent(t *testing.T) {
+	if ok, err := applyLockPolicy(serveVault(t), config.LockConfig{OnSleep: true}); ok || err != nil {
+		t.Errorf("%v, %v", ok, err)
 	}
 }

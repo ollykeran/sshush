@@ -69,9 +69,15 @@ var vaultCardButtons = []uint16{idVaultPasswd, idVaultRecovery, idVaultBackup, i
 // autoLockControls are the Vault page's Auto-lock settings.
 var autoLockControls = []uint16{idAutoLockTitle, idAutoLockCaption, idAutoLockSession, idAutoLockSleep, idAutoLockIdleLabel, idAutoLockIdle}
 
+// helloControls are the Vault page's quick unlock settings.
+var helloControls = []uint16{idVaultHello, idVaultSignIn, idVaultHelloCaption}
+
 // vaultPage holds every control on the Vault page.
 var vaultPage = func() map[uint16]bool {
 	m := map[uint16]bool{idVaultTitle: true, idVaultSub: true, idMainCreateVault: true, idVaultOpenFolder: true, idVaultCopyPath: true}
+	for _, id := range helloControls {
+		m[id] = true
+	}
 	for _, id := range autoLockControls {
 		m[id] = true
 	}
@@ -108,7 +114,7 @@ var sectionHeaders = []uint16{idVaultSecHeader, idAutoLockTitle, idVaultFileHead
 // explanations.
 var secondaryLabels = map[uint16]bool{
 	idVaultPasswdCaption: true, idVaultRecoveryCaption: true, idVaultFileCaption: true,
-	idAutoLockCaption: true, idSetTypeCaption: true, idSetSocketCaption: true, idSetVaultCaption: true,
+	idVaultHelloCaption: true, idAutoLockCaption: true, idSetTypeCaption: true, idSetSocketCaption: true, idSetVaultCaption: true,
 	idSetKeysCaption: true, idSetDirsCaption: true, idSetPageantCaption: true,
 	idSetCygwinCaption: true,
 }
@@ -386,6 +392,12 @@ func vaultLayout(out map[uint16]box, body box, m layoutMetrics) {
 	k.header(idVaultSecHeader, true)
 	k.card(idVaultPasswdTitle, idVaultPasswdCaption, bw, idVaultPasswd)
 	k.card(idVaultRecoveryTitle, idVaultRecoveryCaption, bw, idVaultRecovery)
+
+	for _, id := range []uint16{idVaultHello, idVaultSignIn} {
+		out[id] = box{k.x, k.y, k.w, s(24)}
+		k.y += s(24)
+	}
+	k.line(idVaultHelloCaption)
 
 	k.header(idAutoLockTitle, false)
 	k.line(idAutoLockCaption)

@@ -65,11 +65,12 @@ type tray struct {
 	// openOnReady opens the main window once the icon is up.
 	openOnReady bool
 	keyPaths    []string
-	// policy is when the tray locks the vault by itself; see autolock.go.
-	policyMu sync.Mutex
-	policy   LockPolicy
-	notify   NotifyPolicy // under policyMu too; see activity.go
-	activity activityLog
+	policyMu    sync.Mutex
+	notify      NotifyPolicy // under policyMu; see activity.go
+	// lockNeedsRestart is set when the agent, an older one, must restart to
+	// lock by itself; see autolock_windows.go.
+	lockNeedsRestart atomic.Bool
+	activity         activityLog
 	// approvals is what waits in the agent for the user; see approval.go.
 	approvals approvalQueue
 }
@@ -79,7 +80,7 @@ func (t *tray) ready() {
 	systray.SetTooltip("sshush")
 	// A click on the icon opens the main window; the menu is on right-click.
 	systray.SetOnTapped(t.openMain)
-	t.watchForLeaving()
+	go t.migrateAutoLock()
 	t.watchActivity()
 	t.watchApprovals()
 	if t.openOnReady {
@@ -200,8 +201,9 @@ func onClick(item *systray.MenuItem, f func()) {
 // errPromptOpen reports that an unlock prompt was already open.
 var errPromptOpen = errors.New("tray: an unlock prompt is already open")
 
-// promptUnlock asks for the vault passphrase until it unlocks the vault or
-// the user cancels, which returns errCancelled. The dialog offers the
+// promptUnlock unlocks the vault by quick unlock where that is on, or asks for
+// its passphrase until that unlocks it or the user cancels, which returns
+// errCancelled. The passphrase's dialog offers the
 // recovery phrase instead, for a forgotten passphrase. A vault found already
 // unlocked is not an error.
 func (t *tray) promptUnlock() error {
@@ -209,12 +211,17 @@ func (t *tray) promptUnlock() error {
 		return errPromptOpen
 	}
 	defer t.prompting.Store(false)
+	passphrase, why, err := t.unlockHello()
+	if err != nil || !passphrase {
+		return err
+	}
 	spec := inputSpec{
 		title:      "sshush",
 		message:    "Enter the vault passphrase to unlock the sshush agent.",
 		okLabel:    "Unlock",
 		extraLabel: "Use &recovery phrase…",
 		masked:     true,
+		errText:    why,
 	}
 	for {
 		pass, button, err := promptInput(mainWindowHwnd.Load(), spec)

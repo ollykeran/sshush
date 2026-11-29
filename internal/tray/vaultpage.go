@@ -107,7 +107,7 @@ func vaultCaptions(s MainState) map[uint16]string {
 		idVaultPasswdCaption:   "Change the passphrase that unlocks the vault.",
 		idVaultRecoveryCaption: "Replace the 24 words that unlock the vault if you forget the passphrase.",
 		idVaultFileCaption:     "Save a copy of the vault, or use one from another PC.",
-		idAutoLockCaption:      "When the tray takes the vault's keys out of memory.",
+		idAutoLockCaption:      "When the agent takes the vault's keys out of memory by itself.",
 	}
 	if s.hasVault() {
 		switch s.Listed.Recovery {
