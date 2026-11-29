@@ -82,6 +82,9 @@ func NewTUI(configPath, socketPath string, t theme.Theme, agentBackendMode, vaul
 	if agentBackendMode == "vault" {
 		s.AddPage("vault", "Vault", NewVaultScreen(s, configPath, socketPath, vaultPath))
 	}
+	if socketPath != "" {
+		s.approval = newApprovalPrompt(socketPath)
+	}
 	s.AddWidget(daemonStatusWidgetID(), "stopped")
 	return s
 }
