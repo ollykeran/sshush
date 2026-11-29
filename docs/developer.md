@@ -70,7 +70,7 @@ Host *
 
 What changes is shown, and you are asked before anything you had set is replaced. `sshush git signing status` says how things stand, and so does `sshush doctor`. For commits to show as verified on GitHub the key must be added there as a signing key: `--github`, or `sshush github add-key K --signing`.
 
-`sshush-sign` comes with sshush. It finds the agent by sshush's config, so it works from Git Bash, editors and windows with no `SSH_AUTH_SOCK`, where Git for Windows' own `ssh-keygen` does not. It signs for git and nothing else, and has `ssh-keygen` verify. The agent's log records what it signs as `sshsig:git`, as it does any message signed with `ssh-keygen -Y sign`.
+`sshush-sign` comes with sshush; in a Microsoft Store install `sshush` itself takes its place. It finds the agent by sshush's config, so it works from Git Bash, editors and windows with no `SSH_AUTH_SOCK`, where Git for Windows' own `ssh-keygen` does not. It signs for git and nothing else, and has `ssh-keygen` verify. The agent's log records what it signs as `sshsig:git`, as it does any message signed with `ssh-keygen -Y sign`.
 
 ## known_hosts
 

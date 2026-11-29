@@ -127,6 +127,9 @@ func DefaultSigners() (string, error) {
 	return filepath.Join(home, ".config", "git", "allowed_signers"), nil
 }
 
+// executable is this program; tests replace it.
+var executable = os.Executable
+
 // Program is the sshush-sign that comes with this program, else on Windows the
 // ssh-keygen that can use the agent's pipe, else "".
 func Program() string {
@@ -134,12 +137,12 @@ func Program() string {
 	if goruntime.GOOS == "windows" {
 		name += ".exe"
 	}
-	if self, err := os.Executable(); err == nil {
+	if self, err := executable(); err == nil {
 		p := filepath.Join(filepath.Dir(self), name)
 		if strings.Contains(strings.ToLower(self), `\windowsapps\`) {
-			// A package's own folder is another one after each update; the
-			// alias it has in this one stays.
-			p = filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", name)
+			// A package's own folder is another one after each update. The
+			// alias in this one stays, and is sshush's, which signs too.
+			p = filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", "sshush.exe")
 		}
 		if _, err := os.Lstat(p); err == nil {
 			return filepath.ToSlash(p)

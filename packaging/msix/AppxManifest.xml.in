@@ -15,8 +15,9 @@
     An extension can name its own executable, as Windows Terminal's wt.exe
     does, so the command line needs no application of its own: the Store
     refuses one hidden from Start (AppListEntry="none") without a waiver.
-    "sshush-sign" is one more, for git to run: the package's own folder has
-    another name after each update. sshushd.exe sits beside sshush.exe, where sshush looks for the daemon
+    It is the one alias there can be, so git is given it to sign commits with:
+    sshush.exe does what sshush-sign.exe does when called as git calls that.
+    sshushd.exe sits beside sshush.exe, where sshush looks for the daemon
     first.
 -->
 <Package
@@ -64,11 +65,6 @@
         <uap3:Extension Category="windows.appExecutionAlias" Executable="sshush.exe" EntryPoint="Windows.FullTrustApplication">
           <uap3:AppExecutionAlias>
             <desktop:ExecutionAlias Alias="sshush.exe" />
-          </uap3:AppExecutionAlias>
-        </uap3:Extension>
-        <uap3:Extension Category="windows.appExecutionAlias" Executable="sshush-sign.exe" EntryPoint="Windows.FullTrustApplication">
-          <uap3:AppExecutionAlias>
-            <desktop:ExecutionAlias Alias="sshush-sign.exe" />
           </uap3:AppExecutionAlias>
         </uap3:Extension>
       </Extensions>

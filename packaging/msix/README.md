@@ -16,7 +16,7 @@ sshush for Windows ships through the Microsoft Store as an MSIX package. The Sto
 |---|---|
 | `sshush-tray.exe` | the Start menu entry, and at sign-in through the `SshushTray` StartupTask |
 | `sshush.exe` | the `sshush` app execution alias, from PowerShell, cmd and WSL |
-| `sshush-sign.exe` | the `sshush-sign` app execution alias, which git runs to sign commits |
+| `sshush-sign.exe` | nothing: a package can have one alias, so git signs with the `sshush` alias, which does the same when called with `-Y` |
 
 The alias is an extension of `Tray` naming its own executable, as Windows Terminal's `wt.exe` is. A separate application for the command line would have to be hidden from Start (`AppListEntry="none"`), and the Store refuses that without a "headless app" waiver.
 

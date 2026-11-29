@@ -116,13 +116,13 @@ func TestPlan(t *testing.T) {
 }
 
 // buildSign builds sshush-sign.
-func buildSign(t *testing.T) string {
+func buildSign(t *testing.T, program string) string {
 	t.Helper()
-	exe := filepath.Join(t.TempDir(), "sshush-sign")
+	exe := filepath.Join(t.TempDir(), program)
 	if goruntime.GOOS == "windows" {
 		exe += ".exe"
 	}
-	if out, err := exec.Command("go", "build", "-o", exe, "github.com/ollykeran/sshush/cmd/sshush-sign").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", exe, "github.com/ollykeran/sshush/cmd/"+program).CombinedOutput(); err != nil {
 		t.Skipf("cannot build sshush-sign: %v\n%s", err, out)
 	}
 	return filepath.ToSlash(exe)
@@ -164,8 +164,15 @@ func serve(t *testing.T, ext sshagent.ExtendedAgent, home string) *audit.Log {
 	return log
 }
 
+// sshush itself signs too, for a Store package.
 func TestSignedCommit(t *testing.T) {
-	exe := buildSign(t) // before the home moves, and Go's cache with it
+	for _, program := range []string{"sshush-sign", "sshush"} {
+		t.Run(program, func(t *testing.T) { testSignedCommit(t, program) })
+	}
+}
+
+func testSignedCommit(t *testing.T, program string) {
+	exe := buildSign(t, program) // before the home moves, and Go's cache with it
 	home := machine(t)
 	_, ed, _ := ed25519.GenerateKey(rand.Reader)
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -254,4 +261,25 @@ func mustPublic(t *testing.T, priv any) ssh.PublicKey {
 		t.Fatal(err)
 	}
 	return s.PublicKey()
+}
+
+func TestProgram_inAPackage(t *testing.T) {
+	if goruntime.GOOS != "windows" {
+		t.Skip("Windows only")
+	}
+	local := t.TempDir()
+	t.Setenv("LOCALAPPDATA", local)
+	alias := filepath.Join(local, "Microsoft", "WindowsApps", "sshush.exe")
+	if err := os.MkdirAll(filepath.Dir(alias), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(alias, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := executable
+	t.Cleanup(func() { executable = old })
+	executable = func() (string, error) { return `C:\Program Files\WindowsApps\x_1.0_x64__y\sshush-tray.exe`, nil }
+	if got := Program(); got != filepath.ToSlash(alias) {
+		t.Errorf("got %s, want %s", got, alias)
+	}
 }
