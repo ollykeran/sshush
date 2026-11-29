@@ -129,6 +129,14 @@ func (a *VaultAgent) handleOp(contents []byte) []byte {
 		}
 		return resultFor(a.changePassphrase(cred, newPass, mnemonic))
 
+	case agent.OpWrapMasterKey:
+		defer clear(payload)
+		return a.wrapMasterKeyOp(payload)
+
+	case agent.OpUnlockWrapped:
+		defer clear(payload)
+		return a.unlockWrappedOp(payload)
+
 	case agent.OpSetRecovery:
 		defer clear(payload)
 		cred, mnemonic, perr := parseSetRecoveryPayload(payload)

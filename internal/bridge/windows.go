@@ -177,6 +177,30 @@ func (w *Windows) StartDaemon(ctx context.Context) error {
 	return fmt.Errorf("run %s start: %w", utils.DisplayPath(w.Path), err)
 }
 
+// helloTimeout bounds "sshush.exe unlock --hello", which waits for the user.
+const helloTimeout = 2 * time.Minute
+
+// UnlockHello runs "sshush.exe unlock --hello", which has Windows ask the
+// user, on the Windows desktop. What it says goes to out.
+func (w *Windows) UnlockHello(ctx context.Context, out io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, helloTimeout)
+	defer cancel()
+	var output bytes.Buffer
+	cmd := w.command(ctx, "unlock", "--hello", "--no-color")
+	cmd.Stdout = io.Discard
+	cmd.Stderr = &output
+	err := cmd.Run()
+	said := tidy(output.String())
+	switch {
+	case err == nil:
+		fmt.Fprintln(out, said)
+		return nil
+	case said != "":
+		return errors.New(said)
+	}
+	return fmt.Errorf("run %s unlock --hello: %w", utils.DisplayPath(w.Path), err)
+}
+
 // Diagnose runs one relay with nothing to say and returns what it printed, for
 // explaining why the Windows agent is not answering: an sshush.exe too old to
 // know the relay command says so here, as does one that finds no agent.

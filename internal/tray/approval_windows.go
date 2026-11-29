@@ -178,14 +178,6 @@ func userInput(hwnd uintptr) bool {
 	return source.origin == inputHardware || source.origin == inputSystem
 }
 
-// revokeGrants has the agent forget what was allowed: the user has left.
-func (t *tray) revokeGrants() {
-	if s, err := agent.Open(t.environment().SocketPath); err == nil {
-		_ = s.RevokeGrants("")
-		s.Close()
-	}
-}
-
 // showApproval puts what config says of approval into its controls.
 func (w *mainWindow) showApproval() {
 	s, err := config.ReadCoreSettings(runtime.ConfigPathDefault())

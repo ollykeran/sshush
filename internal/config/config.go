@@ -73,6 +73,12 @@ type Config struct {
 	// Approval is [approval]: what is asked before a key is used.
 	Approval ApprovalConfig
 
+	// Lock is [lock]: when the agent locks its vault by itself.
+	Lock LockConfig
+
+	// Dir is the directory of the file this was loaded from, or "".
+	Dir string
+
 	// Log is [log]: the agent's record of what it was asked.
 	Log LogConfig
 
@@ -111,6 +117,7 @@ type configDocument struct {
 	Theme  ThemeSection  `toml:"theme"`
 
 	Approval *approvalSection `toml:"approval,omitempty"`
+	Lock     *lockSection     `toml:"lock,omitempty"`
 }
 
 type agentSection struct {
@@ -178,6 +185,7 @@ type configDocumentThemePreset struct {
 	} `toml:"theme"`
 
 	Approval *approvalSection `toml:"approval,omitempty"`
+	Lock     *lockSection     `toml:"lock,omitempty"`
 }
 
 func toDocument(cfg Config) configDocument {
@@ -204,7 +212,7 @@ func toDocument(cfg Config) configDocument {
 	if a.KeyPaths == nil {
 		a.KeyPaths = []string{}
 	}
-	doc := configDocument{Agent: a, Log: logForFile(cfg.Log), Theme: cfg.Theme, Approval: approvalForFile(cfg.Approval)}
+	doc := configDocument{Agent: a, Log: logForFile(cfg.Log), Theme: cfg.Theme, Approval: approvalForFile(cfg.Approval), Lock: lockForFile(cfg.Lock)}
 	if cfg.VaultPath != "" {
 		doc.Vault = vaultSection{VaultPath: cfg.VaultPath}
 	}
@@ -233,6 +241,7 @@ func (d configDocument) toPresetDocument(name string) configDocumentThemePreset 
 			Name string `toml:"name"`
 		}{Name: name},
 		Approval: d.Approval,
+		Lock:     d.Lock,
 	}
 }
 
@@ -270,6 +279,9 @@ func LoadConfig(path string) (Config, error) {
 		return Config{}, fmt.Errorf("config: validate %s: %w", path, err)
 	}
 
+	if abs, err := filepath.Abs(path); err == nil {
+		cfg.Dir = filepath.Dir(abs)
+	}
 	cfg.SocketPath = utils.ExpandHomeDirectory(cfg.SocketPath)
 	if cfg.SocketPath != "" {
 		absConfigPath, err := filepath.Abs(path)
@@ -414,6 +426,10 @@ func documentToConfig(doc *configDocument) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	lockCfg, err := lockFromFile(doc.Lock)
+	if err != nil {
+		return Config{}, err
+	}
 	lifetime, err := lifetimeFromFile(doc.Agent.DefaultLifetime)
 	if err != nil {
 		return Config{}, err
@@ -421,6 +437,7 @@ func documentToConfig(doc *configDocument) (Config, error) {
 
 	cfg := Config{
 		Approval:             approvalCfg,
+		Lock:                 lockCfg,
 		DefaultLifetime:      lifetime,
 		Log:                  logCfg,
 		SocketPath:           doc.Agent.SocketPath,

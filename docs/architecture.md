@@ -22,7 +22,11 @@ High-level package layout and data flow. For detailed TUI architecture, see [TUI
 - **internal/secfile** – Files and directories only the current user can read: a file mode on Unix, an access list on Windows
 - **internal/sshushd** – Daemon start/stop/reload control, and what the daemon serves for each `[agent].type`
 - **internal/approval** – Decides whether a key may be used: rules, remembered answers, and asking the user (see [Config](config.md#approval))
-- **internal/winhello** – Has Windows Hello verify the user
+- **internal/winhello** – Has Windows Hello verify the user, and keeps keys with it, the TPM and DPAPI
+- **internal/quickunlock** – Unlocking the vault without its passphrase, with a key this device gives out (see [Vault](vault.md#vault-hello))
+- **internal/autolock** – Locks the agent when its user leaves, as `[lock]` says
+- **internal/securemem** – Memory for secrets, off Go's heap and not paged out
+- **internal/harden** – Makes the daemon's process harder to read and inject into
 - **internal/audit** – The agent's log: recent events in memory, a private rotating file of JSON lines, and optionally the Windows Event Log (see [Config](config.md#log))
 - **internal/transport** – Dialling and listening on the agent endpoint: a Unix socket, or a named pipe on Windows (see [Windows](windows.md)), and identifying the process at the other end
 - **internal/style** – Styled terminal output
@@ -209,6 +213,12 @@ The same wrapper puts every request to sign to an `agent.Approver` (`internal/ap
 Front ends follow what waits with `OpApprovals`, a long poll, and answer with `OpApprove`. Holding that poll open is what counts as listening. With Windows Hello the broker does the verifying itself, after the answer, so it does not depend on what a front end says. These operations follow the rule of `OpEvents`, and answers, revocations and policy changes are recorded.
 
 A destination host is believed only when the host's signature over the session ID verifies and that session ID is the one in the data to be signed.
+
+## Auto-lock
+
+`internal/autolock.Watcher` runs in the daemon, and is told of the session locking and of sleep by a `Source` for each system. On Windows that is a hidden window of its own: a message-only window is not told of sleep, and the Pageant window belongs to a library and is there only with Pageant emulation on. Front ends read and change the policy of the running agent with `OpLockPolicy`, which follows the rule of `OpEvents`; a change is recorded, and so is every lock.
+
+`harden.Process` is called by `cmd/sshushd` before the daemon serves, rather than by `RunDaemonOnly`: it cannot be undone, and tests run that in their own process.
 
 ## Daemon startup
 

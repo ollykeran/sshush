@@ -56,6 +56,14 @@ const (
 	CodeNotAVault
 	// CodeWeakPassphrase means a new passphrase does not meet the policy.
 	CodeWeakPassphrase
+	// CodeHelloOff means quick unlock is not turned on.
+	CodeHelloOff
+	// CodeHelloUnavailable means this device cannot do quick unlock now.
+	CodeHelloUnavailable
+	// CodeHelloStale means quick unlock was set up for the vault as it was.
+	CodeHelloStale
+	// CodeHelloFailed means the user did not, or could not, be made sure of.
+	CodeHelloFailed
 )
 
 // OpError is a vault operation failure phrased once, for both front ends. Msg

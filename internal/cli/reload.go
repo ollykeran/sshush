@@ -86,6 +86,7 @@ func runReload(cmd *cobra.Command, _ []string) error {
 		} else {
 			buildDiff(session, newCfg, false, configPath).Print()
 			applyDiff(session, newCfg)
+			applyLockPolicy(session, newCfg)
 			return nil
 		}
 	}
@@ -244,4 +245,13 @@ func rescanPending(session *agent.Session, newCfg config.Config) {
 		return // an older sshushd, or a locked agent: nothing to report
 	}
 	printPendingHint(session)
+}
+
+// applyLockPolicy has the agent lock by itself as [lock] says from now on. An
+// older one that cannot is left as it is, and takes it when it restarts.
+func applyLockPolicy(session *agent.Session, cfg config.Config) {
+	err := session.SetLockPolicy(sshushd.LockPolicy(cfg.Lock))
+	if err != nil && !errors.Is(err, agent.ErrOpUnknown) && !errors.Is(err, agent.ErrOpUnsupported) {
+		style.NewOutput().Warn("[lock] was not applied: " + err.Error()).PrintErr()
+	}
 }

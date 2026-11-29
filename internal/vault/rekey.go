@@ -200,8 +200,9 @@ func (a *VaultAgent) changePassphrase(cred Credential, newPass []byte, newMnemon
 		wipe(newMaster)
 		return nil
 	}
-	wipe(a.masterKey)
-	a.masterKey = newMaster
+	since := a.unlockedAt
+	a.setMasterKey(newMaster)
+	a.unlockedAt = since // it was not unlocked anew
 	return nil
 }
 

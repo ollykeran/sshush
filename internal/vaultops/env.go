@@ -2,6 +2,7 @@ package vaultops
 
 import (
 	"github.com/ollykeran/sshush/internal/keys"
+	"github.com/ollykeran/sshush/internal/quickunlock"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 )
@@ -61,6 +62,12 @@ type Env struct {
 	// (see [keys.PassphraseFunc]). Nil means an encrypted key file is
 	// refused with [CodeEncryptedKey].
 	AskKeyPassphrase keys.PassphraseFunc
+
+	// HelloFile is where quick unlock keeps what it needs; "" for nowhere.
+	HelloFile string
+
+	// Device is what quick unlock asks; nil for the one this runs on.
+	Device quickunlock.Device
 }
 
 // vaultFile returns VaultPath expanded and resolved to the vault JSON file, or

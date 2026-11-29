@@ -31,6 +31,7 @@ var opNames = map[byte]string{
 	OpSetRecovery:      "set-recovery",
 	OpPendingKeys:      "pending-keys",
 	OpRescanPending:    "rescan-pending",
+	OpWrapMasterKey:    "wrap-master-key",
 }
 
 // loggingAgent records every request made of the agent inside it. There is
@@ -45,6 +46,8 @@ type loggingAgent struct {
 
 	approver    Approver // nil for nobody to ask
 	hostSession []byte   // the session host was bound for
+
+	locker LockPolicer // nil for an agent that never locks by itself
 }
 
 // ClientOption changes how a connection is served.
@@ -213,6 +216,8 @@ func (a *loggingAgent) Extension(extensionType string, contents []byte) ([]byte,
 		return resp, nil
 	}
 	switch {
+	case op == OpLockPolicy && a.locker != nil:
+		return a.lockPolicy(start, payload), nil
 	case op == OpClientInfo:
 		return a.clientInfo(first, payload), nil
 	case op == OpEvents && a.sink != nil:
@@ -252,7 +257,7 @@ func opEvent(op byte) Event {
 	switch op {
 	case OpLock:
 		return Event{Op: EventLock}
-	case OpUnlock, OpUnlockRecovery:
+	case OpUnlock, OpUnlockRecovery, OpUnlockWrapped:
 		return Event{Op: EventUnlock}
 	case OpAddKey:
 		return Event{Op: EventAdd}

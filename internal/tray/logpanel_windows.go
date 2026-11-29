@@ -14,6 +14,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// msg is the start of MSG.
+type msg struct {
+	hwnd    uintptr
+	message uint32
+}
+
 var (
 	procCreateDialogIndirect  = user32.NewProc("CreateDialogIndirectParamW")
 	procDestroyWindow         = user32.NewProc("DestroyWindow")

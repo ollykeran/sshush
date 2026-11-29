@@ -132,6 +132,9 @@ func inputDialogProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		enableOK(hwnd)
 		themeWindow(hwnd)
 		procSetForegroundWindow.Call(hwnd)
+		if dialog.spec.noField {
+			edit = control(hwnd, idOK)
+		}
 		procSetFocus.Call(edit)
 		if dialog.spec.errText != "" {
 			procMessageBeep.Call(mbIconExclamation)
@@ -155,6 +158,9 @@ func inputDialogProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		case id == idEdit && code == enChange:
 			enableOK(hwnd)
 			return 1
+		case id == idOK && dialog.spec.noField:
+			procEndDialog.Call(hwnd, idOK)
+			return 1
 		case id == idOK:
 			pass := readPassphrase(control(hwnd, idEdit))
 			if len(pass) == 0 {
@@ -176,6 +182,9 @@ func inputDialogProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 // enableOK enables the default button once the field holds something.
 func enableOK(hwnd uintptr) {
+	if dialog.spec.noField {
+		return
+	}
 	n, _, _ := procGetWindowTextLengthW.Call(control(hwnd, idEdit))
 	procEnableWindow.Call(control(hwnd, idOK), boolArg(n > 0))
 }

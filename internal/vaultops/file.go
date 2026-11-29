@@ -1,6 +1,7 @@
 package vaultops
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ollykeran/sshush/internal/quickunlock"
 	"github.com/ollykeran/sshush/internal/secfile"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
@@ -128,6 +130,9 @@ type ImportResult struct {
 	// phrase in it does not open the imported vault, so it does not stay
 	// beside it under that name.
 	PreviousRecovery string
+	// HelloOff is the quick unlock that is off now, as it was of the vault
+	// replaced, or "".
+	HelloOff quickunlock.Method
 }
 
 // Import makes the vault file at src env's vault, after checking passphrase
@@ -162,6 +167,7 @@ func Import(env Env, src string, passphrase []byte) (ImportResult, error) {
 	}
 
 	res := ImportResult{VaultPath: dst, FileSummary: sum}
+	before := vaultID(dst)
 	stamp := time.Now().Format("20060102-150405")
 	if _, err := os.Stat(dst); err == nil {
 		res.Previous = dst + ".bak-" + stamp
@@ -174,6 +180,9 @@ func Import(env Env, src string, passphrase []byte) (ImportResult, error) {
 			_ = os.Rename(res.Previous, dst) // put the old vault back
 		}
 		return ImportResult{}, err
+	}
+	if after := vaultID(dst); !bytes.Equal(before, after) {
+		res.HelloOff = dropStaleHello(env, before)
 	}
 	recovery := filepath.Join(filepath.Dir(dst), "recovery.txt")
 	if _, err := os.Stat(recovery); err == nil {

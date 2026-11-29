@@ -108,7 +108,7 @@ func (w *mainWindow) changePassphrase() {
 			return opResult{err: err}
 		}
 		showRecoveryPhrase(hwnd, replacedRecoveryMessage(res.RecoveryFile), res.Mnemonic)
-		return opResult{status: "Changed the vault's passphrase. Use the new one from now on."}
+		return opResult{status: "Changed the vault's passphrase. Use the new one from now on." + w.helloAgain(res.HelloOff, newPass)}
 	})
 }
 
