@@ -323,15 +323,30 @@ func (d *testDialog) defaultID() int {
 	return int(d.send(d.hwnd, dmGetDefID, 0, 0) & 0xFFFF)
 }
 
-// focus is the control with the keyboard focus.
+// focus is the control with the keyboard focus. Windows tells only a thread
+// on the same desktop.
 func (d *testDialog) focus() int {
+	d.u.t.Helper()
+	desktop, err := testDesktop()
+	if err != nil {
+		d.u.t.Fatal(err)
+	}
 	var info struct {
 		size, flags                                    uint32
 		active, focus, capture, menuOwner, move, caret uintptr
 		caretRect                                      [4]int32
 	}
 	info.size = uint32(unsafe.Sizeof(info))
-	testGetGUIThreadInfo.Call(uintptr(d.u.tid), uintptr(unsafe.Pointer(&info)))
+	got := make(chan uintptr)
+	go func() {
+		goruntime.LockOSThread() // never unlocked, as in onDesktop
+		testSetThreadDesktop.Call(desktop)
+		r, _, _ := testGetGUIThreadInfo.Call(uintptr(d.u.tid), uintptr(unsafe.Pointer(&info)))
+		got <- r
+	}()
+	if <-got == 0 {
+		d.u.t.Fatal("GetGUIThreadInfo failed")
+	}
 	id, _, _ := procGetDlgCtrlID.Call(info.focus)
 	return int(id)
 }

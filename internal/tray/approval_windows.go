@@ -164,14 +164,15 @@ func approvalProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 // from a device, made in hwnd, which has the focus: not one another program
 // sent or injected.
 func userInput(hwnd uintptr) bool {
-	if fg, _, _ := procGetForegroundWindow.Call(); fg != hwnd {
-		return false
-	}
+	fg, _, _ := procGetForegroundWindow.Call()
 	var source struct{ device, origin uint32 }
-	if r, _, _ := procGetCurrentInputMessageSource.Call(uintptr(unsafe.Pointer(&source))); r == 0 {
-		return false
-	}
-	return source.origin == inputHardware || source.origin == inputSystem
+	r, _, _ := procGetCurrentInputMessageSource.Call(uintptr(unsafe.Pointer(&source)))
+	return inputIsUsers(fg == hwnd, r != 0, source.origin)
+}
+
+// inputIsUsers decides for userInput: each of these alone rules the user out.
+func inputIsUsers(foreground, known bool, origin uint32) bool {
+	return foreground && known && (origin == inputHardware || origin == inputSystem)
 }
 
 // showApproval puts what config says of approval into its controls.
