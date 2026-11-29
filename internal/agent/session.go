@@ -103,6 +103,11 @@ func (s *Session) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error) {
 	return s.client.Sign(key, data)
 }
 
+// SignWithFlags is Sign where flags choose the hash of an RSA signature.
+func (s *Session) SignWithFlags(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
+	return s.client.SignWithFlags(key, data, flags)
+}
+
 // Extension calls an agent protocol extension. Extension names belong to the
 // package that defines them — see internal/vault, which package agent cannot
 // import — so this takes the name as given. An agent that does not implement the

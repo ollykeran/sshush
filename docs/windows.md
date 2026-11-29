@@ -176,7 +176,7 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 
 ## The tray
 
-`sshush-tray.exe` puts sshush in the notification area. Its icon shows whether the agent is running and, for a vault, whether it is locked; its menu names the agent and lists its keys. Clicking the icon opens the main window, which does what the TUI's Agent and Vault tabs do. Its header starts and stops the agent, and two pages sit below it.
+`sshush-tray.exe` puts sshush in the notification area. Its icon shows whether the agent is running and, for a vault, whether it is locked; its menu names the agent and lists its keys. Clicking the icon opens the main window, which does what the TUI's Agent and Vault tabs do. Its header starts and stops the agent, and its pages sit below it. The Known hosts page searches `known_hosts` and removes hosts from it; the menu of a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
 
 **Keys**
 
@@ -387,7 +387,7 @@ Your config, keys and vault are kept in your profile as usual, not in the packag
 
 ### From a release
 
-Releases include `sshush-<version>-windows-amd64.zip`, holding `sshush.exe`, `sshushd.exe`, `sshush-tray.exe` and the two `sshush-wsl-relay-linux-*` programs that [`sshush wsl setup`](#setting-a-distro-up-from-windows) copies into a distro. Unpack them into one folder and add it to your `PATH`. The release's `checksums.txt` lists the SHA-256 of the zip and of each binary in it (as `sshush-windows-amd64`, `sshushd-windows-amd64` and `sshush-tray-windows-amd64`); `sshush selftest` checks its own for you.
+Releases include `sshush-<version>-windows-amd64.zip`, holding `sshush.exe`, `sshushd.exe`, `sshush-sign.exe`, `sshush-tray.exe` and the two `sshush-wsl-relay-linux-*` programs that [`sshush wsl setup`](#setting-a-distro-up-from-windows) copies into a distro. Unpack them into one folder and add it to your `PATH`. The release's `checksums.txt` lists the SHA-256 of the zip and of each binary in it (as `sshush-windows-amd64`, `sshushd-windows-amd64`, `sshush-sign-windows-amd64` and `sshush-tray-windows-amd64`); `sshush selftest` checks its own for you.
 
 Run `sshush-tray.exe` for the tray; its "Start at sign-in" adds it to your user's `Run` key.
 
@@ -401,4 +401,4 @@ Cross-compile from any platform:
 just build windows
 ```
 
-which writes `build/windows-amd64/sshush.exe`, `sshushd.exe`, `sshush-tray.exe` and the two WSL relays; `just pkg zip-windows` zips them as a release does. The Store package is built by `scripts/msix.sh`; [packaging/msix/README.md](../packaging/msix/README.md) has how to build and try it locally.
+which writes `build/windows-amd64/sshush.exe`, `sshushd.exe`, `sshush-sign.exe`, `sshush-tray.exe` and the two WSL relays; `just pkg zip-windows` zips them as a release does. The Store package is built by `scripts/msix.sh`; [packaging/msix/README.md](../packaging/msix/README.md) has how to build and try it locally.

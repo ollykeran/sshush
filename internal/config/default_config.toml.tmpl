@@ -38,6 +38,11 @@ pageant_emulation = true
 #                that points SSH_AUTH_SOCK at it. Set it to "" to turn it off.
 # cygwin_socket = ""
 {{- end }}
+# rules: the hosts a key is offered to, so that a server is not offered too many. Keys
+#        with none are offered to all. 'sshush hosts' edits them; they need no reload.
+# [[agent.rules]]
+# key = "work"    # its comment, its fingerprint or the path of its file
+# hosts = ["github.com", "*.corp.example"]
 
 # [vault]
 # vault_path = "~/.config/sshush/vault.json"

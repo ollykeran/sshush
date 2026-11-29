@@ -8,11 +8,18 @@ High-level package layout and data flow. For detailed TUI architecture, see [TUI
 - **cmd/sshushd** – Daemon entry point (runs the agent)
 - **internal/agent** – SSH agent protocol: serving it over a Unix socket (a named pipe on Windows), and `Session`, the single client entry point for reaching a running agent
 - **cmd/sshush-wsl-relay** – The relay alone, for a WSL distro with no sshush; comes with the Windows build, and `sshush wsl setup` puts it there
+- **cmd/sshush-sign** – Signs git commits with the agent, in place of `ssh-keygen` as git's `gpg.ssh.program`
+- **internal/hostrules** – Which hosts keys are offered to, from the config and the vault; the filter itself is in internal/agent (see [Servers, GitHub and git](developer.md))
+- **internal/knownhosts** – Reading, checking and editing `known_hosts`
+- **internal/sshconfig** – The managed block of `~/.ssh/config`
+- **internal/copyid** – Letting a key in to a server
+- **internal/forge** – Adding keys to GitHub and GitLab with `gh` and `glab`
+- **internal/gitsign**, **internal/sshsig** – Setting git up to sign, and the signing
 - **internal/bridge** – The relay from a WSL distro to the agent on Windows: choosing a transport, and the mux protocol that carries many connections over one stream
 - **internal/hvsock** – The Hyper-V socket transport: the listener on Windows, the dialer in WSL, and the challenge between them
 - **internal/wslsetup** – Setting distros up from Windows, for the CLI and the tray
 - **internal/doctor** – Checks for what keeps ssh from using the agent, and their fixes, over a `System` interface that tests fake; the CLI, TUI and tray each show them
-- **internal/cli** – Cobra commands (start, stop, reload, list, add, remove, lock, unlock, selftest, doctor, create, edit, export, find, validate, generate, vault, server, relay, wsl, theme, tui, completion, version)
+- **internal/cli** – Cobra commands (start, stop, reload, list, add, remove, lock, unlock, selftest, doctor, create, edit, export, find, validate, generate, vault, server, relay, wsl, hosts, ssh-config, copy-id, github, gitlab, git, known-hosts, theme, tui, completion, version)
 - **internal/config** – Config load, default creation, shell rc setup
 - **internal/clipboard** – Copying text to the system clipboard
 - **internal/editcomment** – Editing a key comment in `$EDITOR` through a temp file

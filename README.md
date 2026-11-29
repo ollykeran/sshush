@@ -63,6 +63,11 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 | `sshush vault …` / `lock` / `unlock` | optional encrypted vault (see [docs/vault.md](docs/vault.md)) |
 | `sshush server` / `server status` / `server logs` | optional TCP SSH server, off until enabled in config, and its log |
 | `sshush approve [--watch]` / `grants` / `policy` | ask before a program uses a key, and what was allowed ([docs/config.md](docs/config.md#approval)) |
+| `sshush hosts` / `ssh-config` | which hosts each key is offered to, and `~/.ssh/config` entries ([docs/developer.md](docs/developer.md)) |
+| `sshush copy-id [user@]host` | let a key in to a server, as `ssh-copy-id` does |
+| `sshush github add-key` / `gitlab add-key` | add a key to your account |
+| `sshush git signing setup` / `status` | sign git commits with a key in the agent |
+| `sshush known-hosts list` / `remove` / `check` | look through `known_hosts` and clean it up |
 | `sshush logs [-f]` | what the agent was asked to do, by which program and with which key ([docs/config.md](docs/config.md#log)) |
 | `sshush theme` / `completion` / `version` | theming, shell completion, build info |
 
@@ -80,7 +85,7 @@ For every subcommand and flag, `sshush --help` and `sshush <subcommand> --help`.
 
 ### Releases
 
-[GitHub Releases](https://github.com/ollykeran/sshush/releases): `.deb`, `.rpm`, Arch `.pkg.tar.zst`, `tar.gz` (Linux and macOS arm/amd on the release page), and a `.zip` for Windows. Release archives ship both binaries, and the Windows zip the tray as well; install or unpack as usual.
+[GitHub Releases](https://github.com/ollykeran/sshush/releases): `.deb`, `.rpm`, Arch `.pkg.tar.zst`, `tar.gz` (Linux and macOS arm/amd on the release page), and a `.zip` for Windows. Release archives ship both binaries and `sshush-sign`, and the Windows zip the tray as well; install or unpack as usual.
 
 | Package | |
 | --- | --- |
@@ -96,6 +101,7 @@ On Linux the packages suggest, but do not install, `wl-clipboard` and `xclip` fo
 ```sh
 go install github.com/ollykeran/sshush/cmd/sshush@latest
 go install github.com/ollykeran/sshush/cmd/sshushd@latest
+go install github.com/ollykeran/sshush/cmd/sshush-sign@latest
 ```
 
 Binaries go to `$(go env GOBIN)` (or `GOPATH/bin`).
@@ -113,6 +119,7 @@ Clone (optional): `git clone https://github.com/ollykeran/sshush.git`
 - [Config](docs/config.md) – options, reload, flat TOML migration
 - [Key files](docs/key-files.md) – formats, keys with a passphrase, PPK, importing from the Windows ssh-agent and Pageant
 - [Vault](docs/vault.md) – optional vault
+- [Servers, GitHub and git](docs/developer.md) – which hosts a key is offered to, deploying keys, commit signing, known_hosts
 - [TUI](docs/tui.md) – TUI structure
 - [Architecture](docs/architecture.md) – packages, how clients reach the agent, the relay between WSL and Windows
 - [Godoc guide](docs/godoc-guide.md) – exported API comments
@@ -128,4 +135,4 @@ Go 1.27+, [`just`](https://github.com/casey/just) optional but recommended.
 just build
 ```
 
-Builds `sshush` and `sshushd` for the machine you are on, into `build/<os>-<arch>/` (e.g. `build/darwin-arm64/`). From the repo, run e.g. `./build/darwin-arm64/sshush` or install the artifacts the same way you do other static binaries. Other targets: `just build linux` (linux/amd64), `just build darwin` (darwin/arm64), `just build windows` (windows/amd64), `just build all`. Packaging: `just pkg all` (see [justfile](justfile)).
+Builds `sshush`, `sshushd` and `sshush-sign` for the machine you are on, into `build/<os>-<arch>/` (e.g. `build/darwin-arm64/`). From the repo, run e.g. `./build/darwin-arm64/sshush` or install the artifacts the same way you do other static binaries. Other targets: `just build linux` (linux/amd64), `just build darwin` (darwin/arm64), `just build windows` (windows/amd64), `just build all`. Packaging: `just pkg all` (see [justfile](justfile)).

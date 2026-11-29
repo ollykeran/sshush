@@ -40,7 +40,7 @@ func TestMainLayoutFitsAtEverySize(t *testing.T) {
 			for id := range buttonGlyphs {
 				buttons = append(buttons, id)
 			}
-			buttons = append(buttons, idMainLock, idMainAgentToggle, idMainLoad, idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabSettings,
+			buttons = append(buttons, idMainLock, idMainAgentToggle, idMainLoad, idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabSettings,
 				idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove, idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard)
 			for i, a := range buttons {
 				for _, b := range buttons[i+1:] {
@@ -126,6 +126,8 @@ func pageOfControl(id uint16) int {
 		return 2
 	case activityPage[id]:
 		return 3
+	case hostsPage[id]:
+		return 4
 	}
 	return 0
 }
@@ -147,7 +149,7 @@ func TestFooterGivesWayToSelftest(t *testing.T) {
 // window, between the tabs and the status line, and nothing on a page over
 // anything else on it.
 func TestCardPagesFitAtEverySize(t *testing.T) {
-	for _, page := range []map[uint16]bool{vaultPage, settingsPage, activityPage} {
+	for _, page := range []map[uint16]bool{vaultPage, settingsPage, activityPage, hostsPage} {
 		for _, dpi := range []int{96, 144, 192} {
 			m := layoutMetrics{dpi: dpi}
 			mw, mh := mainMinSize(m)

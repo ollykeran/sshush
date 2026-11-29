@@ -158,6 +158,7 @@ type AgentScreen struct {
 	pending []agent.PendingKey
 
 	commentOverlay commentOverlay
+	keyMenu        keyMenu
 
 	vaultMode    string // live backend mode from the running agent ("vault"/"keys")
 	vaultLocked  bool   // true when the running vault agent reports locked
@@ -195,12 +196,13 @@ func NewAgentScreen(sk *Skeleton, configPath, socketPath string) *AgentScreen {
 		fileSelector:   NewFileSelector(ModeLoadFile, "Select key file", sk.Styles()),
 		passInput:      pi,
 		commentOverlay: newCommentOverlay(),
+		keyMenu:        newKeyMenu(),
 		focus:          agentFocusTable,
 	}
 }
 
 func (s *AgentScreen) HasModal() bool {
-	return s.fileSelector.Visible() || s.showPass || s.commentOverlay.active
+	return s.fileSelector.Visible() || s.showPass || s.commentOverlay.active || s.keyMenu.active
 }
 
 func (s *AgentScreen) HasActiveTextInput() bool {
@@ -415,16 +417,23 @@ func (s *AgentScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		)
 
 	case tea.MouseClickMsg:
-		if msg.Button != tea.MouseLeft || s.fileSelector.Visible() || s.showPass || s.commentOverlay.active {
+		if msg.Button != tea.MouseLeft || s.fileSelector.Visible() || s.showPass || s.commentOverlay.active || s.keyMenu.active {
 			return s, nil
 		}
 		return s.handleMouse(msg.X, msg.Y, false)
 
 	case tea.MouseReleaseMsg:
-		if msg.Button != tea.MouseLeft || s.fileSelector.Visible() || s.showPass || s.commentOverlay.active {
+		if msg.Button != tea.MouseLeft || s.fileSelector.Visible() || s.showPass || s.commentOverlay.active || s.keyMenu.active {
 			return s, nil
 		}
 		return s.handleMouse(msg.X, msg.Y, true)
+
+	case keyCommandDoneMsg:
+		if msg.err != nil {
+			s.status, s.statusErr = "it did not work: "+msg.err.Error(), true
+			return s, nil
+		}
+		return s, fetchAgentKeysCmd(s.socketPath, true)
 
 	case commentOverlaySavedMsg:
 		s.commentOverlay.Hide()
@@ -440,6 +449,9 @@ func (s *AgentScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if s.commentOverlay.active {
 			return s, s.commentOverlay.Update(msg, s.socketPath, s.configPath)
+		}
+		if s.keyMenu.active {
+			return s, s.keyMenu.update(msg, s.configPath)
 		}
 		if s.showPass {
 			return s.handlePassInput(msg)
@@ -538,6 +550,14 @@ func (s *AgentScreen) handleKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "e":
 		if s.focus == agentFocusTable {
 			return s.editSelectedKeyComment()
+		}
+		return s, nil
+
+	case "m":
+		if s.focus == agentFocusTable {
+			if row := s.keyTable.SelectedRow(); row != nil {
+				s.keyMenu.show(row[1], row[2])
+			}
 		}
 		return s, nil
 
@@ -904,6 +924,11 @@ func (s *AgentScreen) View() tea.View {
 			title+"\n"+st.FocusedBorderStyle.Render(s.passInput.View())))
 	}
 
+	if s.keyMenu.active {
+		return tea.NewView(lipgloss.Place(max(width-2, 1), height, lipgloss.Center, lipgloss.Center,
+			s.keyMenu.view(s.sk.Styles(), sectionBoxWidth(width))))
+	}
+
 	if s.commentOverlay.active {
 		innerW := width - 2
 		if innerW < 1 {
@@ -1100,6 +1125,7 @@ func (s *AgentScreen) HelpEntries() []string {
 		st.HelpRow("a", "Add key"),
 		st.HelpRow(KeyRescan[0], "Search again for keys"),
 		st.HelpRow("e", "Edit comment"),
+		st.HelpRow("m", "Key menu: deploy, GitHub, signing, hosts"),
 		st.HelpRow("d / bksp", "Remove key"),
 		st.HelpRow("L", "Lock vault"),
 		st.HelpRow("u", "Unlock vault, or a key waiting for its passphrase"),

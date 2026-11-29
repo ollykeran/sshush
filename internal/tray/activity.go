@@ -63,6 +63,9 @@ func activityRow(e agent.Event) []string {
 func requestLabel(e agent.Event) string {
 	switch e.Op {
 	case agent.EventSign:
+		if ns, ok := strings.CutPrefix(e.Detail, "sshsig:"); ok {
+			return "Sign for " + audit.Clean(ns)
+		}
 		return "Sign"
 	case agent.EventAdd:
 		return "Add key"

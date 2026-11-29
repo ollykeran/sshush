@@ -204,6 +204,16 @@ With `type = "windows"` the daemon in the distro holds no keys: it listens on `s
 
 CLI overrides: `-s` / `--socket` overrides `[agent].socket_path`; `--shell` (on `sshush` and `sshush start`) overrides `[agent].shell`.
 
+### `[[agent.rules]]`
+
+The hosts a key is offered to. `key` is its fingerprint, its comment or the path of its file, and `hosts` names or patterns. Rules come before the hosts a vault keeps, and a change to them needs no reload. `sshush hosts` edits them; see [Servers, GitHub and git](developer.md#which-hosts-a-key-is-offered-to).
+
+```toml
+[[agent.rules]]
+key   = "work"
+hosts = ["github.com", "*.corp.example"]
+```
+
 ## `[vault]`
 
 | Option | Description | Example |

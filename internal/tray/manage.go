@@ -171,6 +171,8 @@ var buttonGlyphs = map[uint16]rune{
 	idVaultRecovery:   0xE895, // Sync
 	idActOpenLog:      0xE8E5, // OpenFile
 	idMainLogPanel:    0xE90D, // DockRight
+	idHostsRefresh:    0xE72C, // Refresh
+	idHostsRemove:     0xE74D, // Delete
 }
 
 // hasGlyph reports whether the button id shows an icon.
@@ -228,6 +230,7 @@ func mainTemplate() []uint16 {
 		{style: stop | wsGroup | bsOwnerDraw, id: idMainTabKeys, class: classButton, text: "&Keys"},
 		{style: stop | bsOwnerDraw, id: idMainTabVault, class: classButton, text: "&Vault"},
 		{style: stop | bsOwnerDraw, id: idMainTabActivity, class: classButton, text: "Activity"},
+		{style: stop | bsOwnerDraw, id: idMainTabHosts, class: classButton, text: "Known hosts"},
 		{style: stop | bsOwnerDraw, id: idMainTabSettings, class: classButton, text: "Settin&gs"},
 		label(idMainTabLine, 0, ""),
 		// The Keys page's command bar. Add ends the tabs' group.
@@ -297,6 +300,7 @@ func mainTemplate() []uint16 {
 		hiddenBtn(idVaultImport, "Import…"),
 	)
 	items = append(items, activityTemplate(hiddenBtn, hiddenLabel)...)
+	items = append(items, hostsTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, settingsTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, []dlgItem{
 		// Status and footer.
@@ -408,6 +412,8 @@ type MainState struct {
 	Policies map[string]agent.KeyPolicy
 	// Constraints is where keys are constrained to be used, by fingerprint.
 	Constraints map[string][]string
+	// Hosts is the hosts keys are offered to, by fingerprint.
+	Hosts map[string]agent.KeyHosts
 	// KeyFiles maps the fingerprints of the files in [agent].key_paths to
 	// the files, for an agent that is not a vault.
 	KeyFiles map[string]string
@@ -453,6 +459,7 @@ func ProbeMain(env vaultops.Env) MainState {
 		if session, err := agent.Open(env.SocketPath); err == nil {
 			s.Policies, _ = session.KeyPolicies()
 			s.Constraints, _ = session.KeyConstraints()
+			s.Hosts, _ = session.KeyHosts()
 			session.Close()
 		}
 	}
@@ -836,6 +843,9 @@ func detailOf(s MainState, sel *vaultops.IdentityView) DetailView {
 	}
 	d.Sub = strings.Join(parts, " · ")
 	d.Certificate = certificateLines(*sel, s.Constraints[sel.Fingerprint], time.Now())
+	if line := hostsLine(s.Hosts[sel.Fingerprint]); line != "" {
+		d.Certificate = append(d.Certificate, line)
+	}
 	switch {
 	case sel.Filepath != "":
 		d.setSource(utils.KeySource(sel.Filepath))

@@ -32,6 +32,7 @@ var opNames = map[byte]string{
 
 	OpSetCertificate:     "set-certificate",
 	OpPersistConstraints: "persist-constraints",
+	OpSetKeyHosts:        "set-key-hosts",
 }
 
 // loggingAgent records every request made of the agent inside it. There is
@@ -49,6 +50,8 @@ type loggingAgent struct {
 	bound          bindings
 
 	approver Approver // nil for nobody to ask
+
+	rules HostRules // nil for none
 
 	locker LockPolicer // nil for an agent that never locks by itself
 }
@@ -129,7 +132,7 @@ func (a *loggingAgent) List() ([]*sshagent.Key, error) {
 	a.asked = true
 	start := time.Now()
 	keys, err := a.inner.List()
-	keys = a.permitted(keys)
+	keys = a.offered(a.permitted(keys))
 	a.record(start, Event{Op: EventList, Level: LevelList}, err)
 	return keys, err
 }
@@ -152,7 +155,11 @@ func (a *loggingAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshag
 	if err == nil {
 		sig, err = a.inner.SignWithFlags(key, data, flags)
 	}
-	a.record(start, Event{Op: EventSign, KeyFP: fp, Flags: uint32(flags)}, err)
+	e := Event{Op: EventSign, KeyFP: fp, Flags: uint32(flags)}
+	if ns, ok := sshsigNamespace(data); ok {
+		e.Detail = "sshsig:" + ns
+	}
+	a.record(start, e, err)
 	return sig, err
 }
 

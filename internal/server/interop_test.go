@@ -77,7 +77,7 @@ func (l *eventLog) signs() []agent.Event {
 }
 
 // serveAgent serves ext as the daemon does, and returns its socket.
-func serveAgent(t *testing.T, ext sshagent.ExtendedAgent) (string, *eventLog) {
+func serveAgent(t *testing.T, ext sshagent.ExtendedAgent, opts ...agent.ClientOption) (string, *eventLog) {
 	t.Helper()
 	var b [6]byte
 	_, _ = rand.Read(b[:])
@@ -90,7 +90,7 @@ func serveAgent(t *testing.T, ext sshagent.ExtendedAgent) (string, *eventLog) {
 	ready, done := make(chan struct{}), make(chan error, 1)
 	go func() {
 		done <- agent.ListenAndHandle(ctx, path, func(conn net.Conn) {
-			agent.ServeClient(ext, conn, agent.ClientOf(conn), log)
+			agent.ServeClient(ext, conn, agent.ClientOf(conn), log, opts...)
 		}, agent.WithReady(func() { close(ready) }))
 	}()
 	select {
@@ -387,6 +387,65 @@ func TestInterop_destinationConstraints(t *testing.T) {
 			requireRun(t, socket, "ssh-add", path)
 			if login(t, socket, known, "other", other) {
 				t.Error("adding the key again lifted its constraints")
+			}
+		})
+	}
+}
+
+// ssh binds the connection before it lists the keys, so the agent offers it
+// those that are for the host and no others.
+func TestInterop_hostRules(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for name, ext := range agents(t) {
+		t.Run(name, func(t *testing.T) {
+			socket, _ := serveAgent(t, ext)
+			comments := map[string]string{}
+			rules := map[string][]string{}
+			for _, hosts := range []string{"work", "*.example", ""} {
+				path, pub := newKey(t, newEd25519(t))
+				requireRun(t, socket, "ssh-add", path)
+				fp := ssh.FingerprintSHA256(pub)
+				comments[fp] = hosts
+				if hosts != "" {
+					rules[fp] = []string{hosts}
+				}
+			}
+			// The vault keeps them, and for the other they are the config's.
+			opts := []agent.ClientOption{}
+			if keeper, ok := ext.(agent.HostKeeper); ok {
+				for fp, hosts := range rules {
+					if err := keeper.SetKeyHosts(fp, hosts); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				opts = append(opts, agent.WithHostRules(func(fp, _ string) ([]string, bool) { h, ok := rules[fp]; return h, ok }))
+			}
+			socket, _ = serveAgent(t, ext, opts...)
+			var mu sync.Mutex
+			var offered []string
+			h := serveSSH(t, authFunc(func(k ssh.PublicKey) bool {
+				mu.Lock()
+				defer mu.Unlock()
+				offered = append(offered, comments[ssh.FingerprintSHA256(k)])
+				return false
+			}))
+			if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for alias, want := range map[string][]string{"work": {"", "work"}, "a.example": {"", "*.example"}, "else": {""}} {
+				known := filepath.Join(home, ".ssh", "known_hosts")
+				if err := os.WriteFile(known, []byte(h.knownHost(alias)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				offered = nil
+				login(t, socket, known, alias, h)
+				slices.Sort(offered)
+				if got := slices.Compact(offered); !slices.Equal(got, want) {
+					t.Errorf("%s was offered %q, want %q", alias, got, want)
+				}
 			}
 		})
 	}

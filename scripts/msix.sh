@@ -95,12 +95,12 @@ xml_escape() {
 stage() {
   local version="$1" arch="$2" bin_dir="$3" out_dir="$4"
   local exe
-  for exe in sshush.exe sshushd.exe sshush-tray.exe sshush-wsl-relay-linux-amd64 sshush-wsl-relay-linux-arm64; do
+  for exe in sshush.exe sshushd.exe sshush-sign.exe sshush-tray.exe sshush-wsl-relay-linux-amd64 sshush-wsl-relay-linux-arm64; do
     [ -f "$bin_dir/$exe" ] || die "$bin_dir/$exe not found; run just build windows first"
   done
   rm -rf "$out_dir"
   mkdir -p "$out_dir/Assets"
-  cp "$bin_dir/sshush.exe" "$bin_dir/sshushd.exe" "$bin_dir/sshush-tray.exe" "$out_dir/"
+  cp "$bin_dir/sshush.exe" "$bin_dir/sshushd.exe" "$bin_dir/sshush-sign.exe" "$bin_dir/sshush-tray.exe" "$out_dir/"
   # Linux programs, which "sshush wsl setup" copies into a distro.
   cp "$bin_dir"/sshush-wsl-relay-linux-* "$out_dir/"
   cp "$assets"/*.png "$out_dir/Assets/"

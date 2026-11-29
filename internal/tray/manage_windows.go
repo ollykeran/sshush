@@ -13,6 +13,8 @@ import (
 
 	"github.com/ollykeran/sshush/internal/clipboard"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/forge"
+	"github.com/ollykeran/sshush/internal/knownhosts"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/runtime"
 	"github.com/ollykeran/sshush/internal/selftest"
@@ -238,6 +240,8 @@ type mainWindow struct {
 	panel         *logPanel // the log panel, or nil when it is hidden
 	appImages     uintptr
 	appIcons      map[string]int32
+	// The Known hosts page: every entry, and those its list shows.
+	knownAll, known []knownhosts.Entry
 
 	mu     sync.Mutex
 	result *opResult
@@ -266,7 +270,8 @@ const (
 	pageKeys = iota
 	pageVault
 	pageSettings
-	pageActivity // last, as the numbers are kept in the registry
+	pageActivity
+	pageHosts // last, as the numbers are kept in the registry
 )
 
 // pageValue is the registry value that remembers the page last shown.
@@ -467,6 +472,9 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			}
 			return 1
 		}
+		if w.hostsCommand(uint16(id), uint16(code)) {
+			return 1
+		}
 		if w.activityCommand(uint16(id), uint16(code)) {
 			return 1
 		}
@@ -572,6 +580,20 @@ func (w *mainWindow) command(id uint16) bool {
 		w.selectPage(pageSettings)
 	case idMainTabActivity:
 		w.selectPage(pageActivity)
+	case idMainTabHosts:
+		w.selectPage(pageHosts)
+	case idMenuDeploy:
+		w.deploy()
+	case idMenuGitHub:
+		w.addToSite(forge.GitHub)
+	case idMenuGitLab:
+		w.addToSite(forge.GitLab)
+	case idMenuSigning:
+		w.useForSigning()
+	case idMenuHosts:
+		w.editHosts()
+	case idMenuSSHHost:
+		w.addSSHHost()
 	case idMainLogPanel, idLogShow:
 		w.setPanel(w.panel == nil)
 	case idMenuConfirm:
@@ -647,10 +669,12 @@ func (w *mainWindow) init() {
 	procSendMessageW.Call(control(w.hwnd, idMainStartup), bmSetCheck, boolArg(startupEnabled()), 0)
 	w.initAutoLock()
 	w.initActivity()
+	w.initHosts()
 	fillLevels(control(w.hwnd, idLogLevel))
-	if b := loadSetting(pageValue); len(b) == 1 && b[0] <= pageActivity {
+	if b := loadSetting(pageValue); len(b) == 1 && b[0] <= pageHosts {
 		w.page = int(b[0])
 	}
+	w.loadHosts()
 	w.loadSettings()
 	w.checkTab()
 	w.wizardDue = wizardDue()
@@ -1006,6 +1030,13 @@ func (w *mainWindow) updateButtons() {
 	enable(idActOpenLog, true)
 	w.updateActivity()
 
+	// The Known hosts page.
+	for id := range hostsPage {
+		w.show(id, w.page == pageHosts)
+	}
+	enable(idHostsRefresh, true)
+	enable(idHostsRemove, true)
+
 	w.showLevel()
 
 	// The Settings page.
@@ -1028,6 +1059,8 @@ func (w *mainWindow) updateButtons() {
 				to = idMainTabSettings
 			case pageActivity:
 				to = idMainTabActivity
+			case pageHosts:
+				to = idMainTabHosts
 			}
 			procSendMessageW.Call(w.hwnd, wmNextDlgCtl, control(w.hwnd, to), 1)
 		}
@@ -1052,6 +1085,8 @@ func (w *mainWindow) selectPage(page int) {
 		w.loadSettings() // the file may have changed since
 	case page == pageActivity:
 		w.fillActivity()
+	case page == pageHosts:
+		w.loadHosts() // ssh may have added to it since
 	case page == pageVault:
 		w.showAutoLock() // the file may have changed since
 		if !w.busy {
@@ -1062,7 +1097,7 @@ func (w *mainWindow) selectPage(page int) {
 
 // checkTab draws the page tabs again, the one for the page shown selected.
 func (w *mainWindow) checkTab() {
-	for _, id := range []int{idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabSettings} {
+	for _, id := range []int{idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabSettings} {
 		procRedrawWindow.Call(control(w.hwnd, id), 0, 0, rdwInvalidate|rdwErase)
 	}
 }
@@ -1118,7 +1153,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainRefresh,
 		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idSetWizard, idSetWSL,
-		idMainTabKeys, idMainTabVault, idMainTabActivity, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
+		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsRefresh, idHostsRemove, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
 		content := textWidth(w.hwnd, windowText(control(w.hwnd, int(id))))
@@ -1140,6 +1175,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 		out[id] = textWidth(w.hwnd, windowText(control(w.hwnd, int(id)))) + iconW + scale(8, w.ui.dpi)
 	}
 	out[idActFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idActFilterLabel)))
+	out[idHostsFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idHostsFilterLabel)))
 	out[idMainThemeLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainThemeLabel)))
 	out[idMainVersion] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainVersion))) + scale(4, w.ui.dpi)
 	return out
@@ -1253,6 +1289,15 @@ func (w *mainWindow) contextMenu(pos uintptr) {
 		confirm = "Stop requiring approval for each use"
 	}
 	item(idMenuConfirm, confirm, w.state.Policies != nil && sel.Fingerprint != "" && !w.busy)
+	sep()
+	give := canGive(w.state, sel) && !w.busy
+	item(idMenuDeploy, "Deploy to server…", give)
+	item(idMenuGitHub, "Add to GitHub…", give)
+	item(idMenuGitLab, "Add to GitLab…", give)
+	item(idMenuSigning, "Use for git signing…", give)
+	item(idMenuHosts, "Hosts…", give)
+	item(idMenuSSHHost, "Add to ssh config…", give)
+	sep()
 	item(idMenuExportPPK, "Export as PPK…", a.ExportPPK)
 	if w.state.showsVault() {
 		sep()

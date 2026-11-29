@@ -313,6 +313,16 @@ func TestChecks(t *testing.T) {
 			f.files["/home/me/.ssh/id.pub"] = authorized(key)
 			f.git = map[string]string{"gpg.format": "global\tssh", "user.signingkey": "global\t~/.ssh/id.pub"}
 		}, Warn, ssh.FingerprintSHA256(key), ""},
+		{"a program that cannot reach the pipe", "git.signing", func(f *fake, o *Options) {
+			f.agent = withKey(f.agent)
+			f.git = map[string]string{"gpg.format": "global\tssh", "user.signingkey": "global\tkey::" + strings.TrimSpace(authorized(key)),
+				"gpg.ssh.program": "global\tC:/Program Files/Git/usr/bin/ssh-keygen.exe"}
+		}, Warn, "cannot open sshush's pipe", "git config --global gpg.ssh.program C:/Windows/System32/OpenSSH/ssh-keygen.exe"},
+		{"sshush-sign", "git.signing", func(f *fake, o *Options) {
+			f.agent = withKey(f.agent)
+			f.git = map[string]string{"gpg.format": "global\tssh", "user.signingkey": "global\tkey::" + strings.TrimSpace(authorized(key)),
+				"gpg.ssh.program": "global\tC:/sshush/sshush-sign.exe", "gpg.ssh.allowedSignersFile": "global\tx"}
+		}, OK, "", ""},
 		{"unset", "git.signing", func(f *fake, o *Options) { f.git = map[string]string{"gpg.format": "global\tssh"} }, Warn, "", ""},
 
 		{"none", "ssh.config", nil, OK, "", ""},
