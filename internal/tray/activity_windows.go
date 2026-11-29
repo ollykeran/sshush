@@ -150,7 +150,9 @@ func notifyActivity() {
 
 // showToast says text in a notification from the tray's icon. Windows shows
 // it as a toast, and leaves it out while the user is not to be disturbed.
-func showToast(text string) {
+func showToast(text string) { osToast(text) }
+
+func notifyIconToast(text string) {
 	class, _ := windows.UTF16PtrFromString(systrayClass)
 	var hwnd uintptr
 	for {
@@ -335,7 +337,7 @@ func (w *mainWindow) openLogFile() {
 	verb, _ := windows.UTF16PtrFromString("open")
 	file, err := windows.UTF16PtrFromString(path)
 	if err == nil {
-		err = windows.ShellExecute(windows.Handle(w.hwnd), verb, file, nil, nil, windows.SW_SHOWNORMAL)
+		err = osShellExecute(windows.Handle(w.hwnd), verb, file, nil, nil, windows.SW_SHOWNORMAL)
 	}
 	if err != nil {
 		w.setStatus("Could not open the log file: "+oneLine(err.Error()), true)

@@ -23,7 +23,6 @@ import (
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/vaultops"
-	"github.com/ollykeran/sshush/internal/winhello"
 	"golang.org/x/sys/windows"
 )
 
@@ -648,7 +647,7 @@ func wizardHello(hwnd uintptr) {
 		if s := Probe(t.environment().SocketPath); s.Err != nil || s.Backend.Mode != "vault" {
 			return "Windows Hello unlocks a vault, and the agent does not serve one.", nil
 		}
-		if err := winhello.Available(); err != nil {
+		if err := osHelloAvailable(); err != nil {
 			return "Windows Hello is not set up on this PC.", nil
 		}
 		err := withCredential(hwnd, "Windows Hello", func(cred vault.Credential) error {

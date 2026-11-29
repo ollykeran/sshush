@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ollykeran/sshush/internal/clipboard"
 	"github.com/ollykeran/sshush/internal/doctor"
 	"github.com/ollykeran/sshush/internal/info"
 	"github.com/ollykeran/sshush/internal/runtime"
@@ -97,7 +96,7 @@ func (t *tray) copyDiagnostics() error {
 	if err != nil {
 		return err
 	}
-	return clipboard.Copy(text)
+	return osCopy(text)
 }
 
 // infoDo does work on another goroutine, and shows what it returns.

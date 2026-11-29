@@ -82,7 +82,6 @@ const (
 	swpRepaintFlags      = 0x0001 | 0x0002 | 0x0004 | 0x0010 // NOSIZE, NOMOVE, NOZORDER, NOACTIVATE
 	personalizeKey       = `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
 	appsUseLightTheme    = "AppsUseLightTheme"
-	settingsKey          = `Software\sshush\Tray`
 	settingsThemeValue   = "Theme"
 	regNotifyLastSet     = 0x00000004
 	regNotifySubtreeOnly = false

@@ -12,7 +12,6 @@ import (
 	"github.com/ollykeran/sshush/internal/approval"
 	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/runtime"
-	"github.com/ollykeran/sshush/internal/winhello"
 	"golang.org/x/sys/windows"
 )
 
@@ -89,7 +88,7 @@ func (t *tray) askApproval(req agent.ApprovalRequest, state agent.ApprovalState)
 	answer.ID = req.ID
 	socketPath := t.environment().SocketPath
 	go func() { // the agent may be having Windows Hello ask
-		err := approval.Answer(socketPath, answer)
+		err := sendApproval(socketPath, answer)
 		switch {
 		case errors.Is(err, agent.ErrRefused):
 			showToast("Denied: you could not be verified.")
@@ -103,7 +102,7 @@ func approvalProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	d := &approvalDialog
 	switch msg {
 	case wmInitDialog:
-		d.opened = time.Now()
+		d.opened = approvalNow()
 		d.hwnd.Store(hwnd)
 		if d.req.Exe != "" && d.req.Via != agent.ViaWSL {
 			if path, err := windows.UTF16PtrFromString(d.req.Exe); err == nil {
@@ -141,14 +140,14 @@ func approvalProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 	case wmCommand:
 		id, code := uint16(wParam&0xFFFF), (wParam>>16)&0xFFFF
-		if code != bnClicked || time.Since(d.opened) < approvalGuard {
+		if code != bnClicked || approvalNow().Sub(d.opened) < approvalGuard {
 			return 1
 		}
 		switch id {
 		case idCancel:
 			procEndDialog.Call(hwnd, idCancel)
 		case idApproveOnce, idApproveTimed, idApproveUntilLock:
-			if !userInput(hwnd) {
+			if !isUserInput(hwnd) {
 				setText(control(hwnd, idEdit), "That was not a click or key of yours, so it was not taken as an answer.")
 				return 1
 			}
@@ -165,14 +164,15 @@ func approvalProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 // from a device, made in hwnd, which has the focus: not one another program
 // sent or injected.
 func userInput(hwnd uintptr) bool {
-	if fg, _, _ := procGetForegroundWindow.Call(); fg != hwnd {
-		return false
-	}
+	fg, _, _ := procGetForegroundWindow.Call()
 	var source struct{ device, origin uint32 }
-	if r, _, _ := procGetCurrentInputMessageSource.Call(uintptr(unsafe.Pointer(&source))); r == 0 {
-		return false
-	}
-	return source.origin == inputHardware || source.origin == inputSystem
+	r, _, _ := procGetCurrentInputMessageSource.Call(uintptr(unsafe.Pointer(&source)))
+	return inputIsUsers(fg == hwnd, r != 0, source.origin)
+}
+
+// inputIsUsers decides for userInput: each of these alone rules the user out.
+func inputIsUsers(foreground, known bool, origin uint32) bool {
+	return foreground && known && (origin == inputHardware || origin == inputSystem)
 }
 
 // showApproval puts what config says of approval into its controls.
@@ -193,7 +193,7 @@ func (w *mainWindow) approvalChanged() {
 	path := runtime.ConfigPathDefault()
 	s, err := config.ReadCoreSettings(path)
 	if err == nil && checked == 1 && !s.ApprovalHello {
-		err = winhello.Available()
+		err = osHelloAvailable()
 	}
 	if err == nil && i >= 0 && i < len(approvalModes) {
 		s.ApprovalMode, s.ApprovalHello = approvalModes[i].mode, checked == 1

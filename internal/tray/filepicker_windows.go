@@ -89,9 +89,7 @@ func pickKeyFiles() ([]string, error) {
 		}
 	}
 
-	r, _, _ := procGetOpenFileNameW.Call(uintptr(unsafe.Pointer(&ofn)))
-	if r == 0 {
-		code, _, _ := procCommDlgExtendedError.Call()
+	if ok, code := osOpenFile(&ofn); !ok {
 		if code == 0 {
 			return nil, errCancelled
 		}
@@ -166,8 +164,8 @@ func pickSaveFileFlags(owner uintptr, suggested, title, filter, defExt string, f
 	if dir := filepath.Dir(suggested); isDir(dir) {
 		ofn.initialDir, _ = windows.UTF16PtrFromString(dir)
 	}
-	if r, _, _ := procGetSaveFileNameW.Call(uintptr(unsafe.Pointer(&ofn))); r == 0 {
-		if code, _, _ := procCommDlgExtendedError.Call(); code != 0 {
+	if ok, code := osSaveFile(&ofn); !ok {
+		if code != 0 {
 			return "", fmt.Errorf("tray: file dialog failed (code %#x)", code)
 		}
 		return "", errCancelled
@@ -207,9 +205,8 @@ func pickOneFile(owner uintptr, titleText, filterText string) (string, error) {
 		flags:       ofnFlags &^ 0x00000200, // one file: not OFN_ALLOWMULTISELECT
 	}
 	ofn.structSize = uint32(unsafe.Sizeof(ofn))
-	r, _, _ := procGetOpenFileNameW.Call(uintptr(unsafe.Pointer(&ofn)))
-	if r == 0 {
-		if code, _, _ := procCommDlgExtendedError.Call(); code != 0 {
+	if ok, code := osOpenFile(&ofn); !ok {
+		if code != 0 {
 			return "", fmt.Errorf("tray: file dialog failed (code %#x)", code)
 		}
 		return "", errCancelled
@@ -246,7 +243,9 @@ type browseInfo struct {
 
 // pickFolder shows the shell's folder picker, owned by owner, and returns
 // the folder chosen. It returns errCancelled when the user closes it.
-func pickFolder(owner uintptr, title string) (string, error) {
+func pickFolder(owner uintptr, title string) (string, error) { return osBrowseFolder(owner, title) }
+
+func browseForFolder(owner uintptr, title string) (string, error) {
 	goruntime.LockOSThread()
 	defer goruntime.UnlockOSThread()
 	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err == nil {

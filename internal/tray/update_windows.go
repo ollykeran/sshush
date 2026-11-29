@@ -98,5 +98,5 @@ func openPage(url string) error {
 	if err != nil {
 		return err
 	}
-	return windows.ShellExecute(0, verb, page, nil, nil, windows.SW_SHOWNORMAL)
+	return osShellExecute(0, verb, page, nil, nil, windows.SW_SHOWNORMAL)
 }

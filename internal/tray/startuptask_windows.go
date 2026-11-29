@@ -251,7 +251,7 @@ func hstring(s string) (uintptr, error) {
 func openStartupSettings() {
 	verb, _ := windows.UTF16PtrFromString("open")
 	uri, _ := windows.UTF16PtrFromString("ms-settings:startupapps")
-	_ = windows.ShellExecute(0, verb, uri, nil, nil, windows.SW_SHOWNORMAL)
+	_ = osShellExecute(0, verb, uri, nil, nil, windows.SW_SHOWNORMAL)
 }
 
 // packagedStartupState is the StartupTask's state.

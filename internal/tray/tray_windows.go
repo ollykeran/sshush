@@ -466,9 +466,7 @@ func showError(text string) { messageBox(text, mbIconError) }
 // messageBox shows text with flags, brought to the front: the tray has no
 // window of its own for it to sit above.
 func messageBox(text string, flags uint32) {
-	title, _ := windows.UTF16PtrFromString("sshush")
-	body, _ := windows.UTF16PtrFromString(text)
-	_, _ = windows.MessageBox(0, body, title, flags|windows.MB_SETFOREGROUND)
+	osMessageBox(0, text, flags|windows.MB_SETFOREGROUND)
 }
 
 func iconFor(i Icon) []byte {

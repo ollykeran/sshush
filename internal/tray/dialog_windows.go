@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/ollykeran/sshush/internal/clipboard"
 	"golang.org/x/sys/windows"
 )
 
@@ -238,7 +237,7 @@ func phraseProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	case wmCommand:
 		switch wParam & 0xFFFF {
 		case idExtra:
-			if err := clipboard.CopySecret(phraseDialog.phrase); err != nil {
+			if err := osCopySecret(phraseDialog.phrase); err != nil {
 				messageBoxOwned(hwnd, "Could not copy the phrase: "+err.Error(), mbIconError)
 			} else {
 				setText(control(hwnd, idExtra), "Copied")

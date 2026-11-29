@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/ollykeran/sshush/internal/clipboard"
 	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/forge"
 	"github.com/ollykeran/sshush/internal/knownhosts"
@@ -1704,7 +1703,7 @@ func (w *mainWindow) copyPublicKey() {
 }
 
 func (w *mainWindow) copied(text, what string) {
-	if err := clipboard.Copy(text); err != nil {
+	if err := osCopy(text); err != nil {
 		w.setStatus("Could not copy the "+what+": "+err.Error(), true)
 		return
 	}
@@ -1754,7 +1753,7 @@ func (w *mainWindow) revealInExplorer(path, moved, gone string) {
 	verb, _ := windows.UTF16PtrFromString("open")
 	exe, _ := windows.UTF16PtrFromString("explorer.exe")
 	params, _ := windows.UTF16PtrFromString(args)
-	if err := windows.ShellExecute(windows.Handle(w.hwnd), verb, exe, params, nil, windows.SW_SHOWNORMAL); err != nil {
+	if err := osShellExecute(windows.Handle(w.hwnd), verb, exe, params, nil, windows.SW_SHOWNORMAL); err != nil {
 		w.setStatus("Could not open Explorer: "+err.Error(), true)
 	}
 }
@@ -1763,7 +1762,7 @@ func (w *mainWindow) copyVaultPath() {
 	if w.vault.Path == "" {
 		return
 	}
-	if err := clipboard.Copy(w.vault.Path); err != nil {
+	if err := osCopy(w.vault.Path); err != nil {
 		w.setStatus("Could not copy the vault's path: "+err.Error(), true)
 		return
 	}
@@ -1853,8 +1852,5 @@ func (w *mainWindow) show(id uint16, visible bool) {
 
 // messageBoxOwned asks from the main window, which it disables until answered.
 func messageBoxOwned(owner uintptr, text string, flags uint32) int {
-	title, _ := windows.UTF16PtrFromString("sshush")
-	body, _ := windows.UTF16PtrFromString(text)
-	r, _, _ := procMessageBoxW.Call(owner, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), uintptr(flags))
-	return int(r)
+	return osMessageBox(owner, text, flags)
 }

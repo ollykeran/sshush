@@ -132,7 +132,7 @@ func runElevatedImport(owner uintptr) {
 	verb, _ := windows.UTF16PtrFromString("runas")
 	file, _ := windows.UTF16PtrFromString("powershell.exe")
 	params, _ := windows.UTF16PtrFromString(args)
-	if err := windows.ShellExecute(windows.Handle(owner), verb, file, params, nil, windows.SW_SHOWNORMAL); err != nil &&
+	if err := osShellExecute(windows.Handle(owner), verb, file, params, nil, windows.SW_SHOWNORMAL); err != nil &&
 		!errors.Is(err, windows.ERROR_CANCELLED) {
 		messageBoxOwned(owner, "Could not open PowerShell as administrator: "+err.Error(), mbIconWarning)
 	}
