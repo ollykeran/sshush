@@ -119,9 +119,9 @@ func CreateFIDO(o FIDOOptions) (*Key, error) {
 }
 
 // assert signs data, as OpenSSH's PROTOCOL.u2f has it.
-func (k *Key) assert(f Authenticator, data []byte) (*ssh.Signature, error) {
+func (k *Key) assert(f Authenticator, data []byte, timeout time.Duration) (*ssh.Signature, error) {
 	verify := k.SK.Flags&openssh.SKFlagVerify != 0
-	authData, sig, err := f.Assert(AssertRequest{Application: k.SK.Application, Handle: k.SK.Handle, Message: data, Verify: verify, Timeout: SignTimeout})
+	authData, sig, err := f.Assert(AssertRequest{Application: k.SK.Application, Handle: k.SK.Handle, Message: data, Verify: verify, Timeout: timeout})
 	if err != nil {
 		return nil, err
 	}

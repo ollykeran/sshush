@@ -257,13 +257,13 @@ func (s signer) SignWithAlgorithm(_ io.Reader, data []byte, algorithm string) (*
 		sig *ssh.Signature
 		err error
 	}
-	done := make(chan result, 1)
+	done, limit := make(chan result, 1), SignTimeout
 	go func() {
-		sig, err := s.key.sign(data, algorithm)
+		sig, err := s.key.sign(data, algorithm, limit)
 		done <- result{sig, err}
 	}()
 	// The devices are told of the timeout, but not all of them keep to it.
-	timeout := time.NewTimer(SignTimeout + time.Second)
+	timeout := time.NewTimer(limit + time.Second)
 	defer timeout.Stop()
 	var r result
 	select {
@@ -283,7 +283,7 @@ func (s signer) SignWithAlgorithm(_ io.Reader, data []byte, algorithm string) (*
 	return r.sig, nil
 }
 
-func (k *Key) sign(data []byte, algorithm string) (*ssh.Signature, error) {
+func (k *Key) sign(data []byte, algorithm string, limit time.Duration) (*ssh.Signature, error) {
 	if err := Available(k.Kind); err != nil {
 		return nil, err
 	}
@@ -292,7 +292,7 @@ func (k *Key) sign(data []byte, algorithm string) (*ssh.Signature, error) {
 		if algorithm != "" && algorithm != k.Public.Type() {
 			return nil, fmt.Errorf("signature algorithm %q is not the key's", algorithm)
 		}
-		return k.assert(p.FIDO, data)
+		return k.assert(p.FIDO, data, limit)
 	}
 	if k.Protect == ProtectHello {
 		if p.Verify == nil {

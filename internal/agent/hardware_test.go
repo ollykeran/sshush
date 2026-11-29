@@ -337,7 +337,13 @@ var sockets atomic.Int32
 
 func serveSocket(t *testing.T, ext sshagent.ExtendedAgent) string {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), "a.sock")
+	// Not t.TempDir, whose paths are too long for a socket on macOS.
+	dir, err := os.MkdirTemp("", "hw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "a.sock")
 	if goruntime.GOOS == "windows" {
 		socket = fmt.Sprintf(`\\.\pipe\sshush-test-%d-%d`, os.Getpid(), sockets.Add(1))
 	}
@@ -375,6 +381,9 @@ func TestSSHAdd(t *testing.T) {
 		cmd := exec.Command(sshAdd, "-t", "100", path)
 		cmd.Env = append(os.Environ(), "SSH_AUTH_SOCK="+socket)
 		if out, err := cmd.CombinedOutput(); err != nil {
+			if strings.Contains(string(out), "without provider") {
+				t.Skip("this ssh-add was built without security keys") // macOS's
+			}
 			t.Fatalf("%s: ssh-add: %v\n%s", typ, err, out)
 		}
 		list, _ := ext.List()
