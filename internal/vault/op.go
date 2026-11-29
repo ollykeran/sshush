@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/openssh"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
@@ -167,7 +168,7 @@ func (a *VaultAgent) DescribeOp(op byte, payload []byte) (fp, comment string) {
 		if err != nil {
 			return "", ""
 		}
-		signer, err := ssh.NewSignerFromKey(key.PrivateKey)
+		signer, err := hw.NewSigner(key.PrivateKey)
 		if err != nil {
 			return "", ""
 		}
@@ -280,6 +281,12 @@ func splitAddKeyOptsPayload(contents []byte) (pemData []byte, autoload bool, key
 // addedKeyFromPEM parses PEM key material into an AddedKey, carrying the
 // comment across when the blob has one.
 func addedKeyFromPEM(pemData []byte) (sshagent.AddedKey, error) {
+	if k, comment, ok, err := hw.Parse(pemData, nil); ok {
+		if err != nil {
+			return sshagent.AddedKey{}, fmt.Errorf("vault: add-key-opts: %w", err)
+		}
+		return sshagent.AddedKey{PrivateKey: k, Comment: comment}, nil
+	}
 	key, err := ssh.ParseRawPrivateKey(pemData)
 	if err != nil {
 		return sshagent.AddedKey{}, fmt.Errorf("vault: add-key-opts: parse PEM: %w", err)

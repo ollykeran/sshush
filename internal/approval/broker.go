@@ -41,6 +41,9 @@ type Options struct {
 	Method   string
 	Remember string
 	Headless string
+	// SkipTouch asks nothing about a key in a security key, which has to be
+	// touched, unless the key's policy does or the request was forwarded.
+	SkipTouch bool
 	// Timeout is how long a request waits; 0 is the default.
 	Timeout time.Duration
 	// Verify makes sure of the user, for MethodHello. It is called in this
@@ -105,6 +108,7 @@ func (b *Broker) changed() {
 
 // Approve implements [agent.Approver].
 func (b *Broker) Approve(r agent.SignRequest) error {
+	r.Touch = r.Touch && b.o.SkipTouch
 	d := Decide(b.o.Mode, r)
 	switch {
 	case d == Allow:

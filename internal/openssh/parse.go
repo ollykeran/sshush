@@ -106,6 +106,12 @@ func ParsePrivateKeyBlob(data []byte) (*ParsedKey, error) {
 			return nil, fmt.Errorf("openssh: parse ECDSA key: %w", err)
 		}
 		out.Comment = ec.Comment
+	case ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256:
+		_, comment, err := ParseSKFile(data, nil)
+		if err != nil {
+			return nil, fmt.Errorf("openssh: parse security key: %w", err)
+		}
+		out.Comment = comment
 	}
 
 	return out, nil

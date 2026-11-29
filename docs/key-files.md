@@ -9,7 +9,9 @@ sshush reads private keys in these formats, wherever it takes a key file (`sshus
 | PKCS#8 (`ssh-keygen -m PKCS8`, OpenSSL) | `-----BEGIN PRIVATE KEY-----`, `-----BEGIN ENCRYPTED PRIVATE KEY-----` | yes or no |
 | PuTTY `.ppk`, versions 2 and 3 | `PuTTY-User-Key-File-` | yes or no |
 
-The key types are Ed25519, RSA and ECDSA (P-256, P-384, P-521). DSA keys are refused because they are insecure. A `.ppk` holding an Ed448 key, or one protected with Argon2d, is also refused. Load an Argon2d file in PuTTYgen and save it again; it uses Argon2id by default.
+Files of security keys' keys (`ed25519-sk`, `ecdsa-sk`) and of keys in the TPM (`.tpmref`) are read too: see [Hardware keys](hardware-keys.md).
+
+The other key types are Ed25519, RSA and ECDSA (P-256, P-384, P-521). DSA keys are refused because they are insecure. A `.ppk` holding an Ed448 key, or one protected with Argon2d, is also refused. Load an Argon2d file in PuTTYgen and save it again; it uses Argon2id by default.
 
 See also: [Config](config.md) | [Vault](vault.md) | [Windows](windows.md)
 

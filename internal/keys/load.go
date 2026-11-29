@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/ppk"
 	ssh "golang.org/x/crypto/ssh"
@@ -40,12 +41,14 @@ const (
 	FormatPEM     = "pem"
 	FormatPKCS8   = "pkcs8"
 	FormatPPK     = "ppk"
+	// FormatHardware is a file that stands for a key in a TPM.
+	FormatHardware = "hardware"
 )
 
 // Decoded is a private key file once read and, if need be, decrypted.
 type Decoded struct {
 	// Raw is the private key: *rsa.PrivateKey, *ecdsa.PrivateKey or
-	// ed25519.PrivateKey (never a pointer to one).
+	// ed25519.PrivateKey (never a pointer to one), or *hw.Key.
 	Raw any
 	// Signer signs with Raw.
 	Signer ssh.Signer
@@ -69,6 +72,9 @@ type Decoded struct {
 func Decode(data []byte, path string, ask PassphraseFunc) (*Decoded, error) {
 	if ppk.IsPPK(data) {
 		return decodePPK(data, path, ask)
+	}
+	if k, comment, ok, err := hw.Parse(data, nil); ok {
+		return decodeHardware(data, path, k, comment, err, ask)
 	}
 	format := pemFormat(data)
 	if format == FormatPKCS8+"-encrypted" {
@@ -102,6 +108,36 @@ func Decode(data []byte, path string, ask PassphraseFunc) (*Decoded, error) {
 			d.Comment = cmt
 		}
 	}
+	if d.Comment == "" {
+		d.Comment = filepath.Base(path)
+	}
+	return finish(d, path)
+}
+
+// decodeHardware makes of k, or err, as parsed from data without a passphrase,
+// what Decode returns.
+func decodeHardware(data []byte, path string, k *hw.Key, comment string, err error, ask PassphraseFunc) (*Decoded, error) {
+	d := &Decoded{Format: FormatOpenSSH}
+	if hw.IsRef(data) {
+		d.Format = FormatHardware
+	}
+	if errors.Is(err, openssh.ErrEncryptedPrivateKey) {
+		d.Encrypted = true
+		var raw any
+		raw, err = withPassphrase(path, ask, func(pass []byte) (any, error) {
+			var key *hw.Key
+			var err error
+			key, comment, _, err = hw.Parse(data, pass)
+			return key, err
+		})
+		k, _ = raw.(*hw.Key)
+	} else if err != nil {
+		err = fmt.Errorf("keys: %s: %w", displayName(path), err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	d.Raw, d.Comment = k, comment
 	if d.Comment == "" {
 		d.Comment = filepath.Base(path)
 	}
@@ -187,7 +223,7 @@ func withPassphrase(path string, ask PassphraseFunc, decrypt func([]byte) (any, 
 }
 
 func finish(d *Decoded, path string) (*Decoded, error) {
-	signer, err := ssh.NewSignerFromKey(d.Raw)
+	signer, err := hw.NewSigner(d.Raw)
 	if err != nil {
 		return nil, fmt.Errorf("keys: create signer for %s: %w", displayName(path), err)
 	}

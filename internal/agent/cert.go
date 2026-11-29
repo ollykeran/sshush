@@ -222,7 +222,7 @@ func (s *Session) AddCertificate(key sshagent.AddedKey, cert *ssh.Certificate) e
 	err := s.SetCertificate(cert)
 	if errors.Is(err, ErrOpUnsupported) || errors.Is(err, ErrOpUnknown) {
 		key.Certificate = cert
-		return s.client.Add(key)
+		return s.Add(key)
 	}
 	return err
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/style"
 	"github.com/ollykeran/sshush/internal/utils"
@@ -130,6 +131,9 @@ func runAdd(cmd *cobra.Command, args []string) error {
 		agent.RegisterFilepath(ssh.FingerprintSHA256(pub), path)
 		key := sshagent.AddedKey{PrivateKey: raw, Comment: comment, ConfirmBeforeUse: confirm, LifetimeSecs: lifetime}
 		if err := session.Add(key); err != nil {
+			if errors.Is(err, agent.ErrNoDevice) {
+				return style.NewOutput().Error("failed to add key: the computer the agent runs on cannot use a key in this kind of hardware").AsError()
+			}
 			return style.NewOutput().Error("failed to add key to socket").AsError()
 		}
 		added[ssh.FingerprintSHA256(pub)] = key
@@ -218,7 +222,7 @@ func addToVault(session *agent.Session, path string, autoload, confirm bool, lif
 		if lifetime > 0 {
 			return nil
 		}
-		block, err := ssh.MarshalPrivateKey(raw, comment)
+		block, err := hw.MarshalPrivateKey(raw, comment)
 		if err != nil {
 			return err
 		}

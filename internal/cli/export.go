@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/ppk"
 	"github.com/ollykeran/sshush/internal/secfile"
@@ -144,9 +145,9 @@ func runExportPrivate(privateKeyPath, outputPath, format string, noPassphrase bo
 	default:
 		var block *pem.Block
 		if len(newPass) > 0 {
-			block, err = ssh.MarshalPrivateKeyWithPassphrase(raw, parsed.Comment, newPass)
+			block, err = hw.MarshalPrivateKeyWithPassphrase(raw, parsed.Comment, newPass)
 		} else {
-			block, err = ssh.MarshalPrivateKey(raw, parsed.Comment)
+			block, err = hw.MarshalPrivateKey(raw, parsed.Comment)
 		}
 		if err == nil {
 			data = pem.EncodeToMemory(block)

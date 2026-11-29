@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ollykeran/sshush/internal/hw"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
@@ -34,6 +35,8 @@ type KeyMeta struct {
 	// the key with the fingerprint ReplacedBy.
 	RetireOn   string `json:"retire_on,omitempty"`
 	ReplacedBy string `json:"replaced_by,omitempty"`
+	// Hardware says what device the key is in, nil for none.
+	Hardware *hw.Info `json:"hardware,omitempty"`
 }
 
 // DateFormat is how dates are written in a [KeyMeta].
@@ -185,7 +188,7 @@ func (a *loggingAgent) doMetaOp(op byte, payload []byte, e *Event) ([]byte, erro
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(all)
+		return json.Marshal(a.withHardware(all))
 	}
 	var msg keyMetaMessage
 	if json.Unmarshal(payload, &msg) != nil || msg.Key == "" || msg.Edit.Check() != nil {
@@ -211,5 +214,5 @@ func (a *loggingAgent) keyringLocked() bool {
 // holds reports whether the agent lists the key fp.
 func (a *loggingAgent) holds(fp string) bool {
 	keys, err := a.inner.List()
-	return err == nil && slices.ContainsFunc(keys, func(k *sshagent.Key) bool { return KeyFingerprint(k) == fp })
+	return err == nil && slices.ContainsFunc(a.withCards(keys), func(k *sshagent.Key) bool { return KeyFingerprint(k) == fp })
 }

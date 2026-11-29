@@ -99,6 +99,9 @@ type Config struct {
 	// Lock is [lock]: when the agent locks its vault by itself.
 	Lock LockConfig
 
+	// Hardware is [[hardware]]: the smartcards whose keys the agent offers.
+	Hardware []Hardware
+
 	// Tray is [tray]: what the tray does. The agent has no use for it.
 	Tray TrayConfig
 
@@ -147,6 +150,8 @@ type configDocument struct {
 	Tray     *traySection     `toml:"tray,omitempty"`
 
 	Profiles map[string]profileSection `toml:"profiles,omitempty"`
+
+	Hardware []hardwareSection `toml:"hardware,omitempty"`
 }
 
 type agentSection struct {
@@ -229,6 +234,8 @@ type configDocumentThemePreset struct {
 	Tray     *traySection     `toml:"tray,omitempty"`
 
 	Profiles map[string]profileSection `toml:"profiles,omitempty"`
+
+	Hardware []hardwareSection `toml:"hardware,omitempty"`
 }
 
 func toDocument(cfg Config) configDocument {
@@ -269,7 +276,7 @@ func toDocument(cfg Config) configDocument {
 		a.KeyPaths = []string{}
 	}
 	doc := configDocument{Agent: a, Log: logForFile(cfg.Log), Theme: cfg.Theme, Approval: approvalForFile(cfg.Approval), Lock: lockForFile(cfg.Lock), Tray: trayForFile(cfg.Tray),
-		Profiles: profilesForFile(cfg.Profiles)}
+		Profiles: profilesForFile(cfg.Profiles), Hardware: hardwareForFile(cfg.Hardware)}
 	if cfg.Profile != "" {
 		// Its vault is not [vault]'s.
 		doc.Vault = vaultSection{VaultPath: cfg.BaseVaultPath}
@@ -304,6 +311,7 @@ func (d configDocument) toPresetDocument(name string) configDocumentThemePreset 
 		Lock:     d.Lock,
 		Tray:     d.Tray,
 		Profiles: d.Profiles,
+		Hardware: d.Hardware,
 	}
 }
 
@@ -523,7 +531,13 @@ func documentToConfig(doc *configDocument) (Config, error) {
 		return Config{}, err
 	}
 
+	hardware, err := hardwareFromFile(doc.Hardware)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
+		Hardware:             hardware,
 		Profiles:             profiles,
 		Profile:              strings.TrimSpace(doc.Agent.Profile),
 		TrackUse:             doc.Agent.TrackUse == nil || *doc.Agent.TrackUse,

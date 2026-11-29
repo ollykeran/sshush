@@ -111,6 +111,9 @@ const (
 	OpWatch byte = 37
 	// OpInfo returns what the agent says of itself (see [Info]).
 	OpInfo byte = 38
+	// OpAddHardware adds a key that is in hardware (see package hw), which the
+	// agent protocol has no message for.
+	OpAddHardware byte = 39
 )
 
 // Reasons an operation failed. Callers compare with errors.Is rather than
@@ -132,6 +135,9 @@ var (
 	// ErrOtherVault means the vault is not the one it was, or is asked to be
 	// merged with: it was made, or its passphrase changed, elsewhere.
 	ErrOtherVault = errors.New("agent: the vaults are under different passphrases")
+
+	// ErrNoDevice means the agent's computer has no device to use the key with.
+	ErrNoDevice = errors.New("agent: the computer the agent runs on cannot use such a key")
 
 	ErrAgentInternal = errors.New("agent: operation failed")
 )
@@ -184,6 +190,7 @@ const (
 	StatusInternal        byte = 8
 	StatusRefused         byte = 9 // not for this client to ask
 	StatusOtherVault      byte = 10
+	StatusNoDevice        byte = 11
 )
 
 // DecodeOpResponse parses an op response body, returning its data or the
@@ -225,6 +232,8 @@ func errorForStatus(status byte) error {
 		return ErrRefused
 	case StatusOtherVault:
 		return ErrOtherVault
+	case StatusNoDevice:
+		return ErrNoDevice
 	default:
 		return ErrAgentInternal
 	}

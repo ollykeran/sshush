@@ -14,6 +14,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/platform/wincng"
 	"github.com/ollykeran/sshush/internal/transport"
@@ -49,6 +50,7 @@ type fake struct {
 	checksum           version.ChecksumResult
 	checksumErr        error
 	signErr            error
+	noDevice           string
 	running, probe     string // what wsl.exe says
 	elevated           bool
 	did                []string
@@ -128,6 +130,12 @@ func (f *fake) DisableService(name string) error              { f.note("disable"
 func (f *fake) StoredKeys() ([]ssh.PublicKey, error)          { return f.stored, f.storedErr }
 func (f *fake) ClosePageant() error                           { f.note("close pageant"); return nil }
 func (f *fake) Checksum() (version.ChecksumResult, error)     { return f.checksum, f.checksumErr }
+func (f *fake) Device(kind string) error {
+	if f.noDevice == kind {
+		return hw.ErrUnavailable
+	}
+	return nil
+}
 func (f *fake) PageantOwner() (transport.Peer, bool) {
 	if f.pageant == nil {
 		return transport.Peer{}, false
@@ -548,6 +556,25 @@ func TestDistroCanSetUp(t *testing.T) {
 	} {
 		if d := parseProbe("Ubuntu", probe); d.CanSetUp() != want {
 			t.Errorf("%q: CanSetUp = %v (%s)", probe, d.CanSetUp(), d.State())
+		}
+	}
+}
+
+func TestDevices(t *testing.T) {
+	for _, tc := range []struct {
+		id, missing string
+		hardware    []config.Hardware
+		want        Status
+	}{
+		{"hw.tpm", "", nil, OK},
+		{"hw.tpm", hw.KindTPM, nil, Skip},
+		{"hw.cards", hw.KindCard, nil, Skip},
+		{"hw.cards", hw.KindCard, []config.Hardware{{Auto: true}}, Warn},
+	} {
+		f, o := healthy(t)
+		f.noDevice, o.Config.Hardware = tc.missing, tc.hardware
+		if got, err := RunOne(context.Background(), o, tc.id); err != nil || got.Status != tc.want {
+			t.Errorf("%+v: %+v %v", tc, got, err)
 		}
 	}
 }

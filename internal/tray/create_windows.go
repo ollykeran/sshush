@@ -23,7 +23,13 @@ var createDialog struct {
 	suggested string // the path last suggested, replaced when the kind changes
 	created   string // the new key's path, once made
 	add       bool
+	busy      bool
+	err       error // how making it went
 }
+
+// wmCreateDone is posted once the key is made, or is not. It is made in the
+// background: one in hardware has Windows ask the user, over this dialog.
+const wmCreateDone = wmApp + 22
 
 var createDialogProc = windows.NewCallback(createProc)
 
@@ -33,7 +39,7 @@ var createDialogProc = windows.NewCallback(createProc)
 func promptCreateKey(owner uintptr, addLabel string) (path string, add bool, err error) {
 	createDialog.Lock()
 	defer createDialog.Unlock()
-	createDialog.addLabel, createDialog.created, createDialog.add = addLabel, "", false
+	createDialog.addLabel, createDialog.created, createDialog.add, createDialog.busy = addLabel, "", false, false
 	goruntime.LockOSThread()
 	defer goruntime.UnlockOSThread()
 	r, e := runTemplate(owner, createKeyTemplate(addLabel), createDialogProc)
@@ -82,10 +88,25 @@ func createProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		unthemeWindow(hwnd)
 		return 0
 
+	case wmCreateDone:
+		setCreateBusy(hwnd, false)
+		if err := createDialog.err; err != nil {
+			setText(control(hwnd, idError), describeCreateError(err))
+			procRedrawWindow.Call(control(hwnd, idError), 0, 0, rdwInvalidate|rdwErase)
+			procMessageBeep.Call(mbIconExclamation)
+			return 1
+		}
+		add, _, _ := procSendMessageW.Call(control(hwnd, idCreateAdd), bmGetCheck, 0, 0)
+		createDialog.add = add == 1
+		procEndDialog.Call(hwnd, idOK)
+		return 1
+
 	case wmCommand:
 		id, code := wParam&0xFFFF, (wParam>>16)&0xFFFF
 		switch {
 		case id == idCreateType && code == cbnSelChange:
+			setText(control(hwnd, idError), createHint(selectedChoice(hwnd)))
+			procRedrawWindow.Call(control(hwnd, idError), 0, 0, rdwInvalidate|rdwErase)
 			// Follow the kind with the suggested file name, unless the user
 			// has chosen their own.
 			path := control(hwnd, idCreatePath)
@@ -103,25 +124,36 @@ func createProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			}
 			return 1
 		case id == idOK:
-			path := utils.ExpandHomeDirectory(windowText(control(hwnd, idCreatePath)))
-			setText(control(hwnd, idError), "Creating…")
-			err := CreateKey(selectedChoice(hwnd), windowText(control(hwnd, idCreateComment)), path)
-			if err != nil {
-				setText(control(hwnd, idError), describeCreateError(err))
-				procRedrawWindow.Call(control(hwnd, idError), 0, 0, rdwInvalidate|rdwErase)
-				procMessageBeep.Call(mbIconExclamation)
+			if createDialog.busy {
 				return 1
 			}
-			add, _, _ := procSendMessageW.Call(control(hwnd, idCreateAdd), bmGetCheck, 0, 0)
-			createDialog.created, createDialog.add = path, add == 1
-			procEndDialog.Call(hwnd, idOK)
+			path := utils.ExpandHomeDirectory(windowText(control(hwnd, idCreatePath)))
+			choice, comment := selectedChoice(hwnd), windowText(control(hwnd, idCreateComment))
+			createDialog.created = path
+			setCreateBusy(hwnd, true)
+			setText(control(hwnd, idError), "Creating…")
+			go func() {
+				createDialog.err = CreateKey(choice, comment, path)
+				procPostMessageW.Call(hwnd, wmCreateDone, 0, 0)
+			}()
 			return 1
 		case id == idCancel:
+			if createDialog.busy {
+				return 1 // what is made would be lost
+			}
 			procEndDialog.Call(hwnd, idCancel)
 			return 1
 		}
 	}
 	return 0
+}
+
+// setCreateBusy has the dialog wait while a key is made, or no longer.
+func setCreateBusy(hwnd uintptr, busy bool) {
+	createDialog.busy = busy
+	for _, id := range []int{idCreateType, idCreateComment, idCreatePath, idCreateBrowse, idCreateAdd, idOK, idCancel} {
+		procEnableWindow.Call(control(hwnd, id), boolArg(!busy))
+	}
 }
 
 func selectedChoice(hwnd uintptr) int {

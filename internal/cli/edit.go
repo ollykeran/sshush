@@ -11,6 +11,7 @@ import (
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/editcomment"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/runtime"
@@ -225,7 +226,7 @@ func runEdit(cfg *config.Config, arg, editorFlag, commentFlag string, commentFla
 	}
 
 	if copyFlag {
-		block, marshalErr := ssh.MarshalPrivateKey(rawKey, comment)
+		block, marshalErr := hw.MarshalPrivateKey(rawKey, comment)
 		if marshalErr != nil {
 			return style.NewOutput().Error(fmt.Sprintf("marshal key: %v", marshalErr)).AsError()
 		}

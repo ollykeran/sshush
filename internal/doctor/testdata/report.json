@@ -52,6 +52,24 @@
       "detail": "no ~/.ssh/config, or nothing in it"
     },
     {
+      "id": "hw.fido",
+      "title": "Security keys",
+      "status": "ok",
+      "detail": "available"
+    },
+    {
+      "id": "hw.tpm",
+      "title": "TPM",
+      "status": "ok",
+      "detail": "available"
+    },
+    {
+      "id": "hw.cards",
+      "title": "Smartcards",
+      "status": "ok",
+      "detail": "available"
+    },
+    {
       "id": "binaries.checksum",
       "title": "Binary checksum",
       "status": "ok",

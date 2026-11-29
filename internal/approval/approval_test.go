@@ -337,3 +337,33 @@ func TestBroker_listenMakesAFrontEnd(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestDecide_touch(t *testing.T) {
+	local, forwarded := agent.Client{Via: agent.ViaPipe}, agent.Client{Via: agent.ViaForwarded}
+	for _, tc := range []struct {
+		mode   string
+		client agent.Client
+		policy agent.KeyPolicy
+		want   Decision
+	}{
+		{ModeEveryUse, local, agent.KeyPolicy{}, Allow},
+		{ModeNewApp, local, agent.KeyPolicy{}, Allow},
+		{ModeEveryUse, local, agent.KeyPolicy{Confirm: true}, AskAlways},
+		{ModeEveryUse, forwarded, agent.KeyPolicy{}, AskAlways},
+		{ModeNewApp, forwarded, agent.KeyPolicy{}, Ask},
+		{ModeOff, forwarded, agent.KeyPolicy{Forward: agent.ForwardDeny}, Deny},
+	} {
+		if got := Decide(tc.mode, agent.SignRequest{Client: tc.client, Policy: tc.policy, Touch: true}); got != tc.want {
+			t.Errorf("%+v: %v", tc, got)
+		}
+	}
+	// Only where it was asked for.
+	b := New(Options{Mode: ModeEveryUse})
+	if b.Approve(agent.SignRequest{Client: local, Held: true, Touch: true}) == nil {
+		t.Error("allowed without skip_touch")
+	}
+	b = New(Options{Mode: ModeEveryUse, SkipTouch: true})
+	if err := b.Approve(agent.SignRequest{Client: local, Held: true, Touch: true}); err != nil {
+		t.Errorf("with skip_touch: %v", err)
+	}
+}

@@ -20,6 +20,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/version"
 )
 
@@ -133,6 +134,9 @@ func Checks(o Options) []Check {
 		{ID: "ssh.config", Title: "ssh config", Run: e.sshConfig},
 		{ID: "ssh.too-many-keys", Title: "Number of keys", Run: e.tooManyKeys},
 		{ID: "keys.pending", Title: "Key files not loaded", Run: e.pendingKeys},
+		{ID: "hw.fido", Title: "Security keys", Run: e.device(hw.KindFIDO)},
+		{ID: "hw.tpm", Title: "TPM", Run: e.device(hw.KindTPM)},
+		{ID: "hw.cards", Title: "Smartcards", Run: e.device(hw.KindCard)},
 		{ID: "wsl.distros", Title: "WSL", Run: e.wslDistros, Asked: true},
 		{ID: "wsl.relay", Title: "Relay to Windows", Run: e.wslRelay},
 		{ID: "ide.vscode", Title: "VS Code", Run: e.vscode},

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ollykeran/sshush/internal/editcomment"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/style"
 	"github.com/ollykeran/sshush/internal/utils"
@@ -25,18 +26,32 @@ func newCreateCommand() *cobra.Command {
 	var comment string
 	var outputPath string
 	var force bool
+	var spec keys.Spec
+	var pin, hello bool
 
 	cmd := &cobra.Command{
-		Use:     "create <rsa|ecdsa|ed25519> [bits] -o <output-path>",
+		Use:     "create <rsa|ecdsa|ed25519|ed25519-sk|ecdsa-sk|ecdsa-tpm|rsa-tpm> [bits] -o <output-path>",
 		Example: "sshush create rsa 2048 -o ~/.ssh/id_rsa",
 		Short:   "Create a new SSH keypair",
-		Args:    cobra.RangeArgs(1, 2),
+		Long: "Create a new SSH keypair. The -sk types are made in a security key (FIDO2) and the -tpm types in this PC's TPM: " +
+			"those keys cannot be copied off the device or backed up, and the private key file only says how to use them.",
+		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			b, err := effectiveBitsForCreate(cmd, args, bits)
 			if err != nil {
 				return err
 			}
-			return runCreate(args[0], b, comment, outputPath, force)
+			if pin && hello {
+				return style.NewOutput().Error("a key has either --pin or --hello").AsError()
+			}
+			switch {
+			case pin:
+				spec.Protect = hw.ProtectPIN
+			case hello:
+				spec.Protect = hw.ProtectHello
+			}
+			spec.Type, spec.Bits, spec.Comment = args[0], b, comment
+			return runCreateSpec(spec, outputPath, force)
 		},
 	}
 
@@ -44,6 +59,11 @@ func newCreateCommand() *cobra.Command {
 	cmd.Flags().StringVarP(&comment, "comment", "C", keys.DefaultComment(), "Comment for the key pair")
 	cmd.Flags().StringVarP(&outputPath, "output", "o", "", "Private key output path (default ~/.ssh/id_<keytype>)")
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "Overwrite output file, if it exists")
+	cmd.Flags().BoolVar(&spec.Resident, "resident", false, "security keys: have the security key itself remember the key, so it can be used from another PC ('sshush import fido-resident')")
+	cmd.Flags().BoolVar(&spec.Verify, "verify-required", false, "security keys: require the security key's PIN, or a fingerprint, for each use")
+	cmd.Flags().StringVar(&spec.Application, "application", "", "security keys: what the key is for, starting with \"ssh:\" (default \"ssh:\")")
+	cmd.Flags().BoolVar(&pin, "pin", false, "TPM: choose a PIN, which Windows asks for at each use and the TPM checks")
+	cmd.Flags().BoolVar(&hello, "hello", false, "TPM: have sshush ask Windows Hello at each use (another of your programs could use the key without)")
 
 	return cmd
 }
@@ -61,6 +81,10 @@ func effectiveBitsForCreate(cmd *cobra.Command, args []string, flagBits int) (in
 	}
 	keyType := strings.ToLower(strings.TrimSpace(args[0]))
 	switch keyType {
+	case keys.TypeED25519SK, keys.TypeECDSASK, keys.TypeECDSATPM, keys.TypeRSATPM:
+		return 0, style.NewOutput().
+			Error("a key in hardware has no choice of size; remove the second argument").
+			AsError()
 	case "ed25519":
 		return 0, style.NewOutput().
 			Error("ed25519 has no key size; remove the second argument").
@@ -84,9 +108,18 @@ func effectiveBitsForCreate(cmd *cobra.Command, args []string, flagBits int) (in
 }
 
 func runCreate(keyType string, bits int, comment, outputPath string, force bool) error {
-	keyType = strings.ToLower(strings.TrimSpace(keyType))
-	if keyType != "ed25519" && keyType != "rsa" && keyType != "ecdsa" {
-		return style.NewOutput().Error("unsupported key type (use ed25519, rsa, or ecdsa)").AsError()
+	return runCreateSpec(keys.Spec{Type: keyType, Bits: bits, Comment: comment}, outputPath, force)
+}
+
+func runCreateSpec(spec keys.Spec, outputPath string, force bool) error {
+	spec.Type = strings.ToLower(strings.TrimSpace(spec.Type))
+	keyType, bits, comment := spec.Type, spec.Bits, spec.Comment
+	hardware := keys.IsHardwareType(keyType)
+	if keyType != "ed25519" && keyType != "rsa" && keyType != "ecdsa" && !hardware {
+		return style.NewOutput().Error("unsupported key type (use ed25519, rsa, ecdsa, ed25519-sk, ecdsa-sk, ecdsa-tpm or rsa-tpm)").AsError()
+	}
+	if err := spec.Check(); err != nil {
+		return style.NewOutput().Error(err.Error()).AsError()
 	}
 
 	if err := editcomment.Validate(comment); err != nil {
@@ -116,7 +149,7 @@ func runCreate(keyType string, bits int, comment, outputPath string, force bool)
 	}
 
 	if outputPath == "" {
-		outputPath = "~/.ssh/id_" + keyType
+		outputPath = "~/.ssh/" + keys.FileName(keyType)
 	}
 	outputPath = utils.ExpandHomeDirectory(outputPath)
 
@@ -129,7 +162,10 @@ func runCreate(keyType string, bits int, comment, outputPath string, force bool)
 		}
 	}
 
-	privPEM, pubAuth, err := keys.Generate(keyType, bits, comment)
+	if keys.IsSKType(keyType) {
+		style.NewOutput().Info("Follow Windows' prompt, and touch your security key.").PrintErr()
+	}
+	pubAuth, err := keys.CreatePair(spec, filepath.Dir(outputPath), filepath.Base(outputPath))
 	if err != nil {
 		out := style.NewOutput().Error(err.Error())
 		switch {
@@ -141,17 +177,9 @@ func runCreate(keyType string, bits int, comment, outputPath string, force bool)
 		return out.AsError()
 	}
 
-	dir := filepath.Dir(outputPath)
-	filename := filepath.Base(outputPath)
-	if err := keys.SavePair(dir, filename, privPEM, pubAuth); err != nil {
-		return style.NewOutput().Error(err.Error()).AsError()
-	}
-
 	fp := ""
-	if raw, err := ssh.ParseRawPrivateKey(privPEM); err == nil {
-		if signer, err := ssh.NewSignerFromKey(raw); err == nil {
-			fp = ssh.FingerprintSHA256(signer.PublicKey())
-		}
+	if pub, _, _, _, err := ssh.ParseAuthorizedKey(pubAuth); err == nil {
+		fp = ssh.FingerprintSHA256(pub)
 	}
 
 	out := style.NewOutput().
@@ -161,6 +189,9 @@ func runCreate(keyType string, bits int, comment, outputPath string, force bool)
 		Info("type:    " + keyType)
 	if fp != "" {
 		out.Info(fmt.Sprintf("fingerprint: %s", fp))
+	}
+	if hardware {
+		out.Warn(keys.BackupNote)
 	}
 	out.Print()
 	return nil

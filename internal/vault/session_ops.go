@@ -6,8 +6,8 @@ import (
 	"os"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/keys"
-	ssh "golang.org/x/crypto/ssh"
 )
 
 // This file is the vault's half of the agent seam: package agent owns the
@@ -136,7 +136,7 @@ func AddPrivateKeyFileWithPassphrase(s *agent.Session, path string, autoload boo
 	if !d.Encrypted && d.Format == keys.FormatOpenSSH {
 		return AddPrivateKeyFile(s, path, autoload)
 	}
-	block, err := ssh.MarshalPrivateKey(d.Raw, d.Comment)
+	block, err := hw.MarshalPrivateKey(d.Raw, d.Comment)
 	if err != nil {
 		return fmt.Errorf("vault: marshal key: %w", err)
 	}

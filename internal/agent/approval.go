@@ -71,6 +71,9 @@ type SignRequest struct {
 	// Held reports that the agent lists the key: nobody is asked about one
 	// that it does not.
 	Held bool
+	// Touch reports that the key is in a security key, which signs only when
+	// it is touched.
+	Touch bool
 }
 
 // Approver decides whether requests to sign go ahead; see package approval.
@@ -384,9 +387,12 @@ func (a *loggingAgent) approve(key ssh.PublicKey, data []byte) error {
 		}
 		return nil
 	}
+	if info, ok := a.hardware(r.KeyFP); ok {
+		r.Touch = info.Touch
+	}
 	r.Host, r.HostName = a.boundHost(data)
 	if keys, err := a.inner.List(); err == nil {
-		for _, k := range keys {
+		for _, k := range a.withCards(keys) {
 			if KeyFingerprint(k) == r.KeyFP {
 				r.Held, r.KeyComment = true, k.Comment
 				break

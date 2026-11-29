@@ -28,6 +28,9 @@ const (
 	WatchPassphrase = "passphrase-request"
 	// WatchCertExpiring: a loaded key's certificate expires soon.
 	WatchCertExpiring = "cert-expiring"
+	// WatchTouch: a key in hardware is about to be used, and waits for the
+	// user's touch, PIN or Windows Hello.
+	WatchTouch = "touch-request"
 )
 
 // WatchEvent is one thing that happened, as [OpWatch] tells of it.
@@ -39,6 +42,8 @@ type WatchEvent struct {
 	KeyFP      string     `json:"key,omitempty"`
 	KeyComment string     `json:"comment,omitempty"`
 	Expires    *time.Time `json:"expires,omitempty"`
+	// Detail is what is asked of the user, for WatchTouch.
+	Detail string `json:"detail,omitempty"`
 }
 
 // WatchPage answers an [OpWatch] request.

@@ -349,6 +349,8 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		label(idSetPageantCaption, ssEndEllipsis, ""),
 		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idSetCygwin, class: classButton, text: "Also answer Git Bash (Cygwin socket)"},
 		label(idSetCygwinCaption, ssEndEllipsis, ""),
+		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idSetCards, class: classButton, text: "Show smartcard certificates"},
+		label(idSetCardsCaption, ssEndEllipsis, ""),
 		label(idSetVaultHeader, ssEndEllipsis, "Vault"),
 		label(idSetVaultTitle, ssEndEllipsis, "Vault file"),
 		edit(idSetVaultPath),
@@ -876,6 +878,9 @@ func detailOf(s MainState, sel *vaultops.IdentityView) DetailView {
 	inVault := s.showsVault()
 	d := DetailView{Title: identityName(*sel), Fingerprint: sel.Fingerprint, PublicKey: authorizedLine(*sel)}
 	parts := []string{keyTypeLabel(*sel)}
+	if h := metaOf(s, sel).Hardware; h != nil {
+		parts = append(parts, h.String())
+	}
 	switch sel.Loaded {
 	case vaultops.LoadYes:
 		parts = append(parts, "loaded in the agent")

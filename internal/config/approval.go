@@ -18,6 +18,8 @@ type ApprovalConfig struct {
 	Method   string // "click" (the default) or "hello"
 	Remember string // "once", "15m", "1h" or "until-lock" (the default)
 	Headless string // "deny" (the default) or "allow"
+	// SkipTouch leaves asking about a security key's key to the security key.
+	SkipTouch bool
 }
 
 // DefaultApproval is what a config with no [approval] means.
@@ -28,6 +30,8 @@ type approvalSection struct {
 	Method   string `toml:"method,omitempty"`
 	Remember string `toml:"remember,omitempty"`
 	Headless string `toml:"headless,omitempty"`
+
+	SkipTouch bool `toml:"skip_touch,omitempty"`
 }
 
 // approvalExample is the generated config's commented-out [approval] header.
@@ -38,6 +42,7 @@ func approvalFromFile(s *approvalSection) (ApprovalConfig, error) {
 	if s == nil {
 		return cfg, nil
 	}
+	cfg.SkipTouch = s.SkipTouch
 	for _, f := range []struct {
 		name, value string
 		into        *string
@@ -69,7 +74,7 @@ func approvalForFile(cfg ApprovalConfig) *approvalSection {
 	if cfg == (ApprovalConfig{}) || cfg == DefaultApproval {
 		return nil
 	}
-	s := &approvalSection{}
+	s := &approvalSection{SkipTouch: cfg.SkipTouch}
 	for _, f := range []struct {
 		value, def string
 		into       *string

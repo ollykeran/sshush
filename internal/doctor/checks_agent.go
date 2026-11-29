@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/transport"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/version"
 	ssh "golang.org/x/crypto/ssh"
+	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
 // maxAuthTries is how many keys a server takes by default before it hangs up,
@@ -129,7 +132,12 @@ func (e *env) agentSign(context.Context) Result {
 	if len(a.Keys) == 0 {
 		return skip("no keys loaded")
 	}
-	k := a.Keys[0]
+	// Not one that would have to be touched.
+	i := slices.IndexFunc(a.Keys, func(k *sshagent.Key) bool { return !openssh.IsSKType(agent.BaseKey(k).Type()) })
+	if i < 0 {
+		return skip("every key is in a security key, which would have to be touched")
+	}
+	k := a.Keys[i]
 	if err := e.sys.Sign(e.SocketPath, k); err != nil {
 		return fail("could not sign with %s: %v", k.Comment, err)
 	}

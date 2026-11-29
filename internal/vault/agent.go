@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/kdf"
 	"github.com/ollykeran/sshush/internal/securemem"
 	ssh "golang.org/x/crypto/ssh"
@@ -208,7 +209,7 @@ func (a *VaultAgent) addKeyWithAutoload(key sshagent.AddedKey, autoload bool, ke
 func (a *VaultAgent) addKey(key sshagent.AddedKey, dest *agent.Destinations, autoload bool, keyFilepath string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	signer, err := ssh.NewSignerFromKey(key.PrivateKey)
+	signer, err := hw.NewSigner(key.PrivateKey)
 	if err != nil {
 		return fmt.Errorf("vault: create signer: %w", err)
 	}
@@ -223,6 +224,7 @@ func (a *VaultAgent) addKey(key sshagent.AddedKey, dest *agent.Destinations, aut
 			return err
 		}
 	}
+	key.PrivateKey = a.keepProtection(key.PrivateKey, fp)
 	plain, err := marshalPrivateKey(key.PrivateKey)
 	if err != nil {
 		return fmt.Errorf("vault: marshal private key: %w", err)
@@ -239,6 +241,7 @@ func (a *VaultAgent) addKey(key sshagent.AddedKey, dest *agent.Destinations, aut
 		Comment:       key.Comment,
 		Filepath:      keyFilepath,
 		Autoload:      autoload,
+		Hardware:      hardwareOf(key.PrivateKey),
 	}
 	// Adding a key again never takes away what must be asked before its use.
 	old, stored := a.identity(fp)
@@ -427,7 +430,7 @@ func (a *VaultAgent) signerForKey(key ssh.PublicKey) (ssh.Signer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("vault: unmarshal private key: %w", err)
 	}
-	signer, err := ssh.NewSignerFromKey(priv)
+	signer, err := hw.NewSigner(priv)
 	if err != nil {
 		return nil, fmt.Errorf("vault: create signer: %w", err)
 	}
@@ -443,7 +446,17 @@ func (a *VaultAgent) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error
 	if err != nil {
 		return nil, err
 	}
-	return signer.Sign(nil, data)
+	return a.signWith(signer, data, 0)
+}
+
+// signWith has signer sign. One whose key is in hardware waits for the user,
+// and it counts for nothing if the vault was locked in the meantime.
+func (a *VaultAgent) signWith(signer ssh.Signer, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
+	sig, err := agent.SignWithSigner(signer, data, flags)
+	if _, ok := hw.InfoOf(signer); ok && err == nil && a.Locked() {
+		return nil, errLocked
+	}
+	return sig, err
 }
 
 // Signers is not supported: we do not keep decrypted keys in memory.
@@ -465,20 +478,7 @@ func (a *VaultAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshagen
 	if err != nil {
 		return nil, err
 	}
-	var algorithm string
-	switch flags {
-	case sshagent.SignatureFlagRsaSha256:
-		algorithm = ssh.KeyAlgoRSASHA256
-	case sshagent.SignatureFlagRsaSha512:
-		algorithm = ssh.KeyAlgoRSASHA512
-	default:
-		return nil, fmt.Errorf("vault: unsupported signature flags: %d", flags)
-	}
-	algorithmSigner, ok := signer.(ssh.AlgorithmSigner)
-	if !ok {
-		return nil, fmt.Errorf("vault: key does not support non-default signature algorithm: %T", signer)
-	}
-	return algorithmSigner.SignWithAlgorithm(nil, data, algorithm)
+	return a.signWith(signer, data, flags)
 }
 
 // sessionLoad marks a non-autoload identity as visible in this session (until daemon restart).

@@ -70,16 +70,21 @@ func ParseKeyFromPathWithPassphrase(path string, ask keys.PassphraseFunc) (ssh.P
 	return signer.PublicKey(), parsed.Comment, raw, nil
 }
 
+// Adder is what keys are added to: an agent, or a [Session].
+type Adder interface {
+	Add(key sshagent.AddedKey) error
+}
+
 // AddKeyFromPath reads a private key from path and adds it to the keyring.
 // The fingerprint-to-filepath mapping is registered for later lookup.
-func AddKeyFromPath(keyring sshagent.Agent, path string) error {
+func AddKeyFromPath(keyring Adder, path string) error {
 	return AddKeyFromPathWithPassphrase(keyring, path, nil)
 }
 
 // AddKeyFromPathWithPassphrase is [AddKeyFromPath] for a file that may be
 // protected by a passphrase, which ask supplies. The agent only ever sees
 // the decrypted key, as with ssh-add, and is given the certificate beside it.
-func AddKeyFromPathWithPassphrase(keyring sshagent.Agent, path string, ask keys.PassphraseFunc) error {
+func AddKeyFromPathWithPassphrase(keyring Adder, path string, ask keys.PassphraseFunc) error {
 	_, err := addKeyAndCertificate(keyring, path, ask)
 	return err
 }
@@ -87,7 +92,7 @@ func AddKeyFromPathWithPassphrase(keyring sshagent.Agent, path string, ask keys.
 // addKeyAndCertificate adds the key file at path and the certificate beside
 // it, as ssh-add does. certErr is why there is one that was not added, which
 // does not keep the key out.
-func addKeyAndCertificate(keyring sshagent.Agent, path string, ask keys.PassphraseFunc) (certErr, err error) {
+func addKeyAndCertificate(keyring Adder, path string, ask keys.PassphraseFunc) (certErr, err error) {
 	pubKey, comment, key, err := ParseKeyFromPathWithPassphrase(path, ask)
 	if err != nil {
 		return nil, err
