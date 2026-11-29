@@ -154,6 +154,9 @@ func autoLockProc(hwnd, message, wParam, lParam uintptr) uintptr {
 	case wmWTSSessionChange:
 		switch wParam {
 		case wtsSessionLock, wtsConsoleDisconnect, wtsRemoteDisconnect:
+			if t != nil {
+				go t.revokeGrants()
+			}
 			if t != nil && t.lockPolicy().locksOn(EventSessionLock) {
 				go t.autoLock()
 			}
@@ -163,6 +166,9 @@ func autoLockProc(hwnd, message, wParam, lParam uintptr) uintptr {
 		// Locked before returning: Windows sleeps soon after this message
 		// is answered, and a lock started on another goroutine might not
 		// finish first.
+		if wParam == pbtAPMSuspend && t != nil {
+			t.revokeGrants()
+		}
 		if wParam == pbtAPMSuspend && t != nil && t.lockPolicy().locksOn(EventSuspend) {
 			t.autoLock()
 		}

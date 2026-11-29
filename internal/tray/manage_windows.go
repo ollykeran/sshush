@@ -562,6 +562,8 @@ func (w *mainWindow) command(id uint16) bool {
 		w.selectPage(pageActivity)
 	case idMainLogPanel, idLogShow:
 		w.setPanel(w.panel == nil)
+	case idMenuConfirm:
+		w.toggleConfirm()
 	case idMenuNotify:
 		w.toggleNotify()
 	case idVaultOpenFolder:
@@ -1081,7 +1083,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainRefresh,
 		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest,
-		idMainTabKeys, idMainTabVault, idMainTabActivity, idActOpenLog, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
+		idMainTabKeys, idMainTabVault, idMainTabActivity, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
 		content := textWidth(w.hwnd, windowText(control(w.hwnd, int(id))))
@@ -1210,6 +1212,11 @@ func (w *mainWindow) contextMenu(pos uintptr) {
 		notify = "Stop notifying when used"
 	}
 	item(idMenuNotify, notify, sel.Fingerprint != "")
+	confirm := "Require approval for each use"
+	if w.state.Policies[sel.Fingerprint].Confirm {
+		confirm = "Stop requiring approval for each use"
+	}
+	item(idMenuConfirm, confirm, w.state.Policies != nil && sel.Fingerprint != "" && !w.busy)
 	item(idMenuExportPPK, "Export as PPK…", a.ExportPPK)
 	if w.state.showsVault() {
 		sep()
