@@ -114,14 +114,14 @@ func ViewOf(s Snapshot, managed bool) View {
 // when the comment is empty.
 func keyItems(keys []*sshagent.Key) []KeyItem {
 	items := make([]KeyItem, 0, len(keys))
-	for _, k := range keys {
+	for _, k := range agent.WithoutCertificates(keys) {
 		name := k.Comment
 		if name == "" {
 			name = k.Format
 		}
 		item := KeyItem{Label: name + "  unparseable key"}
 		if pub, err := ssh.ParsePublicKey(k.Blob); err == nil {
-			item.Fingerprint = ssh.FingerprintSHA256(pub)
+			item.Fingerprint = agent.KeyFingerprint(pub)
 			item.Label = name + "  " + item.Fingerprint
 		}
 		items = append(items, item)

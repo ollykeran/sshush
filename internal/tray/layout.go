@@ -31,6 +31,8 @@ type layoutMetrics struct {
 	// pubLines is how many lines the public key wraps to at the details
 	// pane's width; 0 when nothing is selected.
 	pubLines int
+	// certLines is how many lines describe the key's certificate.
+	certLines int
 	// hidden holds the buttons not shown now, which give up their place in
 	// a row to the next.
 	hidden map[uint16]bool
@@ -38,29 +40,30 @@ type layoutMetrics struct {
 
 // Sizes at 96 DPI, after Windows' own: 32-pixel buttons, 16-pixel margins.
 const (
-	lyMargin     = 16
-	lyGap        = 8
-	lyButtonH    = 32
-	lyFieldH     = 26
-	lyLabelH     = 18
-	lyStateIcon  = 32
-	lyTitleH     = 28
-	lyDetailH    = 24
-	lyListMinW   = 280
-	lyListMaxW   = 460
-	lyDetailMinW = 340
-	lyLineH      = 18 // one line of the public key
-	lyPubMinLine = 2
-	lyPubMaxLine = 6
-	lyComboW     = 132
-	lyBodyMinH   = 360
-	lyRowH       = 24 // one of the Vault page's facts
-	lyRowLabelW  = 120
-	lyHeaderH    = 20  // a section's header on a card page
-	lyCardH      = 38  // a card: a title over a secondary line
-	lyCardBtnW   = 120 // the narrowest card button, after Fluent's
-	lySectionGap = 12
-	lyCheckH     = 20 // a check box with a caption line under it, on the Settings page
+	lyMargin      = 16
+	lyGap         = 8
+	lyButtonH     = 32
+	lyFieldH      = 26
+	lyLabelH      = 18
+	lyStateIcon   = 32
+	lyTitleH      = 28
+	lyDetailH     = 24
+	lyListMinW    = 280
+	lyListMaxW    = 460
+	lyDetailMinW  = 340
+	lyLineH       = 18 // one line of the public key
+	lyPubMinLine  = 2
+	lyPubMaxLine  = 6
+	lyCertMaxLine = 5
+	lyComboW      = 132
+	lyBodyMinH    = 426
+	lyRowH        = 24 // one of the Vault page's facts
+	lyRowLabelW   = 120
+	lyHeaderH     = 20  // a section's header on a card page
+	lyCardH       = 38  // a card: a title over a secondary line
+	lyCardBtnW    = 120 // the narrowest card button, after Fluent's
+	lySectionGap  = 12
+	lyCheckH      = 20 // a check box with a caption line under it, on the Settings page
 )
 
 // vaultCardButtons are the Vault page's card buttons, which share one width.
@@ -234,13 +237,16 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	// The public key's field is as tall as the key wraps to, up to a limit
 	// and as room allows; past that it scrolls.
 	rows := detailButtonRows(dw, gap, nat, m.hidden)
-	fixed := (y - bodyY) + 2*(s(lyLabelH)+s(4)+s(12)) + max(s(lyFieldH), btnH) + s(8) +
+	fixed := (y - bodyY) + s(lyLabelH) + s(4) + s(12) + s(8) + 2*(s(lyLabelH)+s(4)+s(12)) + max(s(lyFieldH), btnH) + s(8) +
 		s(lyLabelH) + s(4) + max(s(lyLabelH), btnH) + s(lyMargin) + rows*btnH + (rows-1)*gap
 	room := (bodyH - fixed) / s(lyLineH)
-	lines := max(min(m.pubLines, lyPubMaxLine, room), lyPubMinLine)
+	// The certificate's has what the public key's shortest leaves.
+	certLines := max(min(m.certLines, lyCertMaxLine, room-lyPubMinLine), 1)
+	lines := max(min(m.pubLines, lyPubMaxLine, room-certLines), lyPubMinLine)
 
 	field(idMainFpLabel, idMainFp, idMainCopyFp, s(lyFieldH))
 	field(idMainPubLabel, idMainPub, idMainCopyPub, s(lyLineH)*lines+s(8))
+	field(idMainCertLabel, idMainCert, idMainAttachCert, s(lyLineH)*certLines+s(8))
 	// Where the key came from, with a button to show it in Explorer level
 	// with it, at the right as the Copy buttons are.
 	out[idMainFromLabel] = box{dx, y, dw, s(lyLabelH)}

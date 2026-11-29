@@ -50,7 +50,7 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 | --- | --- |
 | `eval $(sshush)` or `sshush start` | start daemon, export `SSH_AUTH_SOCK` |
 | `sshush stop` | stop daemon |
-| `sshush list` / `add` / `remove` | manage loaded keys |
+| `sshush list` / `add` / `remove` | manage loaded keys (`list -v` shows certificates and constraints; `add --cert` attaches a certificate) |
 | `sshush reload` | match agent to `config.toml` |
 | `sshush tui` | interactive UI |
 | `sshush create` / `edit` / `export` / `find` | key file operations |

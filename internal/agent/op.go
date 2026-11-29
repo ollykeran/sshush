@@ -85,6 +85,13 @@ const (
 	OpLockPolicy byte = 26
 	// OpVersion returns the version of the sshushd that answers.
 	OpVersion byte = 27
+	// OpSetCertificate attaches a certificate, the whole payload, to the key
+	// it is for, replacing one from the same CA.
+	OpSetCertificate byte = 28
+	// OpPersistConstraints has a vault keep a key's destination constraints,
+	// and OpKeyConstraints lists those of all keys (see [Destinations]).
+	OpPersistConstraints byte = 29
+	OpKeyConstraints     byte = 30
 )
 
 // Reasons an operation failed. Callers compare with errors.Is rather than

@@ -18,7 +18,6 @@ import (
 	"github.com/ollykeran/sshush/internal/audit"
 	"github.com/ollykeran/sshush/internal/style"
 	"github.com/spf13/cobra"
-	ssh "golang.org/x/crypto/ssh"
 )
 
 func newApproveCommand() *cobra.Command {
@@ -308,8 +307,8 @@ func runPolicy(cmd *cobra.Command, args []string) error {
 	}
 	found := 0
 	fp := ""
-	for _, k := range keys {
-		kfp := ssh.FingerprintSHA256(k)
+	for _, k := range agent.WithoutCertificates(keys) {
+		kfp := agent.KeyFingerprint(k)
 		if len(args) == 1 && args[0] != kfp && args[0] != k.Comment {
 			continue
 		}

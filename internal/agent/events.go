@@ -28,6 +28,8 @@ const (
 	EventLogLevel  = "log-level"
 	EventApproval  = "approval"   // a request to sign answered, or grants revoked
 	EventKeyPolicy = "key-policy" // what must be asked before a key is used
+	// EventCertExpired is a certificate dropped because it has expired.
+	EventCertExpired = "cert-expired"
 )
 
 // Results, for [Event.Result].
@@ -59,7 +61,8 @@ type Event struct {
 	Client
 	KeyFP      string        `json:"key,omitempty"`
 	KeyComment string        `json:"comment,omitempty"`
-	Host       string        `json:"host,omitempty"` // host key fingerprint, when session-bind gave one
+	Host       string        `json:"host,omitempty"`      // host key fingerprint, when session-bind gave one
+	HostName   string        `json:"host_name,omitempty"` // what known_hosts calls it
 	Flags      uint32        `json:"flags,omitempty"`
 	Result     string        `json:"result"`
 	Err        string        `json:"error,omitempty"`

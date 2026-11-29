@@ -181,6 +181,7 @@ func TestExtension_Query(t *testing.T) {
 	want := []string{
 		ExtensionQuery,
 		agent.ExtensionOp,
+		agent.ExtensionSessionBind,
 	}
 	if len(names) != len(want) {
 		t.Fatalf("query names: want %v, got %v", want, names)
@@ -197,7 +198,7 @@ func TestExtension_Query(t *testing.T) {
 }
 
 // TestVaultAgent_AddRejectsUnsupportedConstraints verifies Add fails closed on
-// extension constraints and on certificates.
+// extension constraints it does not know and on certificates that are none.
 func TestVaultAgent_AddRejectsUnsupportedConstraints(t *testing.T) {
 	va, _, _ := newUnlockedVaultAgent(t)
 

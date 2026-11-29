@@ -42,6 +42,13 @@ func StopAgent() error {
 	return err
 }
 
+// pageantServes reports what of Pageant the running agent answers on. A var so
+// tests can say.
+var pageantServes = func() (window, pipe bool) {
+	_, window = pageant.OwnerPID()
+	return window && !pageantHeldByOther(), pageant.PipeServed()
+}
+
 // pageantHeldByOther reports whether some program other than the running
 // agent has the Pageant window, so the agent cannot answer as Pageant. A var
 // so tests can say either.

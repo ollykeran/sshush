@@ -2,15 +2,19 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/style"
 	"github.com/spf13/cobra"
+	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
 func newListCommand() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "list",
 		Short:   "List keys in the running agent",
 		Example: "sshush list",
@@ -18,6 +22,8 @@ func newListCommand() *cobra.Command {
 		Args:    argsNoneOrHelp,
 		RunE:    runList,
 	}
+	cmd.Flags().BoolP("verbose", "v", false, "also show certificates, and the destinations keys are constrained to")
+	return cmd
 }
 
 func runList(cmd *cobra.Command, _ []string) error {
@@ -41,5 +47,33 @@ func runList(cmd *cobra.Command, _ []string) error {
 		}
 		return fmt.Errorf("cli: list keys from socket: %w", err)
 	}
+	if verbose, _ := cmd.Flags().GetBool("verbose"); verbose {
+		// An agent that is older, or not sshush's, keeps none it would tell of.
+		constraints, _ := session.KeyConstraints()
+		return listVerboseTo(keys, constraints, os.Stdout)
+	}
 	return ListKeysSnapshotTo(keys, os.Stdout)
+}
+
+// listVerboseTo writes keys to w, and under each what its certificate says or
+// where it may be used.
+func listVerboseTo(keys []*sshagent.Key, constraints map[string][]string, w io.Writer) error {
+	if len(keys) == 0 {
+		return ListKeysSnapshotTo(keys, w)
+	}
+	out := style.NewOutput()
+	for _, key := range keys {
+		fp := agent.KeyFingerprint(key)
+		out.Add(style.Highlight(fmt.Sprintf("%s  %s  %s", key.Type(), fp, key.Comment)))
+		if cert := agent.CertOf(key); cert != nil {
+			for _, line := range agent.CertLines(cert, time.Now()) {
+				out.Add("    " + line)
+			}
+		}
+		if to := constraints[fp]; len(to) > 0 {
+			out.Add("    Only for: " + strings.Join(to, ", "))
+		}
+	}
+	out.PrintTo(w)
+	return nil
 }

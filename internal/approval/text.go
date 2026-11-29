@@ -47,6 +47,9 @@ func Lines(r agent.ApprovalRequest) []string {
 	if r.Via == agent.ViaForwarded && r.Remote != "" {
 		lines = append(lines, "Forwarded to host: "+audit.Clean(r.Remote))
 	}
+	if r.HostName != "" {
+		lines = append(lines, "For: "+audit.Clean(r.HostName))
+	}
 	if r.Host != "" {
 		lines = append(lines, "Host key: "+r.Host)
 	}

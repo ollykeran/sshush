@@ -58,7 +58,7 @@ func runRemove(cmd *cobra.Command, args []string) error {
 		}
 		matched := false
 		for _, key := range before {
-			fp := ssh.FingerprintSHA256(key)
+			fp := agent.KeyFingerprint(key)
 			if key.Comment == arg || fp == arg {
 				wantFP[fp] = true
 				matched = true
@@ -69,8 +69,9 @@ func runRemove(cmd *cobra.Command, args []string) error {
 		}
 	}
 	for _, key := range before {
-		if wantFP[ssh.FingerprintSHA256(key)] {
-			if _, err := session.RemoveByFingerprint(ssh.FingerprintSHA256(key)); err != nil {
+		if fp := agent.KeyFingerprint(key); wantFP[fp] {
+			delete(wantFP, fp) // its certificates go with it
+			if _, err := session.RemoveByFingerprint(fp); err != nil {
 				return style.NewOutput().Error(fmt.Sprintf("remove %s: %v", key.Comment, err)).AsError()
 			}
 		}

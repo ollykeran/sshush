@@ -23,6 +23,12 @@ jobs:
       - run: go test ./internal/doctor -run TestServiceFix -count=1 -v
         env:
           SSHUSH_TEST_SSH_AGENT_SERVICE: "1"
+      # PuTTY's plink signs in through Pageant's pipe, which pins the pipe's
+      # name to what a real PuTTY looks for.
+      - run: choco install putty.portable -y --no-progress
+      - run: go test ./internal/pageant -run TestServePipe_plink -count=1 -v
+        env:
+          SSHUSH_TEST_PLINK: "1"
 
   # An sshush inside a WSL distro, with [agent].type = "windows", against
   # sshush.exe and sshushd.exe on the runner itself: the relay across the real

@@ -142,7 +142,7 @@ func TestWithClient_recordsNoSecrets(t *testing.T) {
 		_, _ = a.Extension(ExtensionOp, EncodeOpRequest(op, append(append([]byte{}, passphrase...), data...)))
 	}
 	_, _ = a.Extension("other@example.com", data)
-	_, _ = a.Extension(extensionSessionBind, data)
+	_, _ = a.Extension(ExtensionSessionBind, data)
 
 	var all bytes.Buffer
 	if err := json.NewEncoder(&all).Encode(sink.events); err != nil {
@@ -249,18 +249,18 @@ func TestSessionBind(t *testing.T) {
 	sink := &memorySink{}
 	a := WithClient(sshagent.NewKeyring().(sshagent.ExtendedAgent), Client{Via: ViaPipe, Exe: "sshush"}, sink)
 
-	_, _ = a.Extension(extensionSessionBind, bindRequest(t, host, []byte("forged"), false))
+	_, _ = a.Extension(ExtensionSessionBind, bindRequest(t, host, []byte("forged"), false))
 	_, _ = a.Sign(signer.PublicKey(), nil)
 	if e := sink.last(t); e.Host != "" {
 		t.Errorf("a host its key did not sign for was recorded: %+v", e)
 	}
-	_, _ = a.Extension(extensionSessionBind, bindRequest(t, host, []byte("session"), false))
+	_, _ = a.Extension(ExtensionSessionBind, bindRequest(t, host, []byte("session"), false))
 	_, _ = a.Sign(signer.PublicKey(), nil)
 	if e := sink.last(t); e.Host != fp || e.Via != ViaPipe {
 		t.Errorf("bound: %+v", e)
 	}
-	_, _ = a.Extension(extensionSessionBind, bindRequest(t, host, []byte("session"), true))
-	_, _ = a.Extension(extensionSessionBind, bindRequest(t, host, []byte("session"), false))
+	_, _ = a.Extension(ExtensionSessionBind, bindRequest(t, host, []byte("session"), true))
+	_, _ = a.Extension(ExtensionSessionBind, bindRequest(t, host, []byte("session"), false))
 	_, _ = a.Sign(signer.PublicKey(), nil)
 	if e := sink.last(t); e.Via != ViaForwarded || e.Remote != fp {
 		t.Errorf("forwarded: %+v", e)

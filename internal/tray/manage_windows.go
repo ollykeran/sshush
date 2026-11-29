@@ -550,6 +550,8 @@ func (w *mainWindow) command(id uint16) bool {
 		w.copyFingerprint()
 	case idMainCopyPub:
 		w.copyPublicKey()
+	case idMainAttachCert:
+		w.attachCertificate()
 	case idMainSelftest:
 		w.selftest()
 	case idMainDoctor:
@@ -865,6 +867,7 @@ func (w *mainWindow) actions() MainActions {
 
 // detailControls are hidden while no key is selected.
 var detailControls = []uint16{idMainFpLabel, idMainFp, idMainCopyFp, idMainPubLabel, idMainPub, idMainCopyPub,
+	idMainCertLabel, idMainCert, idMainAttachCert,
 	idMainFromLabel, idMainFrom, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove}
 
 // updateButtons enables what the state and selection allow, fills the
@@ -895,6 +898,7 @@ func (w *mainWindow) updateButtons() {
 	enable(idMainRename, a.Rename)
 	enable(idMainCopyFp, a.Copy)
 	enable(idMainCopyPub, a.Copy)
+	enable(idMainAttachCert, a.AttachCert)
 	if a.Autoload {
 		setText(control(w.hwnd, idMainAutoload), autoloadLabel(a.AutoloadOn))
 	}
@@ -945,6 +949,7 @@ func (w *mainWindow) updateButtons() {
 	setText(control(w.hwnd, idMainDetailSub), w.detail.Sub)
 	setText(control(w.hwnd, idMainFp), w.detail.Fingerprint)
 	setText(control(w.hwnd, idMainPub), w.detail.PublicKey)
+	setText(control(w.hwnd, idMainCert), strings.Join(w.detail.Certificate, "\r\n"))
 	setText(control(w.hwnd, idMainFrom), w.detail.From)
 	for _, id := range detailControls {
 		onKeys(id, !w.detail.Empty)
@@ -1071,7 +1076,7 @@ func isVaultRowLabel(id uint16) bool {
 func (w *mainWindow) layout() {
 	var cr [4]int32
 	procGetClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&cr)))
-	m := layoutMetrics{dpi: w.ui.dpi, natural: w.naturalWidths(), hidden: w.hidden}
+	m := layoutMetrics{dpi: w.ui.dpi, natural: w.naturalWidths(), hidden: w.hidden, certLines: len(w.detail.Certificate)}
 	// The public key's field is as tall as the key wraps to. The field
 	// breaks the line after the key's type, and the rest, one long word,
 	// wherever it reaches the edge.
@@ -1112,7 +1117,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	pad, iconW, minW := scale(buttonPad, w.ui.dpi), scale(glyphPixels+glyphGap, w.ui.dpi), scale(buttonMinWidth, w.ui.dpi)
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainRefresh,
-		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idSetWizard, idSetWSL,
+		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idSetWizard, idSetWSL,
 		idMainTabKeys, idMainTabVault, idMainTabActivity, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
@@ -1236,6 +1241,7 @@ func (w *mainWindow) contextMenu(pos uintptr) {
 	if w.state.showsVault() {
 		item(idMainAutoload, strings.ReplaceAll(autoloadLabel(a.AutoloadOn), "&", ""), a.Autoload)
 	}
+	item(idMainAttachCert, "Attach certificate…", a.AttachCert)
 	item(idMainRename, "Rename…\tF2", a.Rename)
 	notify := "Notify when used"
 	if w.t.notifyPolicy().Marked[sel.Fingerprint] {
@@ -1256,6 +1262,25 @@ func (w *mainWindow) contextMenu(pos uintptr) {
 	if cmd != 0 {
 		w.command(uint16(cmd))
 	}
+}
+
+// attachCertificate asks for a certificate file and gives it to the selected key.
+func (w *mainWindow) attachCertificate() {
+	sel := w.selected()
+	if sel == nil || !w.actions().AttachCert {
+		return
+	}
+	id, hwnd, socketPath := *sel, w.hwnd, w.t.environment().SocketPath
+	w.run("Waiting for a certificate file…", func() opResult {
+		path, err := pickCertificate(hwnd)
+		if errors.Is(err, errCancelled) {
+			return opResult{}
+		}
+		if err != nil {
+			return opResult{err: err}
+		}
+		return done("Attached the certificate to "+identityName(id)+".", AttachCertificate(socketPath, path, id.Fingerprint))
+	})
 }
 
 // The actions. Each checks it is allowed now, since a key press or double

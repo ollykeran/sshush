@@ -58,7 +58,13 @@ func AddKeys(socketPath string, paths []string, ask AskKeyPassphrase) (added int
 func addKey(s *agent.Session, inVault bool, path string, ask AskKeyPassphrase) error {
 	pass := keyPassphrase(ask)
 	if inVault {
-		return vault.AddPrivateKeyFileWithPassphrase(s, path, true, pass)
+		if err := vault.AddPrivateKeyFileWithPassphrase(s, path, true, pass); err != nil {
+			return err
+		}
+		if _, err := s.AttachCertificateBeside(path); err != nil {
+			return fmt.Errorf("the key was added, but not its certificate: %w", err)
+		}
+		return nil
 	}
 	return s.AddKeyFromPathWithPassphrase(path, pass)
 }
@@ -94,6 +100,31 @@ func describeAddError(err error) string {
 		return "the vault is locked; unlock it first"
 	}
 	return err.Error()
+}
+
+// AttachCertificate gives the key with fingerprint the certificate in the file
+// at path, replacing one it has from the same CA.
+func AttachCertificate(socketPath, path, fingerprint string) error {
+	cert, err := agent.ReadCertificate(path)
+	if err != nil {
+		return err
+	}
+	if agent.KeyFingerprint(cert) != fingerprint {
+		return errors.New("that certificate is for another key")
+	}
+	if err := agent.CheckCertificate(cert, cert.Key); err != nil {
+		return err
+	}
+	s, err := agent.Open(socketPath)
+	if err != nil {
+		return fmt.Errorf("the agent is not running: %w", err)
+	}
+	defer s.Close()
+	err = s.SetCertificate(cert)
+	if errors.Is(err, agent.ErrOpUnknown) || errors.Is(err, agent.ErrOpUnsupported) {
+		return errors.New("the running agent is too old to attach certificates; restart it")
+	}
+	return err
 }
 
 // UnloadKey takes the key with fingerprint out of the running agent and

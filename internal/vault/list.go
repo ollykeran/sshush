@@ -14,6 +14,16 @@ type IdentityInfo struct {
 	Autoload    bool
 	Filepath    string
 	PublicKey   []byte // wire-format public key, as an agent lists it
+	// Certificates are the key's, in wire format.
+	Certificates [][]byte
+}
+
+func (id Identity) certBlobs() [][]byte {
+	var out [][]byte
+	for _, c := range id.Certificates {
+		out = append(out, c.Blob)
+	}
+	return out
 }
 
 // ListIdentities returns all identities in the vault with metadata.
@@ -29,6 +39,8 @@ func ListIdentities(store *VaultStore) ([]IdentityInfo, error) {
 			Autoload:    id.Autoload,
 			Filepath:    id.Filepath,
 			PublicKey:   id.PublicKey,
+
+			Certificates: id.certBlobs(),
 		})
 	}
 	return out, nil
@@ -117,6 +129,12 @@ type wireIdentity struct {
 	Rest        []byte `ssh:"rest"`
 }
 
+// wireCerts follows wireIdentity in a record: the key's certificates.
+type wireCerts struct {
+	Count uint32
+	Rest  []byte `ssh:"rest"`
+}
+
 // encodeListing builds the list-identities response data.
 func encodeListing(l Listing) []byte {
 	out := ssh.Marshal(wireListing{VaultPath: l.VaultPath, Count: uint32(len(l.Identities))})
@@ -128,6 +146,10 @@ func encodeListing(l Listing) []byte {
 			Filepath:    id.Filepath,
 			Autoload:    id.Autoload,
 		})
+		record = append(record, ssh.Marshal(wireCerts{Count: uint32(len(id.Certificates))})...)
+		for _, c := range id.Certificates {
+			record = append(record, ssh.Marshal(wireRecord{Record: c})...)
+		}
 		out = append(out, ssh.Marshal(wireRecord{Record: record})...)
 	}
 	return append(out, ssh.Marshal(wireInfo{
@@ -156,6 +178,18 @@ func decodeListing(data []byte) (Listing, error) {
 		if err := ssh.Unmarshal(rec.Record, &id); err != nil {
 			return Listing{}, fmt.Errorf("vault: list-identities: parse identity %d of %d: %w", i+1, head.Count, err)
 		}
+		// An older daemon sends no certificates.
+		var certs [][]byte
+		var n wireCerts
+		if len(id.Rest) > 0 && ssh.Unmarshal(id.Rest, &n) == nil {
+			for c := n.Rest; uint32(len(certs)) < n.Count; {
+				var r wireRecord
+				if ssh.Unmarshal(c, &r) != nil {
+					break
+				}
+				certs, c = append(certs, r.Record), r.Rest
+			}
+		}
 		l.Identities = append(l.Identities, IdentityInfo{
 			Fingerprint: id.Fingerprint,
 			Comment:     id.Comment,
@@ -163,6 +197,8 @@ func decodeListing(data []byte) (Listing, error) {
 			Autoload:    id.Autoload,
 			Filepath:    id.Filepath,
 			PublicKey:   id.PublicKey,
+
+			Certificates: certs,
 		})
 	}
 	// What follows the records is optional: an older daemon sends nothing,

@@ -118,23 +118,24 @@ func (s *Session) AddKeyFromPath(path string) error {
 	return AddKeyFromPath(s.client, path)
 }
 
-// RemoveByFingerprint removes the key with the given SHA256 fingerprint and
-// reports whether one was removed. A fingerprint the agent does not hold returns
+// RemoveByFingerprint removes the key with the given SHA256 fingerprint, and
+// its certificates, and reports whether one was removed. A fingerprint the agent does not hold returns
 // (false, nil): callers distinguish "nothing to remove" from a failure.
 func (s *Session) RemoveByFingerprint(fingerprint string) (bool, error) {
 	keys, err := s.client.List()
 	if err != nil {
 		return false, fmt.Errorf("agent: list keys: %w", err)
 	}
+	found := false
 	for _, key := range keys {
-		if ssh.FingerprintSHA256(key) == fingerprint {
+		if KeyFingerprint(key) == fingerprint {
 			if err := s.client.Remove(key); err != nil {
-				return false, fmt.Errorf("agent: remove key: %w", err)
+				return found, fmt.Errorf("agent: remove key: %w", err)
 			}
-			return true, nil
+			found = true
 		}
 	}
-	return false, nil
+	return found, nil
 }
 
 // AddKeyFromPathWithPassphrase is [Session.AddKeyFromPath] for a file that may

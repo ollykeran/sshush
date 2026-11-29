@@ -118,8 +118,7 @@ WinSCP and PuTTY need nothing more: they use Pageant whenever it is there.
 Some limits:
 - **Only one program can be Pageant at a time.** If PuTTY's own Pageant, KeeAgent, or gpg-agent with PuTTY support is already running when the agent starts, sshush leaves it alone and says so on the Settings page. Quit the other one and restart the agent to take over.
 - **Only you can use it.** Requests from another account are ignored.
-- **Requests and replies are limited to 8 KiB,** the most a PuTTY-family program has room for. That covers dozens of keys; an agent with too many keys to list in that space answers with a failure.
-- **Only the window is served,** not Pageant's newer named pipe. PuTTY 0.75 and later try the pipe first and then use the window.
+- **Through the window, requests and replies are limited to 8 KiB,** the most a PuTTY-family program has room for. That covers dozens of keys; an agent with too many keys to list in that space answers with a failure. PuTTY 0.75 and later use Pageant's named pipe instead, which the agent serves too and which has no such limit. The Settings page shows which of the two it answers on.
 
 To bring your `.ppk` files over, run `sshush import pageant` or use **Add › Import from PuTTY / Pageant…** in the tray. sshush also reads `.ppk` files directly, so they can go in `[agent].key_paths`. To move keys out of Windows' own `ssh-agent` service, use `sshush import windows-agent`. See [Key files](key-files.md#importing-from-other-agents).
 

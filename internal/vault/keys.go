@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ollykeran/sshush/internal/agent"
 	ssh "golang.org/x/crypto/ssh"
 )
 
@@ -47,6 +48,7 @@ func unmarshalPrivateKey(seed []byte, keyType string) (interface{}, error) {
 }
 
 // fingerprint returns a stable identifier for the public key (e.g. for vault identity key).
+// A certificate has that of its key.
 func fingerprint(pub ssh.PublicKey) string {
-	return ssh.FingerprintSHA256(pub)
+	return agent.KeyFingerprint(pub)
 }

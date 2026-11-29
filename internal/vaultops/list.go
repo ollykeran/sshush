@@ -39,6 +39,8 @@ type IdentityView struct {
 	// agent could not load without its passphrase: it is waiting to be
 	// unlocked. Filepath is the file.
 	NeedsPassphrase bool
+	// Certificates are the key's, in wire format.
+	Certificates [][]byte
 }
 
 // ListResult is the vault's contents plus the context needed to render them.
@@ -119,6 +121,8 @@ func List(env Env) (ListResult, error) {
 			Autoload:    id.Autoload,
 			Loaded:      LoadUnknown,
 			PublicKey:   id.PublicKey,
+
+			Certificates: id.Certificates,
 		}
 		if haveAgent {
 			view.Loaded = LoadNo

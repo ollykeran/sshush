@@ -197,7 +197,7 @@ func (s *ExportScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		rows := make([]table.Row, len(msg.keys))
 		for i, k := range msg.keys {
-			rows[i] = table.Row{k.Type(), ssh.FingerprintSHA256(k), k.Comment}
+			rows[i] = table.Row{k.Type(), agent.KeyFingerprint(k), k.Comment}
 		}
 		s.agentKeys.SetRows(rows)
 		s.showAgent = true

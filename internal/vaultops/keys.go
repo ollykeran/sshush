@@ -33,6 +33,8 @@ func Add(env Env, paths []string, autoload bool) (AddResult, error) {
 		if err := vault.AddPrivateKeyFileWithPassphrase(c.session, path, autoload, env.AskKeyPassphrase); err != nil {
 			return res, c.describe(err, path)
 		}
+		// Its certificate, where there is one. The key is in either way.
+		_, _ = c.session.AttachCertificateBeside(path)
 		res.Added = append(res.Added, path)
 	}
 	res.After = c.agentKeys()

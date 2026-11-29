@@ -9,6 +9,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/audit"
+	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
 // The Activity page shows what the agent was asked to do, as its log says,
@@ -28,12 +29,13 @@ const (
 	idActAsk
 	idActAskHello
 	idActGrants
+	idActNotifyCert
 )
 
 // activityPage holds every control on the Activity page.
 var activityPage = func() map[uint16]bool {
 	m := map[uint16]bool{}
-	for id := uint16(idActFilterLabel); id <= idActGrants; id++ {
+	for id := uint16(idActFilterLabel); id <= idActNotifyCert; id++ {
 		m[id] = true
 	}
 	return m
@@ -54,7 +56,7 @@ func activityRow(e agent.Event) []string {
 			result += ": " + audit.Clean(strings.TrimPrefix(e.Err, "agent: "))
 		}
 	}
-	return []string{e.Time.Local().Format("02 Jan 15:04:05"), audit.App(e), requestLabel(e), audit.Key(e), e.Host, result}
+	return []string{e.Time.Local().Format("02 Jan 15:04:05"), audit.App(e), requestLabel(e), audit.Key(e), audit.Host(e), result}
 }
 
 // requestLabel names what was asked for.
@@ -193,6 +195,8 @@ type NotifyPolicy struct {
 	MarkedOnly bool
 	// Marked holds the fingerprints of the keys marked "Notify when used".
 	Marked map[string]bool
+	// CertExpiry says so before a loaded key's certificate expires.
+	CertExpiry bool
 }
 
 // wants reports whether e is to be notified of.
@@ -214,7 +218,7 @@ func (p NotifyPolicy) toggled(fp string) NotifyPolicy {
 	return p
 }
 
-// encode is the policy as it is kept in the registry: a line of two flags,
+// encode is the policy as it is kept in the registry: a line of three flags,
 // then the marked keys, a line each.
 func (p NotifyPolicy) encode() []byte {
 	flag := func(on bool) string {
@@ -223,7 +227,7 @@ func (p NotifyPolicy) encode() []byte {
 		}
 		return "0"
 	}
-	lines := append([]string{flag(p.On) + flag(p.MarkedOnly)}, slices.Sorted(maps.Keys(p.Marked))...)
+	lines := append([]string{flag(p.On) + flag(p.MarkedOnly) + flag(p.CertExpiry)}, slices.Sorted(maps.Keys(p.Marked))...)
 	return []byte(strings.Join(lines, "\n"))
 }
 
@@ -232,9 +236,10 @@ func (p NotifyPolicy) encode() []byte {
 func decodeNotifyPolicy(b []byte) NotifyPolicy {
 	lines := strings.Split(string(b), "\n")
 	p := NotifyPolicy{Marked: map[string]bool{}}
-	if len(lines[0]) != 2 {
+	if n := len(lines[0]); n != 2 && n != 3 { // two before there was CertExpiry
 		return p
 	}
+	p.CertExpiry = lines[0][2:] == "1"
 	p.On, p.MarkedOnly = lines[0][0] == '1', lines[0][1] == '1'
 	for _, fp := range lines[1:] {
 		if fp != "" {
@@ -270,6 +275,37 @@ func (n *notifier) text(e agent.Event, p NotifyPolicy) string {
 	return text
 }
 
+// certNotice is how long before a certificate expires that is said.
+const certNotice = 15 * time.Minute
+
+// certNotifier says when certificates are about to expire, once for each.
+type certNotifier struct{ said map[string]bool }
+
+// texts is what to say about the certificates among keys at now.
+func (n *certNotifier) texts(keys []*sshagent.Key, now time.Time) []string {
+	var out []string
+	for _, k := range keys {
+		cert := agent.CertOf(k)
+		if cert == nil || n.said[string(k.Blob)] {
+			continue
+		}
+		end := agent.CertExpiry(cert)
+		if end.IsZero() || !now.Before(end) || end.Sub(now) > certNotice {
+			continue
+		}
+		if n.said == nil {
+			n.said = map[string]bool{}
+		}
+		n.said[string(k.Blob)] = true
+		name := k.Comment
+		if name == "" {
+			name = agent.KeyFingerprint(k)
+		}
+		out = append(out, "The certificate of "+audit.Clean(name)+" expires in "+agent.ShortDuration(end.Sub(now))+".")
+	}
+	return out
+}
+
 // activityLayout places the Activity page in body: the filter and the log
 // file's button over the list, and the notification settings under it.
 func activityLayout(out map[uint16]box, body box, m layoutMetrics) {
@@ -285,10 +321,11 @@ func activityLayout(out map[uint16]box, body box, m layoutMetrics) {
 	out[idActFilter] = box{ex, body.y + (btnH-s(lyFieldH))/2, min(s(320), max(body.x+body.w-bw-gap-ex, 0)), s(lyFieldH)}
 
 	bottom := body.y + body.h
-	out[idActNotifyMarked] = box{body.x, bottom - s(24), body.w, s(24)}
-	out[idActNotify] = box{body.x, bottom - s(48), body.w, s(24)}
+	out[idActNotifyCert] = box{body.x, bottom - s(24), body.w, s(24)}
+	out[idActNotifyMarked] = box{body.x, bottom - s(48), body.w, s(24)}
+	out[idActNotify] = box{body.x, bottom - s(72), body.w, s(24)}
 	// What is asked before a key is used, in a row over them.
-	askY := bottom - s(48) - gap - btnH
+	askY := bottom - s(72) - gap - btnH
 	gw := k.nat(idActGrants, 90)
 	out[idActGrants] = box{body.x + body.w - gw, askY, gw, btnH}
 	alw, acw := min(k.nat(idActAskLabel, 150), s(170)), s(160)
@@ -317,5 +354,6 @@ func activityTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		btn(idActGrants, "Allowed…"),
 		check(idActNotify, "Notify when a key is used"),
 		check(idActNotifyMarked, "Only for keys marked “Notify when used” (right-click one on the Keys tab)"),
+		check(idActNotifyCert, "Notify 15 minutes before a loaded key's certificate expires"),
 	}
 }
