@@ -22,7 +22,7 @@ func EnvFromConfig(cfg *config.Config, socketPath string) Env {
 		env.AgentVaultPath = cfg.VaultPath
 	}
 	if cfg.Dir != "" {
-		env.HelloFile = quickunlock.File(cfg.Dir)
+		env.HelloFile = quickunlock.FileFor(cfg.Dir, cfg.HelloName())
 	}
 	env.AgentUnmanaged = cfg.IsExternal()
 	env.AgentElsewhere = !cfg.OwnsAgentKeys() && cfg.AgentType != ""

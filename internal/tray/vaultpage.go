@@ -98,6 +98,7 @@ func vaultOf(s MainState) VaultView {
 		v.Rows = append(v.Rows, VaultRow{"Created", whenLabel(s.Listed.Created)})
 	}
 	v.Rows = append(v.Rows, VaultRow{"Keys", keysLabel(s.Listed)}, VaultRow{"Recovery phrase", recoveryLabel(s.Listed.Recovery)})
+	v.Rows = append(v.Rows, syncRows(s)...)
 	return v
 }
 

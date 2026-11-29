@@ -242,6 +242,11 @@ func (a *loggingAgent) approvalOp(start time.Time, op byte, payload []byte) (res
 		e = Event{Op: EventExtension, Detail: opNames[op]}
 	case OpKeyHosts:
 		handled = hosts != nil || a.rules != nil
+	case OpKeyMeta:
+		handled = a.metaKeeper() != nil
+	case OpEditKeyMeta:
+		handled = a.metaKeeper() != nil
+		e = Event{Op: EventExtension, Detail: opNames[op]}
 	case OpSetKeyHosts:
 		handled = hosts != nil
 		e = Event{Op: EventExtension, Detail: opNames[op]}
@@ -256,6 +261,8 @@ func (a *loggingAgent) approvalOp(start time.Time, op byte, payload []byte) (res
 		data, err = a.doKeyOp(op, payload, keeper, certs, &e)
 	case OpKeyHosts, OpSetKeyHosts:
 		data, err = a.doHostsOp(op, payload, &e)
+	case OpKeyMeta, OpEditKeyMeta:
+		data, err = a.doMetaOp(op, payload, &e)
 	default:
 		data, err = a.doApprovalOp(op, payload, policer, &e)
 	}
@@ -274,6 +281,8 @@ func (a *loggingAgent) approvalOp(start time.Time, op byte, payload []byte) (res
 		status = StatusBadRequest
 	case errors.Is(err, ErrVaultLocked):
 		status = StatusLocked
+	case errors.Is(err, ErrOtherVault):
+		status = StatusOtherVault
 	case errors.Is(err, ErrOpUnknown):
 		status = StatusUnsupportedOp
 	}

@@ -39,6 +39,7 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 - **TUI**: `sshush tui` for interactive key management. The Agent tab offers keys found in `~/.ssh`, the current directory and any `[agent].search_dirs`; press `f` to search again.
 - **Vault**: Encrypted on-disk key store with lock/unlock and recovery. See [docs/vault.md](docs/vault.md).
 - **SSH server**: Optional TCP SSH server (`sshush server`) serving an interactive shell and remote commands to authorized keys, or to your vault passphrase. Off until you set `[server].listen_port`. See [Config Reference](docs/config.md) `[server]` section.
+- **Key hygiene and profiles**: tags, notes and last use for each key, an audit, replacing keys, a vault for each of work and home, and a vault that can be in a synced folder. See [docs/hygiene.md](docs/hygiene.md).
 - **Windows Hello**: unlock the vault with your face, fingerprint or PIN. See [docs/windows.md](docs/windows.md#windows-hello).
 - **Windows and WSL**: runs natively on Windows for `ssh.exe` and PowerShell, with a tray for the agent and its keys, and a WSL distro can use that same agent, so one vault and one unlock cover both. See [docs/windows.md](docs/windows.md).
 - **Reload**: `sshush reload` drops keys not in `config.toml` and adds new ones; changing `[agent].socket_path` can restart the daemon.
@@ -50,7 +51,7 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 | --- | --- |
 | `eval $(sshush)` or `sshush start` | start daemon, export `SSH_AUTH_SOCK` |
 | `sshush stop` | stop daemon |
-| `sshush list` / `add` / `remove` | manage loaded keys (`list -v` shows certificates and constraints; `add --cert` attaches a certificate) |
+| `sshush list` / `add` / `remove` | manage loaded keys (`list -v` shows certificates, constraints and when each was used; `add --cert` attaches a certificate) |
 | `sshush reload` | match agent to `config.toml` |
 | `sshush tui` | interactive UI |
 | `sshush create` / `edit` / `export` / `find` | key file operations |
@@ -64,6 +65,9 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 | `sshush server` / `server status` / `server logs` | optional TCP SSH server, off until enabled in config, and its log |
 | `sshush approve [--watch]` / `grants` / `policy` | ask before a program uses a key, and what was allowed ([docs/config.md](docs/config.md#approval)) |
 | `sshush hosts` / `ssh-config` | which hosts each key is offered to, and `~/.ssh/config` entries ([docs/developer.md](docs/developer.md)) |
+| `sshush audit` / `rotate` | find weak, old and unused keys, and replace them ([docs/hygiene.md](docs/hygiene.md)) |
+| `sshush profile list` / `use` / `add` | several vaults, and which the agent serves |
+| `sshush vault tag` / `note` / `expires` / `notify` / `merge` | what is kept of each key, and merging another PC's copy of the vault |
 | `sshush copy-id [user@]host` | let a key in to a server, as `ssh-copy-id` does |
 | `sshush github add-key` / `gitlab add-key` | add a key to your account |
 | `sshush git signing setup` / `status` | sign git commits with a key in the agent |

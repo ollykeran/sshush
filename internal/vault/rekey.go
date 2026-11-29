@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ollykeran/sshush/internal/kdf"
 	"github.com/tyler-smith/go-bip39"
@@ -117,6 +118,11 @@ func rekey(store *VaultStore, oldMaster, newPass []byte, newMnemonic string) ([]
 		}
 	}()
 
+	// What another PC wrote is encrypted again too.
+	if err := store.Refresh(); err != nil {
+		return nil, err
+	}
+	meta = store.GetMetadata()
 	ids := store.AllIdentities()
 	for i := range ids {
 		plain, err := decryptBlob(oldMaster, ids[i].EncryptedBlob)
@@ -134,7 +140,7 @@ func rekey(store *VaultStore, oldMaster, newPass []byte, newMnemonic string) ([]
 	if err != nil {
 		return nil, fmt.Errorf("vault: encrypt canary: %w", err)
 	}
-	next := &VaultMetadata{Salt: salt, Canary: canary, CreatedAt: meta.CreatedAt}
+	next := &VaultMetadata{Salt: salt, Canary: canary, CreatedAt: meta.CreatedAt, RecoveryAt: time.Now().UTC()}
 	if newMnemonic != "" {
 		if next.RecoverySalt, next.WrappedMasterKey, err = wrapMasterKey(newMaster, newMnemonic); err != nil {
 			return nil, err
@@ -184,6 +190,7 @@ func SetRecovery(store *VaultStore, cred Credential, mnemonic string) error {
 	}
 	meta := store.GetMetadata()
 	meta.RecoverySalt, meta.WrappedMasterKey = salt, wrapped
+	meta.RecoveryAt = after(time.Now().UTC(), meta.RecoveryAt)
 	return store.replace(meta, nil)
 }
 
@@ -192,6 +199,7 @@ func SetRecovery(store *VaultStore, cred Credential, mnemonic string) error {
 func (a *VaultAgent) changePassphrase(cred Credential, newPass []byte, newMnemonic string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.adopt()
 	newMaster, err := ChangePassphrase(a.store, cred, newPass, newMnemonic)
 	if err != nil {
 		return err
@@ -210,6 +218,7 @@ func (a *VaultAgent) changePassphrase(cred Credential, newPass []byte, newMnemon
 func (a *VaultAgent) setRecovery(cred Credential, mnemonic string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.adopt()
 	return SetRecovery(a.store, cred, mnemonic)
 }
 

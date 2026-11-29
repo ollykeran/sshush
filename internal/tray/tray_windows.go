@@ -13,6 +13,7 @@ import (
 
 	"fyne.io/systray"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/hygiene"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/runtime"
 	"github.com/ollykeran/sshush/internal/selftest"
@@ -72,6 +73,10 @@ type tray struct {
 	// lock by itself; see autolock_windows.go.
 	lockNeedsRestart atomic.Bool
 	activity         activityLog
+	// audited is what the last audit found; see hygiene_windows.go.
+	audited atomic.Pointer[[]hygiene.Finding]
+	// marked holds the keys the agent has marked to notify of; under policyMu.
+	marked map[string]bool
 	// approvals is what waits in the agent for the user; see approval.go.
 	approvals approvalQueue
 }
@@ -95,12 +100,12 @@ func (t *tray) ready() {
 		go config.AlignAgentPipe(t.environment().SocketPath, platform.SSHushPipeName)
 	}
 	go Poll(context.Background(), func() string { return t.environment().SocketPath }, !t.environment().AgentUnmanaged, pollInterval, t.kick, views)
-	problems := make(chan int)
-	go t.watchDoctor(problems)
+	found := make(chan problems)
+	go t.watchDoctor(found)
 	go func() {
 		// One goroutine draws the icon and menu, whichever of the two changed.
 		var last View
-		drawn, bad := false, 0
+		drawn, bad := false, problems{}
 		for {
 			select {
 			case v := <-views:
@@ -109,7 +114,7 @@ func (t *tray) ready() {
 				}
 				last, drawn = v, true
 				notifyMainWindow()
-			case n := <-problems:
+			case n := <-found:
 				if n == bad {
 					continue
 				}
@@ -191,16 +196,16 @@ func (t *tray) refresh() {
 // render rebuilds the whole menu: the agent and its keys, to read, and Open
 // for everything else. The poller sends only changed Views, so this runs
 // rarely and never under an open menu that is still accurate.
-// problems is how many of doctor's checks fail: any puts a badge on the icon.
-func (t *tray) render(v View, problems int) {
+// Any problem puts a badge on the icon.
+func (t *tray) render(v View, bad problems) {
 	icon := iconFor(v.Icon)
-	if problems > 0 {
+	if bad != (problems{}) {
 		if b, err := badged(icon); err == nil {
 			icon = b
 		}
 	}
 	systray.SetIcon(icon)
-	systray.SetTooltip(problemTooltip(v.Tooltip, problems))
+	systray.SetTooltip(problemTooltip(v.Tooltip, bad))
 	systray.ResetMenu()
 
 	systray.AddMenuItem(v.Heading, "").Disable()

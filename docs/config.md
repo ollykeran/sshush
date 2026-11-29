@@ -214,6 +214,24 @@ key   = "work"
 hosts = ["github.com", "*.corp.example"]
 ```
 
+### Keys' details
+
+`track_use = false` in `[agent]` has the agent not keep when each key was last used. It is true when left out, and the times are not encrypted; see [Looking after keys](hygiene.md#details).
+
+## `[profiles]`
+
+Vaults to have the agent serve in place of `[vault]`'s. `[agent].profile` is the one it serves, which `sshush profile use` sets. See [Profiles](hygiene.md#profiles).
+
+| Option | Description |
+|--------|-------------|
+| `vault_path` | The profile's vault file. Required |
+| `socket_path` | The endpoint of an agent of its own, in shells where `SSHUSH_PROFILE` names the profile. Optional |
+
+```toml
+[profiles.work]
+vault_path = "~/.config/sshush/work.vault.json"
+```
+
 ## `[vault]`
 
 | Option | Description | Example |
@@ -560,6 +578,8 @@ Set theme from the CLI: `sshush theme show`, `sshush theme list`, `sshush theme 
 - Agent state is reset to match the config file
 
 If `[agent].socket_path` changes in config, `reload` restarts the daemon with the new socket.
+
+If the config names another vault than the one the agent serves, because `[agent].profile` or `vault_path` changed, `reload` locks that and restarts the daemon with the other. No key is removed from either.
 
 All of that is for an agent this config describes, `type = "keys"` or `"vault"`. Where the agent lives somewhere else, `key_paths` says nothing about what it should hold, and reconciling against it would remove every key the agent has, which from a vault is deleting them. So there reload leaves the keys alone:
 

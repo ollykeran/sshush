@@ -38,6 +38,12 @@ pageant_emulation = true
 #                that points SSH_AUTH_SOCK at it. Set it to "" to turn it off.
 # cygwin_socket = ""
 {{- end }}
+# track_use: keep when each key was last used, for 'sshush audit' and 'sshush list -v'.
+#            It is kept unencrypted: in the vault file, or keys-meta.json beside this
+#            file. Unset: true.
+# track_use = false
+# profile: which of [profiles] the agent serves; 'sshush profile use' sets it.
+# profile = "work"
 # rules: the hosts a key is offered to, so that a server is not offered too many. Keys
 #        with none are offered to all. 'sshush hosts' edits them; they need no reload.
 # [[agent.rules]]
@@ -46,6 +52,12 @@ pageant_emulation = true
 
 # [vault]
 # vault_path = "~/.config/sshush/vault.json"
+
+# profiles: other vaults to have the agent serve in place of [vault]'s, one at a time.
+#           With a socket_path, a profile also has an agent of its own in shells where
+#           SSHUSH_PROFILE names it. 'sshush profile add' adds one.
+# [profiles.work]
+# vault_path = "~/.config/sshush/work.vault.json"
 
 # [server]
 # The SSH server is off until you enable it: whoever signs in gets a shell as you,

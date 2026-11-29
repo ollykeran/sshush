@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
@@ -80,6 +81,13 @@ func runReload(cmd *cobra.Command, _ []string) error {
 	// We have a connection to the live agent: show the diff.
 	if err == nil {
 		defer session.Close()
+		if servesOtherVault(session, newCfg) {
+			// Reconciling would take the keys of the one out of the other.
+			_ = session.Lock(nil)
+			_ = sshushd.StopDaemon(pidFilePath)
+			style.NewOutput().Info("restarting sshushd to serve " + utils.DisplayPath(newCfg.VaultPath) + "...").Print()
+			return runStartDaemon(cmd)
+		}
 		needsRestart = needsRestart || newCfg.SocketPath != session.SocketPath()
 
 		if needsRestart {
@@ -100,6 +108,30 @@ func runReload(cmd *cobra.Command, _ []string) error {
 	}
 
 	return nil
+}
+
+// servesOtherVault reports whether the agent behind s serves a vault, and cfg
+// names another. A locked one does not say which it serves: where there are
+// profiles it may be another's.
+func servesOtherVault(s *agent.Session, cfg config.Config) bool {
+	b, err := s.Backend()
+	if err != nil || b.Mode != "vault" || !cfg.IsVault() || cfg.VaultPath == "" {
+		return false
+	}
+	if b.VaultLocked {
+		return len(cfg.Profiles) > 0
+	}
+	l, err := vault.Identities(s)
+	if err != nil || l.VaultPath == "" {
+		return false
+	}
+	want := vault.ResolveToFile(cfg.VaultPath)
+	if a, err := os.Stat(l.VaultPath); err == nil {
+		if b, err := os.Stat(want); err == nil {
+			return !os.SameFile(a, b)
+		}
+	}
+	return filepath.Clean(l.VaultPath) != filepath.Clean(want)
 }
 
 // reloadExternal refuses to reload an agent sshush does not own, whether or not

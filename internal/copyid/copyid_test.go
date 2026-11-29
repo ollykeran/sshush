@@ -102,7 +102,8 @@ func serve(t *testing.T) *host {
 	}
 	done := make(chan struct{})
 	go func() { _ = srv.Serve(ln); close(done) }()
-	t.Cleanup(func() { _ = srv.Close(); <-done })
+	// Close closes only a listener that Serve has got to.
+	t.Cleanup(func() { _ = srv.Close(); _ = ln.Close(); <-done })
 	h.target = Target{User: "alice", Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port}
 	return h
 }

@@ -33,6 +33,8 @@ var opNames = map[byte]string{
 	OpSetCertificate:     "set-certificate",
 	OpPersistConstraints: "persist-constraints",
 	OpSetKeyHosts:        "set-key-hosts",
+	OpEditKeyMeta:        "edit-key-meta",
+	OpMergeVault:         "merge-vault",
 }
 
 // loggingAgent records every request made of the agent inside it. There is
@@ -52,6 +54,8 @@ type loggingAgent struct {
 	approver Approver // nil for nobody to ask
 
 	rules HostRules // nil for none
+
+	meta MetaKeeper // for an agent that is not one itself; nil for none
 
 	locker LockPolicer // nil for an agent that never locks by itself
 }
@@ -154,6 +158,9 @@ func (a *loggingAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshag
 	var sig *ssh.Signature
 	if err == nil {
 		sig, err = a.inner.SignWithFlags(key, data, flags)
+		if err == nil {
+			a.used(key, data, flags)
+		}
 	}
 	e := Event{Op: EventSign, KeyFP: fp, Flags: uint32(flags)}
 	if ns, ok := sshsigNamespace(data); ok {
@@ -236,6 +243,8 @@ func (a *loggingAgent) Extension(extensionType string, contents []byte) ([]byte,
 		return resp, nil
 	}
 	switch {
+	case (op == OpRotateKey || op == OpMergeVault) && !a.frontEnd():
+		return EncodeOpResponse(StatusRefused, nil), nil
 	case op == OpListIdentities && a.hidesKeys():
 		return EncodeOpResponse(StatusRefused, nil), nil
 	case op == OpLockPolicy && a.locker != nil:
@@ -286,7 +295,7 @@ func opEvent(op byte) Event {
 		return Event{Op: EventLock}
 	case OpUnlock, OpUnlockRecovery, OpUnlockWrapped:
 		return Event{Op: EventUnlock}
-	case OpAddKey:
+	case OpAddKey, OpRotateKey:
 		return Event{Op: EventAdd}
 	case OpSessionLoad:
 		return Event{Op: EventLoad}

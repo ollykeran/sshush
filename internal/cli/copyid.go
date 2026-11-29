@@ -174,35 +174,54 @@ func runCopyID(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-	if target, err = copyid.Resolve(target, sshG(ctx, target)); err != nil {
-		return plainError(err)
+	return letIn(ctx, cmd, s, list, key, args[0], target.Port)
+}
+
+// letIn lets key in to host, [user@]host, on port, or with 0 the one it says.
+func letIn(ctx context.Context, cmd *cobra.Command, s *agent.Session, list []hostrules.Key, key hostrules.Key, host string, port int) error {
+	o, done, err := serverOptions(ctx, cmd, s, list, host, port)
+	if err != nil {
+		return err
 	}
-	conn, err := transport.Dial(s.SocketPath())
+	defer done()
+	result, err := copyid.Copy(ctx, o, key.Public, key.Comment)
 	if err != nil {
 		return plainError(err)
 	}
-	defer conn.Close()
+	said := "added the key to " + o.Target.String()
+	if result == copyid.Present {
+		said = "the key is already let in to " + o.Target.String()
+	}
+	style.NewOutput().Success(said).Info("key: " + key.Fingerprint() + "  " + audit.Clean(key.Comment)).PrintErr()
+	return nil
+}
 
-	// The reader passphrases are read from too, when stdin is a pipe.
-	stdinLineReader.Do(func() { stdinLineReader.r = bufio.NewReader(os.Stdin) })
-	in, out := stdinLineReader.r, cmd.ErrOrStderr()
-	result, err := copyid.Copy(ctx, copyid.Options{
+// serverOptions is how to sign in to host with the agent's keys, or what the
+// user is asked. done is for when that is over.
+func serverOptions(ctx context.Context, cmd *cobra.Command, s *agent.Session, list []hostrules.Key, host string, port int) (o copyid.Options, done func(), err error) {
+	target, err := copyid.ParseTarget(host)
+	if err != nil {
+		return o, nil, plainError(err)
+	}
+	if port != 0 {
+		target.Port = port
+	}
+	if target, err = copyid.Resolve(target, sshG(ctx, target)); err != nil {
+		return o, nil, plainError(err)
+	}
+	conn, err := transport.Dial(s.SocketPath())
+	if err != nil {
+		return o, nil, plainError(err)
+	}
+	in, out := stdinReader(), cmd.ErrOrStderr()
+	return copyid.Options{
 		Target:     target,
 		Signers:    func() ([]ssh.Signer, error) { return orderedSigners(sshagent.NewClient(conn), target.Host, list) },
 		Password:   func() (string, error) { return askSecret(target.User + "@" + target.Host + "'s password:") },
 		Answer:     func(q string, echo bool) (string, error) { return askServer(in, out, q, echo) },
 		Trust:      func(host string, k ssh.PublicKey) (bool, error) { return askTrust(in, out, host, k) },
 		KnownHosts: knownhosts.Files(),
-	}, key.Public, key.Comment)
-	if err != nil {
-		return plainError(err)
-	}
-	said := "added the key to " + target.String()
-	if result == copyid.Present {
-		said = "the key is already let in to " + target.String()
-	}
-	style.NewOutput().Success(said).Info("key: " + key.Fingerprint() + "  " + audit.Clean(key.Comment)).PrintErr()
-	return nil
+	}, func() { _ = conn.Close() }, nil
 }
 
 // orderedSigners is the agent's keys, those for the host first and those for

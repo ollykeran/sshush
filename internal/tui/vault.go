@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	zone "github.com/lrstanley/bubblezone"
+	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vaultops"
 )
@@ -23,6 +24,7 @@ type vaultIdentityRow struct {
 	comment     string
 	keyType     string
 	keyFile     string // display path the key was added from, or "-"
+	meta        agent.KeyMeta
 }
 
 // vaultIdentitiesMsg reports the result of listing vault identities. When err is nil
@@ -109,6 +111,12 @@ type VaultScreen struct {
 	recoveryInput textinput.Model
 	showRecovery  bool
 
+	// The prompt for one of a key's details; see vault_meta.go.
+	metaInput textinput.Model
+	showMeta  bool
+	metaField metaField
+	metaKey   string
+
 	recoveryDisplay struct {
 		visible bool
 		phrase  string
@@ -135,6 +143,9 @@ func NewVaultScreen(sk *Skeleton, configPath, socketPath, vaultPath string) *Vau
 	ri := textinput.New()
 	ri.Placeholder = "24-word recovery phrase"
 
+	mi := textinput.New()
+	mi.SetWidth(56)
+
 	btns := NewButtonRow()
 	btns.ZonePrefix = prefix + "ctrl-"
 
@@ -160,17 +171,18 @@ func NewVaultScreen(sk *Skeleton, configPath, socketPath, vaultPath string) *Vau
 		fileSelector:  NewFileSelector(ModeLoadFile, "Select key file", sk.Styles()),
 		passInput:     pi,
 		recoveryInput: ri,
+		metaInput:     mi,
 		status:        "loading...",
 		focus:         vaultFocusTable,
 	}
 }
 
 func (s *VaultScreen) HasModal() bool {
-	return s.fileSelector.Visible() || s.showPass || s.showRecovery || s.recoveryDisplay.visible
+	return s.fileSelector.Visible() || s.showPass || s.showRecovery || s.showMeta || s.recoveryDisplay.visible
 }
 
 func (s *VaultScreen) HasActiveTextInput() bool {
-	return s.showPass || s.showRecovery
+	return s.showPass || s.showRecovery || s.showMeta
 }
 
 func (s *VaultScreen) Init() tea.Cmd {
@@ -297,13 +309,13 @@ func (s *VaultScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return s, listVaultIdentitiesCmd(s.vaultPath, s.socketPath)
 
 	case tea.MouseClickMsg:
-		if msg.Button != tea.MouseLeft || s.fileSelector.Visible() || s.showPass || s.showRecovery || s.recoveryDisplay.visible {
+		if msg.Button != tea.MouseLeft || s.HasModal() {
 			return s, nil
 		}
 		return s.handleMouse(msg.X, msg.Y)
 
 	case tea.MouseReleaseMsg:
-		if msg.Button != tea.MouseLeft || s.fileSelector.Visible() || s.showPass || s.showRecovery || s.recoveryDisplay.visible {
+		if msg.Button != tea.MouseLeft || s.HasModal() {
 			return s, nil
 		}
 		return s.handleMouse(msg.X, msg.Y)
@@ -318,6 +330,9 @@ func (s *VaultScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if s.showRecovery {
 			return s.handleRecoveryInput(msg)
+		}
+		if s.showMeta {
+			return s.handleMetaInput(msg)
 		}
 		if s.fileSelector.Visible() {
 			return s, s.fileSelector.Update(msg)
@@ -413,6 +428,18 @@ func (s *VaultScreen) handleKeys(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	case "-":
 		return s.setAutoloadSelected(false)
+
+	case "T":
+		return s, s.startMeta(metaTags)
+
+	case "N":
+		return s, s.startMeta(metaNotes)
+
+	case "E":
+		return s, s.startMeta(metaExpires)
+
+	case "B":
+		return s, s.toggleNotify()
 
 	case "U":
 		return s, s.startUnlockPassphrase()
@@ -865,6 +892,10 @@ func (s *VaultScreen) View() tea.View {
 			title+"\n"+st.FocusedBorderStyle.Render(s.recoveryInput.View())))
 	}
 
+	if s.showMeta {
+		return s.metaView(width, height, st)
+	}
+
 	if s.recoveryDisplay.visible {
 		title := st.SectionTitleStyle.Render("Vault initialized — recovery phrase (write these down)")
 		boxW := sectionBoxWidth(width) - 4
@@ -890,7 +921,7 @@ func (s *VaultScreen) View() tea.View {
 	pathLine := st.DimStyle.Render("vault: " + s.vaultPathLabel())
 
 	content := lipgloss.Place(width, 0, lipgloss.Center, lipgloss.Top,
-		title+"\n"+tableBox+"\n\n"+buttonsLine+"\n"+pathLine)
+		title+"\n"+tableBox+"\n\n"+buttonsLine+"\n"+pathLine+"\n"+st.DimStyle.Render(s.metaLine(width)))
 	contentLines := strings.Count(content, "\n") + 1
 	if padTop := (height - contentLines) / 2; padTop > 0 {
 		content = strings.Repeat("\n", padTop) + content
@@ -926,6 +957,8 @@ func (s *VaultScreen) HelpEntries() []string {
 		st.HelpRow("d / bksp", "Remove identity"),
 		st.HelpRow("o", "Session-load identity"),
 		st.HelpRow("+ / -", "Autoload on / off"),
+		st.HelpRow("T / N / E", "Tags / notes / expiry reminder"),
+		st.HelpRow("B", "Notify when the key is used, on or off"),
 		st.HelpRow("U", "Unlock (passphrase)"),
 		st.HelpRow("R", "Unlock (recovery phrase)"),
 		st.HelpRow("l", "Lock vault"),
@@ -1054,6 +1087,7 @@ func listVaultIdentitiesCmd(vaultPath, socketPath string) tea.Cmd {
 				comment:     id.Comment,
 				keyType:     id.KeyType,
 				keyFile:     keyFile,
+				meta:        id.Meta,
 			}
 		}
 		return vaultIdentitiesMsg{rows: rows, initialized: true, vaultPath: res.VaultPath}

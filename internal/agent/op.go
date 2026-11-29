@@ -96,6 +96,16 @@ const (
 	// what a vault keeps of them (see [KeyHosts]).
 	OpKeyHosts    byte = 31
 	OpSetKeyHosts byte = 32
+	// OpKeyMeta lists the details kept of keys, and OpEditKeyMeta changes a
+	// key's (see [KeyMeta]).
+	OpKeyMeta     byte = 33
+	OpEditKeyMeta byte = 34
+	// OpRotateKey adds a key to a vault in place of another: with all that is
+	// set for that one, which is marked to be removed.
+	OpRotateKey byte = 35
+	// OpMergeVault merges a vault file, the whole payload, into the vault
+	// served: a conflict copy that a sync program made.
+	OpMergeVault byte = 36
 )
 
 // Reasons an operation failed. Callers compare with errors.Is rather than
@@ -114,7 +124,11 @@ var (
 	ErrNotLocked        = errors.New("agent: not locked")
 	ErrBadRequest       = errors.New("agent: malformed request")
 	ErrRefused          = errors.New("agent: request refused")
-	ErrAgentInternal    = errors.New("agent: operation failed")
+	// ErrOtherVault means the vault is not the one it was, or is asked to be
+	// merged with: it was made, or its passphrase changed, elsewhere.
+	ErrOtherVault = errors.New("agent: the vaults are under different passphrases")
+
+	ErrAgentInternal = errors.New("agent: operation failed")
 )
 
 // EncodeOpRequest builds an op request body: version, op code, then payload.
@@ -164,6 +178,7 @@ const (
 	StatusNotLocked       byte = 7
 	StatusInternal        byte = 8
 	StatusRefused         byte = 9 // not for this client to ask
+	StatusOtherVault      byte = 10
 )
 
 // DecodeOpResponse parses an op response body, returning its data or the
@@ -203,6 +218,8 @@ func errorForStatus(status byte) error {
 		return ErrNotLocked
 	case StatusRefused:
 		return ErrRefused
+	case StatusOtherVault:
+		return ErrOtherVault
 	default:
 		return ErrAgentInternal
 	}

@@ -10,7 +10,10 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/audit"
+	"github.com/ollykeran/sshush/internal/hygiene"
 	"github.com/ollykeran/sshush/internal/quickunlock"
+	"github.com/ollykeran/sshush/internal/syncdir"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/vaultops"
@@ -159,6 +162,7 @@ var buttonGlyphs = map[uint16]rune{
 	idMainAttachCert:  0xEB95, // Certificate
 	idMainSelftest:    0xE9D9, // Diagnostic
 	idMainDoctor:      0xE95E, // Health
+	idMainAudit:       0xE9D5, // CheckList
 	idMainRefresh:     0xE72C, // Refresh
 	idVaultOpenFolder: 0xE838, // FolderOpen
 	idMainOpenFrom:    0xE838, // FolderOpen
@@ -221,6 +225,7 @@ func mainTemplate() []uint16 {
 		label(idMainStateIcon, ssIcon|ssCenterImage, ""),
 		label(idMainAgent, ssEndEllipsis, ""),
 		label(idMainSource, ssPathEllipsis, ""),
+		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idMainProfile, class: classComboBox},
 		btn(idMainLock, "&Lock vault"),
 		btn(idMainRestart, "Restart agent"),
 		btn(idMainAgentToggle, "S&top agent"),
@@ -236,6 +241,7 @@ func mainTemplate() []uint16 {
 		// The Keys page's command bar. Add ends the tabs' group.
 		{style: stop | wsGroup, id: idMainAdd, class: classButton, text: "&Add keys…"},
 		btn(idMainCreateKey, "Create ke&y…"),
+		btn(idMainAudit, auditLabel(nil)),
 		btn(idMainRefresh, "Refresh"),
 		// The list.
 		{style: stop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idMainList, className: classListView},
@@ -248,7 +254,7 @@ func mainTemplate() []uint16 {
 		label(idMainPubLabel, 0, "Public key"),
 		field(idMainPub, esMultiline|esAutoVScroll),
 		btn(idMainCopyPub, "Co&py"),
-		label(idMainCertLabel, 0, "Certificate"),
+		label(idMainCertLabel, 0, "Certificate and details"),
 		field(idMainCert, esMultiline|esAutoVScroll),
 		btn(idMainAttachCert, "Attach…"),
 		label(idMainFromLabel, 0, "Added from"),
@@ -414,6 +420,17 @@ type MainState struct {
 	Constraints map[string][]string
 	// Hosts is the hosts keys are offered to, by fingerprint.
 	Hosts map[string]agent.KeyHosts
+	// Meta is what is kept of keys, by fingerprint; nil when the agent does
+	// not say: it is locked, or keeps nothing.
+	Meta map[string]agent.KeyMeta
+	// Profiles are the config's, when there is a choice, and Profile the one
+	// the agent serves.
+	Profiles []string
+	Profile  string
+	// Synced names what syncs the vault's folder, and Conflicts are the copies
+	// of the vault there that can be merged into it.
+	Synced    string
+	Conflicts []string
 	// KeyFiles maps the fingerprints of the files in [agent].key_paths to
 	// the files, for an agent that is not a vault.
 	KeyFiles map[string]string
@@ -460,6 +477,7 @@ func ProbeMain(env vaultops.Env) MainState {
 			s.Policies, _ = session.KeyPolicies()
 			s.Constraints, _ = session.KeyConstraints()
 			s.Hosts, _ = session.KeyHosts()
+			s.Meta, _ = session.KeyMeta()
 			session.Close()
 		}
 	}
@@ -469,6 +487,7 @@ func ProbeMain(env vaultops.Env) MainState {
 	if env.VaultPath != "" {
 		s.ConfiguredVault = vault.ResolveToFile(utils.ExpandHomeDirectory(env.VaultPath))
 	}
+	s.probeProfiles()
 	s.ConfigIsVault = env.AgentVaultPath != ""
 	s.Hello = vaultops.Hello(env)
 	if s.isVault() {
@@ -491,6 +510,8 @@ func ProbeMain(env vaultops.Env) MainState {
 	if s.hasVault() {
 		if fi, err := os.Stat(s.Listed.VaultPath); err == nil && fi.Mode().IsRegular() {
 			s.FileFound, s.FileSize, s.FileModTime = true, fi.Size(), fi.ModTime()
+			s.Synced = syncdir.Provider(s.Listed.VaultPath)
+			s.Conflicts, _ = vaultops.Conflicts(s.Listed.VaultPath)
 		}
 	}
 	return s
@@ -845,6 +866,9 @@ func detailOf(s MainState, sel *vaultops.IdentityView) DetailView {
 	d.Certificate = certificateLines(*sel, s.Constraints[sel.Fingerprint], time.Now())
 	if line := hostsLine(s.Hosts[sel.Fingerprint]); line != "" {
 		d.Certificate = append(d.Certificate, line)
+	}
+	for _, line := range hygiene.MetaLines(metaOf(s, sel), time.Now()) {
+		d.Certificate = append(d.Certificate, audit.Clean(line))
 	}
 	switch {
 	case sel.Filepath != "":

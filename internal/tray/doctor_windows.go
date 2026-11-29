@@ -56,16 +56,17 @@ func (t *tray) doctorOptions() (doctor.Options, error) {
 	}, nil
 }
 
-// watchDoctor runs the checks nobody needs to ask for, now and then and when
-// the agent has changed, and passes on how many fail.
-func (t *tray) watchDoctor(problems chan<- int) {
+// watchDoctor runs the checks nobody needs to ask for, and the audit, now
+// and then and when the agent has changed, and passes on how many fail.
+func (t *tray) watchDoctor(found chan<- problems) {
+	var r reminder
 	timer := time.NewTimer(doctorSettle)
 	for {
 		select {
 		case <-timer.C:
 			if o, err := t.doctorOptions(); err == nil {
 				o.Background = true
-				problems <- doctor.Run(context.Background(), o).Count(doctor.Fail)
+				found <- problems{doctor.Run(context.Background(), o).Count(doctor.Fail), t.auditNow(&r)}
 			}
 			timer.Reset(doctorInterval)
 		case <-t.recheck:

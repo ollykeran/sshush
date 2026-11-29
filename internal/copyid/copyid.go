@@ -82,6 +82,27 @@ func ParseTarget(s string) (Target, error) {
 	return t, nil
 }
 
+// Deployable is those of a key's hosts that are one host, and a server a user
+// has a shell on.
+func Deployable(hosts []string) []string {
+	var out []string
+	for _, h := range hosts {
+		if _, err := ParseTarget(h); err != nil || strings.ContainsAny(h, "*?!") || forgeHost(h) {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+func forgeHost(h string) bool {
+	switch strings.ToLower(h) {
+	case "github.com", "ssh.github.com", "gitlab.com", "bitbucket.org", "codeberg.org", "ssh.dev.azure.com":
+		return true
+	}
+	return false
+}
+
 // errProxied reports a host that ssh reaches through another.
 var errProxied = errors.New("ssh config has it reached through another host (ProxyJump or ProxyCommand), which copy-id cannot do; run ssh-copy-id from that host instead")
 

@@ -3,6 +3,7 @@ package vault
 import (
 	"fmt"
 
+	"github.com/ollykeran/sshush/internal/agent"
 	ssh "golang.org/x/crypto/ssh"
 )
 
@@ -16,6 +17,9 @@ type IdentityInfo struct {
 	PublicKey   []byte // wire-format public key, as an agent lists it
 	// Certificates are the key's, in wire format.
 	Certificates [][]byte
+	// Meta is the identity's details. They are in no listing an agent gives:
+	// see [agent.Session.KeyMeta].
+	Meta agent.KeyMeta
 }
 
 func (id Identity) certBlobs() [][]byte {
@@ -30,6 +34,7 @@ func (id Identity) certBlobs() [][]byte {
 // Key type is parsed from public_key; no unlock or master key needed.
 func ListIdentities(store *VaultStore) ([]IdentityInfo, error) {
 	identities := store.AllIdentities()
+	meta := store.AllMeta()
 	out := make([]IdentityInfo, 0, len(identities))
 	for _, id := range identities {
 		out = append(out, IdentityInfo{
@@ -41,6 +46,7 @@ func ListIdentities(store *VaultStore) ([]IdentityInfo, error) {
 			PublicKey:   id.PublicKey,
 
 			Certificates: id.certBlobs(),
+			Meta:         meta[id.Fingerprint],
 		})
 	}
 	return out, nil

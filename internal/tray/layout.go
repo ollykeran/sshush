@@ -54,7 +54,8 @@ const (
 	lyLineH       = 18 // one line of the public key
 	lyPubMinLine  = 2
 	lyPubMaxLine  = 6
-	lyCertMaxLine = 5
+	lyCertMaxLine = 8
+	lyProfileW    = 150
 	lyComboW      = 132
 	lyBodyMinH    = 426
 	lyRowH        = 24 // one of the Vault page's facts
@@ -165,6 +166,13 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 		out[id] = box{x, margin + s(4), w, btnH}
 		x -= gap
 	}
+	if !m.hidden[idMainProfile] {
+		w := s(lyProfileW)
+		x -= w
+		// As high as its list when open.
+		out[idMainProfile] = box{x, margin + s(4) + (btnH-s(lyFieldH))/2, w, s(200)}
+		x -= gap
+	}
 	textX := margin + s(lyStateIcon) + s(12)
 	out[idMainAgent] = box{textX, margin - s(2), max(x-textX, 0), s(lyTitleH)}
 	out[idMainSource] = box{textX, margin + s(lyTitleH) - s(2), max(x-textX, 0), s(lyLabelH)}
@@ -182,7 +190,7 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	// Command bar: what is not about one key.
 	barY := tabY + btnH + gap
 	x = margin
-	for _, id := range []uint16{idMainAdd, idMainCreateKey} {
+	for _, id := range []uint16{idMainAdd, idMainCreateKey, idMainAudit} {
 		if m.hidden[id] {
 			continue
 		}

@@ -40,6 +40,8 @@ func main() {
 	// for itself whether it is already done, so whichever of the CLI and the
 	// tray runs first does the work and the other changes nothing.
 	config.SetupConfig()
+	// The tray is the main agent's, whichever shell it was started from.
+	_ = os.Unsetenv(config.ProfileEnv)
 	cfg, err := tray.LoadConfig()
 	if err != nil {
 		fatal("could not read the sshush config: " + err.Error())

@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -35,6 +36,9 @@ type VaultAgent struct {
 	// removes the key and then its certificate, which must not fail.
 	goneCerts map[string]struct{}
 	onExpired func(fp, comment string, cert *ssh.Certificate)
+
+	trackUse bool
+	flushed  time.Time // when the vault was last written for that alone
 }
 
 // NewVaultAgent returns a VaultAgent that uses the given store. The vault is
@@ -47,6 +51,7 @@ func NewVaultAgent(store *VaultStore) *VaultAgent {
 		sessionExpiry:    make(map[string]time.Time),
 		sessionDest:      make(map[string]*agent.Destinations),
 		goneCerts:        make(map[string]struct{}),
+		flushed:          time.Now(),
 	}
 }
 
@@ -80,6 +85,9 @@ func (a *VaultAgent) purgeExpired() error {
 	if a.masterKey == nil {
 		return nil
 	}
+	// What another PC wrote, where the vault is in a synced folder. If it cannot
+	// be had, what is in memory serves as before.
+	_ = a.store.Refresh()
 	now := time.Now()
 	for fp, at := range a.sessionExpiry {
 		if now.After(at) {
@@ -106,7 +114,9 @@ func (a *VaultAgent) purgeExpired() error {
 		delete(a.sessionUnloaded, fp)
 		delete(a.sessionDest, fp)
 	}
-	if err := a.store.Save(); err != nil {
+	// A file that is another vault now cannot be written, which is no reason
+	// not to serve what is unlocked.
+	if err := a.store.Save(); err != nil && !errors.Is(err, ErrOtherVault) && !errors.Is(err, ErrChanged) {
 		return fmt.Errorf("vault: save store: %w", err)
 	}
 	return nil
@@ -236,6 +246,7 @@ func (a *VaultAgent) addKey(key sshagent.AddedKey, dest *agent.Destinations, aut
 		id.Confirm, id.ForwardPolicy, id.ForwardHosts = old.Confirm, old.ForwardPolicy, old.ForwardHosts
 		id.Certificates, id.Destinations = old.Certificates, old.Destinations
 		id.Hosts = old.Hosts
+		id.setMeta(old.meta(time.Time{}))
 	}
 	if dest != nil {
 		a.sessionDest[fp] = dest // before the key is there to be used
@@ -329,6 +340,7 @@ func (a *VaultAgent) Lock(passphrase []byte) error {
 		return errAgentLocked
 	}
 	a.setMasterKey(nil)
+	_ = a.store.Flush() // when keys were used can wait for the next time
 	return nil
 }
 
@@ -336,6 +348,7 @@ func (a *VaultAgent) Lock(passphrase []byte) error {
 func (a *VaultAgent) UnlockWithRecovery(mnemonic string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.adopt()
 	meta := a.store.GetMetadata()
 	if meta == nil || len(meta.RecoverySalt) == 0 || len(meta.WrappedMasterKey) == 0 {
 		// The vault was created with --no-recovery, so no phrase can ever work.
@@ -364,12 +377,21 @@ func (a *VaultAgent) Unlock(passphrase []byte) error {
 	if a.masterKey != nil {
 		return errAgentNotLocked
 	}
+	a.adopt()
 	masterKey, err := masterKeyFromPassphrase(a.store.GetMetadata(), passphrase)
 	if err != nil {
 		return err
 	}
 	a.setMasterKey(masterKey)
 	return nil
+}
+
+// adopt takes what has become of the file while the vault was locked. If it
+// cannot be had, what is in memory is unlocked. The caller holds a.mu.
+func (a *VaultAgent) adopt() {
+	if a.masterKey == nil {
+		_ = a.store.Adopt()
+	}
 }
 
 // signerForKey decrypts the identity blob for key and returns an ssh.Signer.
