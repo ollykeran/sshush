@@ -41,7 +41,7 @@ func suppressAgentModeIndicator(cmd *cobra.Command) bool {
 		switch c.Name() {
 		case "tui", "theme", "help", "completion",
 			"validate", "create", "export", "find", "version",
-			"generate", "selftest", "relay", "doctor", "wsl", "known-hosts":
+			"generate", "selftest", "audit", "profile", "relay", "doctor", "wsl", "known-hosts":
 			return true
 		case "vault":
 			if c != cmd && cmd.Name() == "init" {
@@ -235,6 +235,10 @@ func NewRootCommand() *cobra.Command {
 				// by a person: first-run setup there would be work per connection,
 				// and its notices would have nobody to read them. doctor only looks.
 				config.SetupConfig()
+			}
+			if isProfileCmd(cmd) {
+				// They are about the main agent, and start it.
+				_ = os.Unsetenv(config.ProfileEnv)
 			}
 			configPath, err := runtime.ResolveConfigPath(cmd)
 			if err != nil {

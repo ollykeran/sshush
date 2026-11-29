@@ -2,6 +2,7 @@ package vault
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/ollykeran/sshush/internal/kdf"
 	"github.com/tyler-smith/go-bip39"
@@ -36,6 +37,7 @@ func EnableRecovery(store *VaultStore, masterKey []byte, mnemonic string) error 
 	}
 	meta.RecoverySalt = recoverySalt
 	meta.WrappedMasterKey = wrapped
+	meta.RecoveryAt = after(time.Now().UTC(), meta.RecoveryAt)
 	store.SetMetadata(meta)
 	return store.Save()
 }

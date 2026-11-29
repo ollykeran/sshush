@@ -78,10 +78,17 @@ func doctorSummary(r doctor.Report) string {
 	return fmt.Sprintf("%s in the way, %s worth a look.", plural(fails, "problem"), plural(warns, "thing"))
 }
 
+// problems is what the badge on the tray's icon stands for: how many of
+// doctor's checks fail, and how much of what the audit found is bad.
+type problems struct{ doctor, audit int }
+
 // problemTooltip adds to the tray's tooltip what the badge stands for.
-func problemTooltip(tooltip string, problems int) string {
-	if problems == 0 {
-		return tooltip
+func problemTooltip(tooltip string, p problems) string {
+	if p.doctor > 0 {
+		tooltip += " – doctor found " + plural(p.doctor, "problem")
 	}
-	return tooltip + " – doctor found " + plural(problems, "problem")
+	if p.audit > 0 {
+		tooltip += " – the audit found " + plural(p.audit, "problem")
+	}
+	return tooltip
 }

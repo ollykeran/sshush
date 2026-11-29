@@ -1,10 +1,10 @@
 package vault
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,6 +20,17 @@ type VaultFile struct {
 	Version    int            `json:"version"`
 	Metadata   *VaultMetadata `json:"metadata,omitempty"`
 	Identities []Identity     `json:"identities"`
+	// Removed says which identities were removed, so that a copy of the vault
+	// that still has them does not bring them back (see Merge).
+	Removed []Tombstone `json:"removed,omitempty"`
+	// UseSince is since when the identities' times of use are kept.
+	UseSince time.Time `json:"use_since,omitzero"`
+}
+
+// Tombstone is an identity that was removed.
+type Tombstone struct {
+	Fingerprint string    `json:"fingerprint"`
+	RemovedAt   time.Time `json:"removed_at"`
 }
 
 // VaultMetadata holds salt, canary, and optional recovery fields. All blobs are base64 in JSON.
@@ -29,6 +40,8 @@ type VaultMetadata struct {
 	RecoverySalt     []byte `json:"recovery_salt,omitempty"`
 	WrappedMasterKey []byte `json:"wrapped_master_key,omitempty"`
 	CreatedAt        string `json:"created_at,omitempty"`
+	// RecoveryAt is when the recovery phrase was last changed.
+	RecoveryAt time.Time `json:"recovery_at,omitzero"`
 }
 
 // Identity is one vault identity: fingerprint, public key, encrypted private key blob, and metadata.
@@ -53,6 +66,18 @@ type Identity struct {
 	// Destinations is where the key may be used, for one whose constraint was
 	// asked to be kept; see agent.Destinations.
 	Destinations []byte `json:"destinations,omitempty"`
+	// ModifiedAt is when anything but the times of use last changed: of two
+	// copies of an identity the later one counts.
+	ModifiedAt time.Time `json:"modified_at,omitzero"`
+	// The rest is as [agent.KeyMeta] has it.
+	LastUsedAt time.Time `json:"last_used_at,omitzero"`
+	LastSHA1At time.Time `json:"last_sha1_at,omitzero"`
+	ExpiresOn  string    `json:"expires_on,omitempty"`
+	Tags       []string  `json:"tags,omitempty"`
+	Notes      string    `json:"notes,omitempty"`
+	Notify     bool      `json:"notify,omitempty"`
+	RetireOn   string    `json:"retire_on,omitempty"`
+	ReplacedBy string    `json:"replaced_by,omitempty"`
 }
 
 // Certificate is one of an identity's certificates.
@@ -69,6 +94,10 @@ type VaultStore struct {
 	path       string
 	metadata   *VaultMetadata
 	identities []Identity
+	removed    []Tombstone
+	useSince   time.Time
+	unsaved    bool // there are times of use that are not in the file
+	seen       fileState
 	mu         sync.RWMutex
 }
 
@@ -91,44 +120,14 @@ func Open(path string) (*VaultStore, error) {
 		}
 		return nil, fmt.Errorf("vault: read %s: %w", path, err)
 	}
-	var f VaultFile
-	if err := json.Unmarshal(data, &f); err != nil {
+	f, err := parseVaultFile(data)
+	if err != nil {
 		return nil, fmt.Errorf("vault: parse %s: %w", path, err)
 	}
-	if f.Identities == nil {
-		f.Identities = []Identity{}
-	}
-	return &VaultStore{
-		path:       path,
-		metadata:   f.Metadata,
-		identities: f.Identities,
-	}, nil
-}
-
-// Save serializes the store to JSON and writes atomically to path (.tmp then rename),
-// readable only by the current user.
-func (s *VaultStore) Save() error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	f := VaultFile{
-		Version:    VaultFileVersion,
-		Metadata:   s.metadata,
-		Identities: s.identities,
-	}
-	data, err := json.MarshalIndent(f, "", "    ")
-	if err != nil {
-		return fmt.Errorf("vault: marshal JSON: %w", err)
-	}
-	tmpPath := s.path + ".tmp"
-	if err := secfile.WriteFile(tmpPath, data); err != nil {
-		os.Remove(tmpPath)
-		return fmt.Errorf("vault: write temp file %s: %w", tmpPath, err)
-	}
-	if err := os.Rename(tmpPath, s.path); err != nil {
-		os.Remove(tmpPath)
-		return fmt.Errorf("vault: rename %s to %s: %w", tmpPath, s.path, err)
-	}
-	return nil
+	s := &VaultStore{path: path}
+	s.take(f)
+	s.seen = stateOf(path, data)
+	return s, nil
 }
 
 // Path returns the vault file this store reads and writes.
@@ -209,19 +208,36 @@ func (s *VaultStore) GetIdentity(fingerprint string) (encryptedBlob []byte, auto
 	return nil, false, false
 }
 
-// AddOrReplaceIdentity adds or updates an identity. Call Save() after.
+// AddOrReplaceIdentity adds or updates an identity. Call Save() after. When it
+// was added, changed and used are the store's to say.
 func (s *VaultStore) AddOrReplaceIdentity(id Identity) error {
-	id.AddedAt = time.Now().UTC().Format(time.RFC3339)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := range s.identities {
-		if s.identities[i].Fingerprint == id.Fingerprint {
+	now := time.Now().UTC()
+	for i, old := range s.identities {
+		if old.Fingerprint == id.Fingerprint {
+			id.AddedAt, id.LastUsedAt, id.LastSHA1At = old.AddedAt, old.LastUsedAt, old.LastSHA1At
+			id.ModifiedAt = after(now, old.ModifiedAt)
 			s.identities[i] = id
 			return nil
 		}
 	}
+	for _, t := range s.removed {
+		if t.Fingerprint == id.Fingerprint {
+			now = after(now, t.RemovedAt)
+		}
+	}
+	id.AddedAt, id.ModifiedAt = now.Format(time.RFC3339Nano), now
 	s.identities = append(s.identities, id)
 	return nil
+}
+
+// after is now, or where the clock has not passed t the moment after that.
+func after(now, t time.Time) time.Time {
+	if !now.After(t) {
+		return t.Add(1)
+	}
+	return now
 }
 
 // RemoveIdentity removes the identity with the given fingerprint. Call Save() after.
@@ -229,24 +245,28 @@ func (s *VaultStore) AddOrReplaceIdentity(id Identity) error {
 func (s *VaultStore) RemoveIdentity(fingerprint string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	n := 0
-	removed := false
-	for _, id := range s.identities {
-		if id.Fingerprint != fingerprint {
-			s.identities[n] = id
-			n++
-		} else {
-			removed = true
-		}
+	i := slices.IndexFunc(s.identities, func(id Identity) bool { return id.Fingerprint == fingerprint })
+	if i < 0 {
+		return false
 	}
-	s.identities = s.identities[:n]
-	return removed
+	s.bury(s.identities[i])
+	s.identities = slices.Delete(slices.Clone(s.identities), i, i+1)
+	return true
+}
+
+// bury notes that id is removed. The caller holds s.mu.
+func (s *VaultStore) bury(id Identity) {
+	others := slices.DeleteFunc(slices.Clone(s.removed), func(t Tombstone) bool { return t.Fingerprint == id.Fingerprint })
+	s.removed = append(others, Tombstone{id.Fingerprint, after(time.Now().UTC(), id.added())})
 }
 
 // RemoveAllIdentities removes all identities. Call Save() after.
 func (s *VaultStore) RemoveAllIdentities() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, id := range s.identities {
+		s.bury(id)
+	}
 	s.identities = nil
 }
 

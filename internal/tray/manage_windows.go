@@ -240,6 +240,9 @@ type mainWindow struct {
 	panel         *logPanel // the log panel, or nil when it is hidden
 	appImages     uintptr
 	appIcons      map[string]int32
+	// profilesShown is what the header's list of profiles has, and mergeAsked
+	// the conflict copies of the vault the user was asked about.
+	profilesShown, mergeAsked []string
 	// The Known hosts page: every entry, and those its list shows.
 	knownAll, known []knownhosts.Entry
 
@@ -460,6 +463,12 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			}
 			return 1
 		}
+		if id == idMainProfile {
+			if code == cbnSelChange {
+				w.profileSelected()
+			}
+			return 1
+		}
 		if id == idAutoLockIdle {
 			if code == cbnSelChange {
 				w.autoLockChanged()
@@ -562,6 +571,18 @@ func (w *mainWindow) command(id uint16) bool {
 		w.attachCertificate()
 	case idMainSelftest:
 		w.selftest()
+	case idMainAudit:
+		w.audit()
+	case idMenuTags:
+		w.editTags()
+	case idMenuNotes:
+		w.editNotes()
+	case idMenuExpires:
+		w.editExpires()
+	case idMenuRotate:
+		w.rotate()
+	case idMenuRotateFinish:
+		w.finishRotation()
 	case idMainDoctor:
 		w.doctorWindow()
 	case idSetWizard:
@@ -773,6 +794,10 @@ func (w *mainWindow) finish() {
 	}
 	before := agentLine(w.state.Reachable, w.state.Managed, w.state.Backend)
 	w.state = res.state
+	if w.state.Meta != nil {
+		w.t.setMarks(w.state.Meta)
+	}
+	w.fillProfiles()
 	w.fill(keep)
 	w.busy = false
 	tone, icon := headerOf(w.state)
@@ -815,6 +840,7 @@ func (w *mainWindow) finish() {
 	if res.after != nil {
 		res.after()
 	}
+	w.offerMerge()
 	if w.wizardDue {
 		w.wizardDue = false
 		procPostMessageW.Call(w.hwnd, wmCommand, idSetWizard, 0)
@@ -907,7 +933,7 @@ func (w *mainWindow) updateButtons() {
 	}
 	onKeys := func(id uint16, visible bool) { w.show(id, visible && w.page == pageKeys) }
 	onVault := func(id uint16, visible bool) { w.show(id, visible && w.page == pageVault) }
-	for _, id := range []uint16{idMainCreateKey, idMainRefresh, idMainList, idMainDetailTitle, idMainDetailSub} {
+	for _, id := range []uint16{idMainCreateKey, idMainAudit, idMainRefresh, idMainList, idMainDetailTitle, idMainDetailSub} {
 		onKeys(id, true)
 	}
 
@@ -916,6 +942,10 @@ func (w *mainWindow) updateButtons() {
 	needsVault := w.state.needsVault()
 	enable(idMainAdd, a.Add)
 	enable(idMainCreateKey, !w.busy)
+	setText(control(w.hwnd, idMainAudit), auditLabel(w.t.lastAudit()))
+	enable(idMainAudit, !w.busy)
+	w.show(idMainProfile, w.state.Managed && len(w.state.Profiles) > 0)
+	enable(idMainProfile, !w.busy)
 	onKeys(idMainAdd, !needsVault)
 	enable(idMainRemove, a.Remove)
 	enable(idMainAutoload, a.Autoload)
@@ -1151,7 +1181,7 @@ func (w *mainWindow) layout() {
 func (w *mainWindow) naturalWidths() map[uint16]int {
 	pad, iconW, minW := scale(buttonPad, w.ui.dpi), scale(glyphPixels+glyphGap, w.ui.dpi), scale(buttonMinWidth, w.ui.dpi)
 	out := map[uint16]int{}
-	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainRefresh,
+	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainAudit, idMainRefresh,
 		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idSetWizard, idSetWSL,
 		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsRefresh, idHostsRemove, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
@@ -1297,6 +1327,18 @@ func (w *mainWindow) contextMenu(pos uintptr) {
 	item(idMenuSigning, "Use for git signing…", give)
 	item(idMenuHosts, "Hosts…", give)
 	item(idMenuSSHHost, "Add to ssh config…", give)
+	sep()
+	work := keyWork(w.state, sel)
+	item(idMenuTags, "Tags…", work.Details && !w.busy)
+	item(idMenuNotes, "Notes…", work.Details && !w.busy)
+	item(idMenuExpires, "Expiry reminder…", work.Details && !w.busy)
+	if w.state.showsVault() {
+		if work.Finish {
+			item(idMenuRotateFinish, "Remove the replaced key…", !w.busy)
+		} else {
+			item(idMenuRotate, "Replace with a new key…", work.Rotate && !w.busy)
+		}
+	}
 	sep()
 	item(idMenuExportPPK, "Export as PPK…", a.ExportPPK)
 	if w.state.showsVault() {

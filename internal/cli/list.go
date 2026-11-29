@@ -22,7 +22,7 @@ func newListCommand() *cobra.Command {
 		Args:    argsNoneOrHelp,
 		RunE:    runList,
 	}
-	cmd.Flags().BoolP("verbose", "v", false, "also show certificates, and the destinations keys are constrained to")
+	cmd.Flags().BoolP("verbose", "v", false, "also show certificates, the destinations keys are constrained to, and when each was used and added")
 	return cmd
 }
 
@@ -50,14 +50,15 @@ func runList(cmd *cobra.Command, _ []string) error {
 	if verbose, _ := cmd.Flags().GetBool("verbose"); verbose {
 		// An agent that is older, or not sshush's, keeps none it would tell of.
 		constraints, _ := session.KeyConstraints()
-		return listVerboseTo(keys, constraints, os.Stdout)
+		meta, _ := session.KeyMeta()
+		return listVerboseTo(keys, constraints, meta, os.Stdout)
 	}
 	return ListKeysSnapshotTo(keys, os.Stdout)
 }
 
 // listVerboseTo writes keys to w, and under each what its certificate says or
-// where it may be used.
-func listVerboseTo(keys []*sshagent.Key, constraints map[string][]string, w io.Writer) error {
+// where it may be used, and its details.
+func listVerboseTo(keys []*sshagent.Key, constraints map[string][]string, meta map[string]agent.KeyMeta, w io.Writer) error {
 	if len(keys) == 0 {
 		return ListKeysSnapshotTo(keys, w)
 	}
@@ -67,6 +68,10 @@ func listVerboseTo(keys []*sshagent.Key, constraints map[string][]string, w io.W
 		out.Add(style.Highlight(fmt.Sprintf("%s  %s  %s", key.Type(), fp, key.Comment)))
 		if cert := agent.CertOf(key); cert != nil {
 			for _, line := range agent.CertLines(cert, time.Now()) {
+				out.Add("    " + line)
+			}
+		} else {
+			for _, line := range metaLines(meta, fp) {
 				out.Add("    " + line)
 			}
 		}

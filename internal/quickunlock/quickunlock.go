@@ -64,6 +64,14 @@ const (
 // File is where the enrollment is kept for the config in dir.
 func File(dir string) string { return filepath.Join(dir, fileName) }
 
+// FileFor is File for the vault of a profile, or with "" for the main one.
+func FileFor(dir, profile string) string {
+	if profile == "" {
+		return File(dir)
+	}
+	return filepath.Join(dir, "hello-"+profile+".bin")
+}
+
 // Enrollment is what is kept.
 type Enrollment struct {
 	Version int    `json:"version"`

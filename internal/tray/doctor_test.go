@@ -50,7 +50,7 @@ func TestDoctorText(t *testing.T) {
 	if s := doctorSummary(r[1:]); !strings.Contains(s, "Nothing") {
 		t.Errorf("summary of nothing wrong: %q", s)
 	}
-	if problemTooltip("x", 0) != "x" || !strings.Contains(problemTooltip("x", 1), "1 problem") {
+	if problemTooltip("x", problems{}) != "x" || !strings.Contains(problemTooltip("x", problems{doctor: 1}), "1 problem") || !strings.Contains(problemTooltip("x", problems{audit: 2}), "audit found 2 problems") {
 		t.Error("tooltip")
 	}
 }

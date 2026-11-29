@@ -75,6 +75,7 @@ func (a *VaultAgent) UnlockWrapped(key, wrapped []byte) error {
 	if a.masterKey != nil {
 		return errAgentNotLocked
 	}
+	a.adopt()
 	masterKey, err := decryptBlob(key, wrapped)
 	if err != nil {
 		return errWrongPassphrase

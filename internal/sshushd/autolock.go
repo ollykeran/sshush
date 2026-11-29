@@ -89,7 +89,7 @@ func unlockAtSignIn(va *vault.VaultAgent, store *vault.VaultStore, cfg config.Co
 	if cfg.Dir == "" {
 		return
 	}
-	e, err := quickunlock.Load(quickunlock.File(cfg.Dir))
+	e, err := quickunlock.Load(quickunlock.FileFor(cfg.Dir, cfg.HelloName()))
 	if errors.Is(err, quickunlock.ErrNone) {
 		return
 	}

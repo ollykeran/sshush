@@ -35,7 +35,9 @@ func statusForError(err error) byte {
 		return agent.StatusWrongPassphrase
 	case errors.Is(err, errAgentNotLocked):
 		return agent.StatusNotLocked
-	case errors.Is(err, ErrWeakPassphrase), errors.Is(err, ErrBadMnemonic):
+	case errors.Is(err, ErrOtherVault):
+		return agent.StatusOtherVault
+	case errors.Is(err, ErrWeakPassphrase), errors.Is(err, ErrBadMnemonic), errors.Is(err, ErrNotVault):
 		return agent.StatusBadRequest
 	default:
 		return agent.StatusInternal
@@ -136,6 +138,12 @@ func (a *VaultAgent) handleOp(contents []byte) []byte {
 	case agent.OpUnlockWrapped:
 		defer clear(payload)
 		return a.unlockWrappedOp(payload)
+
+	case agent.OpRotateKey:
+		return a.rotateOp(payload)
+
+	case agent.OpMergeVault:
+		return resultFor(a.merge(payload))
 
 	case agent.OpSetRecovery:
 		defer clear(payload)

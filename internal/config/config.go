@@ -79,6 +79,20 @@ type Config struct {
 	// Rules is [[agent.rules]]: the hosts keys are offered to.
 	Rules []KeyRule
 
+	// TrackUse is [agent].track_use: the agent keeps when each key was last
+	// used. True when the file leaves it out.
+	TrackUse bool
+
+	// Profiles is [profiles], the vaults to have the agent serve, and Profile
+	// the one this config is of, "" for [vault]'s. VaultPath is that one's;
+	// BaseVaultPath is [vault]'s own.
+	Profiles      map[string]Profile
+	Profile       string
+	BaseVaultPath string
+	// OwnAgent reports that this is the config of an agent beside the main
+	// one, which a profile named by SSHUSH_PROFILE has.
+	OwnAgent bool
+
 	// Approval is [approval]: what is asked before a key is used.
 	Approval ApprovalConfig
 
@@ -127,6 +141,8 @@ type configDocument struct {
 
 	Approval *approvalSection `toml:"approval,omitempty"`
 	Lock     *lockSection     `toml:"lock,omitempty"`
+
+	Profiles map[string]profileSection `toml:"profiles,omitempty"`
 }
 
 type agentSection struct {
@@ -152,6 +168,10 @@ type agentSection struct {
 	EncryptedKeys string `toml:"encrypted_keys,omitempty"`
 	// DefaultLifetime is a duration; empty or "0" is none.
 	DefaultLifetime string `toml:"default_lifetime,omitempty"`
+	// Profile is one of [profiles], or empty.
+	Profile string `toml:"profile,omitempty"`
+	// TrackUse is a pointer so a file that leaves it out means true.
+	TrackUse *bool `toml:"track_use,omitempty"`
 	// Rules must be last: what follows an array of tables is in it.
 	Rules []ruleSection `toml:"rules,omitempty"`
 }
@@ -202,6 +222,8 @@ type configDocumentThemePreset struct {
 
 	Approval *approvalSection `toml:"approval,omitempty"`
 	Lock     *lockSection     `toml:"lock,omitempty"`
+
+	Profiles map[string]profileSection `toml:"profiles,omitempty"`
 }
 
 func toDocument(cfg Config) configDocument {
@@ -217,6 +239,11 @@ func toDocument(cfg Config) configDocument {
 
 		DefaultLifetime: lifetimeForFile(cfg.DefaultLifetime),
 		Rules:           rulesForFile(cfg.Rules),
+		Profile:         cfg.Profile,
+	}
+	if !cfg.TrackUse {
+		// Only false is written: left out, it is true.
+		a.TrackUse = &cfg.TrackUse
 	}
 	if !cfg.PageantEmulation {
 		// Only false is written: left out, it is true.
@@ -236,8 +263,12 @@ func toDocument(cfg Config) configDocument {
 	if a.KeyPaths == nil {
 		a.KeyPaths = []string{}
 	}
-	doc := configDocument{Agent: a, Log: logForFile(cfg.Log), Theme: cfg.Theme, Approval: approvalForFile(cfg.Approval), Lock: lockForFile(cfg.Lock)}
-	if cfg.VaultPath != "" {
+	doc := configDocument{Agent: a, Log: logForFile(cfg.Log), Theme: cfg.Theme, Approval: approvalForFile(cfg.Approval), Lock: lockForFile(cfg.Lock),
+		Profiles: profilesForFile(cfg.Profiles)}
+	if cfg.Profile != "" {
+		// Its vault is not [vault]'s.
+		doc.Vault = vaultSection{VaultPath: cfg.BaseVaultPath}
+	} else if cfg.VaultPath != "" {
 		doc.Vault = vaultSection{VaultPath: cfg.VaultPath}
 	}
 	if cfg.ServerListenPort != 0 || cfg.ServerAuthorizedKeys != "" || cfg.ServerHostKey != "" || cfg.ServerShell != "" || cfg.ServerPasswordAuth ||
@@ -266,6 +297,7 @@ func (d configDocument) toPresetDocument(name string) configDocumentThemePreset 
 		}{Name: name},
 		Approval: d.Approval,
 		Lock:     d.Lock,
+		Profiles: d.Profiles,
 	}
 }
 
@@ -345,6 +377,9 @@ func LoadConfig(path string) (Config, error) {
 	}
 	cfg.SearchDirs = expandSearchDirs(cfg.SearchDirs)
 
+	if err := cfg.applyProfile(EnvProfile()); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -430,7 +465,7 @@ func documentToConfig(doc *configDocument) (Config, error) {
 	vaultPath := doc.Vault.VaultPath
 	switch doc.Agent.Type {
 	case AgentTypeVault:
-		if vaultPath == "" {
+		if vaultPath == "" && doc.Profiles[strings.TrimSpace(doc.Agent.Profile)].VaultPath == "" {
 			return Config{}, style.NewOutput().
 				Error("when [agent].type is \"vault\", [vault].vault_path must be set").
 				AsError()
@@ -473,7 +508,15 @@ func documentToConfig(doc *configDocument) (Config, error) {
 		return Config{}, err
 	}
 
+	profiles, err := profilesFromFile(doc.Profiles)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
+		Profiles:             profiles,
+		Profile:              strings.TrimSpace(doc.Agent.Profile),
+		TrackUse:             doc.Agent.TrackUse == nil || *doc.Agent.TrackUse,
 		Rules:                rules,
 		Approval:             approvalCfg,
 		Lock:                 lockCfg,

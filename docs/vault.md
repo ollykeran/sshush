@@ -228,6 +228,10 @@ To unlock, the front end gets the wrapping key from Windows and sends both to th
 
 A new passphrase means a new master key, so `vault passwd` deletes `hello.bin`: what it wraps would still open a backup from before.
 
+### `vault tag`, `vault note`, `vault expires`, `vault notify`, `vault merge`
+
+What is kept of each key, and merging another PC's copy of the vault: see [Looking after keys](hygiene.md).
+
 ---
 
 ## TUI

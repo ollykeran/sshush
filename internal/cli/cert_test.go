@@ -121,7 +121,7 @@ func TestListVerbose(t *testing.T) {
 	list, _ := s.List()
 	var out bytes.Buffer
 	fp := ssh.FingerprintSHA256(signer.PublicKey())
-	if err := listVerboseTo(list, map[string][]string{fp: {"github.com"}}, &out); err != nil {
+	if err := listVerboseTo(list, map[string][]string{fp: {"github.com"}}, nil, &out); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{fp, "Key ID: alice@corp", "Principals: alice", "expires in", "Only for: github.com"} {

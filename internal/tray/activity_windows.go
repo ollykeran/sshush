@@ -2,7 +2,9 @@ package tray
 
 import (
 	"context"
+	"maps"
 	"os"
+	"slices"
 	"time"
 	"unsafe"
 
@@ -77,12 +79,48 @@ type shFileInfo struct {
 func (t *tray) notifyPolicy() NotifyPolicy {
 	t.policyMu.Lock()
 	defer t.policyMu.Unlock()
-	return t.notify
+	p := t.notify
+	if len(t.marked) > 0 {
+		p.Marked = maps.Clone(p.Marked)
+		if p.Marked == nil {
+			p.Marked = map[string]bool{}
+		}
+		maps.Copy(p.Marked, t.marked)
+	}
+	return p
+}
+
+// learnMarks takes over the marks the agent keeps. While it does not say, as a
+// locked one does not, they stay as they were.
+func (t *tray) learnMarks() {
+	s, err := agent.Open(t.environment().SocketPath)
+	if err != nil {
+		return
+	}
+	defer s.Close()
+	if all, err := s.KeyMeta(); err == nil {
+		t.setMarks(all)
+	}
+}
+
+func (t *tray) setMarks(all map[string]agent.KeyMeta) {
+	marked := map[string]bool{}
+	for fp, m := range all {
+		if m.Notify {
+			marked[fp] = true
+		}
+	}
+	t.policyMu.Lock()
+	t.marked = marked
+	t.policyMu.Unlock()
 }
 
 // setNotifyPolicy changes them and remembers the change.
 func (t *tray) setNotifyPolicy(p NotifyPolicy) {
 	t.policyMu.Lock()
+	// What the agent keeps is not this PC's to.
+	p.Marked = maps.Clone(p.Marked)
+	maps.DeleteFunc(p.Marked, func(fp string, _ bool) bool { return t.marked[fp] && !t.notify.Marked[fp] })
 	t.notify = p
 	t.policyMu.Unlock()
 	saveSetting(notifyPolicyValue, p.encode())
@@ -97,6 +135,9 @@ func (t *tray) watchActivity() {
 			err := audit.Follow(context.Background(), func() string { return t.environment().SocketPath }, "", 0,
 				func(page agent.EventPage) {
 					t.activity.add(page)
+					if t.notifyPolicy().MarkedOnly && slices.ContainsFunc(page.Events, func(e agent.Event) bool { return e.Op == agent.EventSign }) {
+						t.learnMarks()
+					}
 					for _, e := range page.Events {
 						if text := n.text(e, t.notifyPolicy()); text != "" {
 							showToast(text)
@@ -335,14 +376,37 @@ func (w *mainWindow) toggleNotify() {
 	if sel == nil || sel.Fingerprint == "" {
 		return
 	}
+	if w.state.Meta != nil && !w.busy {
+		// The agent keeps the mark; one this tray kept before gives way to it.
+		id, t, on := *sel, w.t, !w.t.notifyPolicy().Marked[sel.Fingerprint]
+		w.run("Saving…", func() opResult {
+			if err := editMeta(t.environment().SocketPath, id.Fingerprint, agent.KeyMetaEdit{Notify: &on}); err != nil {
+				return opResult{err: err}
+			}
+			t.policyMu.Lock()
+			own := t.notify
+			t.policyMu.Unlock()
+			if own.Marked[id.Fingerprint] {
+				t.setNotifyPolicy(own.toggled(id.Fingerprint))
+			}
+			t.learnMarks()
+			return opResult{status: notifyStatus(identityName(id), on, own.On)}
+		})
+		return
+	}
 	p := w.t.notifyPolicy().toggled(sel.Fingerprint)
 	w.t.setNotifyPolicy(p)
-	text := identityName(*sel) + " is no longer marked to notify of."
-	if p.Marked[sel.Fingerprint] {
-		text = identityName(*sel) + " is marked to notify of when it is used."
-		if !p.On {
-			text += " Turn notifications on in the Activity tab."
-		}
+	w.setStatus(notifyStatus(identityName(*sel), p.Marked[sel.Fingerprint], p.On), false)
+}
+
+// notifyStatus says what marking a key does. on says that notifications are.
+func notifyStatus(name string, marked, on bool) string {
+	if !marked {
+		return name + " is no longer marked to notify of."
 	}
-	w.setStatus(text, false)
+	text := name + " is marked to notify of when it is used."
+	if !on {
+		text += " Turn notifications on in the Activity tab."
+	}
+	return text
 }

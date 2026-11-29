@@ -22,6 +22,7 @@ import (
 	"github.com/ollykeran/sshush/internal/cygsock"
 	"github.com/ollykeran/sshush/internal/hostrules"
 	"github.com/ollykeran/sshush/internal/hvsock"
+	"github.com/ollykeran/sshush/internal/keymeta"
 	"github.com/ollykeran/sshush/internal/pageant"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/quickunlock"
@@ -167,6 +168,12 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 				}
 				va := vault.NewVaultAgent(store)
 				va.SetDefaultLifetime(cfg.DefaultLifetime)
+				va.SetTrackUse(cfg.TrackUse)
+				defer func() {
+					if ownsSocket { // else the vault is another daemon's
+						_ = va.Flush()
+					}
+				}()
 				unlockAtSignIn(va, store, cfg, sink, quickunlock.Windows, os.Stderr)
 				ext = va
 			}
@@ -182,9 +189,15 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		approver := newApprover(cfg)
 		asks := agent.WithApprover(approver)
 		rules := agent.WithHostRules(hostrules.Follow(cfg))
+		meta, flush := keyMeta(cfg, ext, os.Stderr)
+		defer func() {
+			if ownsSocket {
+				flush()
+			}
+		}()
 		locks := watchLocks(ctx, cfg, newAutoLocked(ext, approver, sink), os.Stderr)
 		handle = func(conn net.Conn) {
-			agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks, rules, agent.WithLockPolicer(locks))
+			agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks, rules, meta, agent.WithLockPolicer(locks))
 		}
 		if cfg.PageantEmulation {
 			// Pageant clients get the same keyring, but only once the pipe is
@@ -195,13 +208,13 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			onPipe := listening
 			listening = func() {
 				status := pageant.Serve(func(pid uint32) sshagent.Agent {
-					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink, asks, rules)
+					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink, asks, rules, meta)
 				}, os.Stderr)
 				// A program that has the window may have the pipe's place as
 				// well, or leave it free; either way PuTTY is left to it.
 				if status == pageant.Serving || status == pageant.Failed {
 					pageantDone = pageant.ServePipe(ctx, func(conn net.Conn) {
-						agent.ServeClient(ext, conn, agent.ClientFor(agent.ViaPageant, transport.PeerOf(conn)), sink, asks, rules)
+						agent.ServeClient(ext, conn, agent.ClientFor(agent.ViaPageant, transport.PeerOf(conn)), sink, asks, rules, meta)
 					}, os.Stderr)
 				}
 				onPipe()
@@ -213,7 +226,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			// is ready.
 			onPipe := listening
 			listening = func() {
-				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext, sink, asks, rules)
+				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext, sink, asks, rules, meta)
 				onPipe()
 			}
 		}
@@ -222,7 +235,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			onPipe := listening
 			listening = func() {
 				hvDone = serveHyperV(ctx, cfg.HyperVPort, socketPath, func(conn net.Conn, c agent.Client) {
-					agent.ServeClient(ext, conn, c, sink, asks, rules, agent.WithLockPolicer(locks))
+					agent.ServeClient(ext, conn, c, sink, asks, rules, meta, agent.WithLockPolicer(locks))
 				})
 				onPipe()
 			}
@@ -250,6 +263,21 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		return err
 	}
 	return nil
+}
+
+// keyMeta keeps the details of an agent's keys, when that is not for the agent
+// to do. flush writes what is yet to be written.
+func keyMeta(cfg config.Config, ext sshagent.ExtendedAgent, w io.Writer) (opt agent.ClientOption, flush func()) {
+	none := agent.WithKeyMeta(nil)
+	if _, ok := ext.(agent.MetaKeeper); ok || cfg.Dir == "" {
+		return none, func() {}
+	}
+	s, err := keymeta.Open(keymeta.File(cfg.Dir), cfg.TrackUse)
+	if err != nil {
+		fmt.Fprintf(w, "sshushd: keys' details are not kept: %v\n", err)
+		return none, func() {}
+	}
+	return agent.WithKeyMeta(s), func() { _ = s.Flush() }
 }
 
 // newApprover is what asks before keys are used, as [approval] says.

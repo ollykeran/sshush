@@ -176,7 +176,7 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 
 ## The tray
 
-`sshush-tray.exe` puts sshush in the notification area. Its icon shows whether the agent is running and, for a vault, whether it is locked; its menu names the agent and lists its keys. Clicking the icon opens the main window, which does what the TUI's Agent and Vault tabs do. Its header starts and stops the agent, and its pages sit below it. The Known hosts page searches `known_hosts` and removes hosts from it; the menu of a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
+`sshush-tray.exe` puts sshush in the notification area. Its icon shows whether the agent is running and, for a vault, whether it is locked; its menu names the agent and lists its keys. Clicking the icon opens the main window, which does what the TUI's Agent and Vault tabs do. Its header starts and stops the agent, and where there are [profiles](hygiene.md#profiles) chooses which it serves; its pages sit below it. The Known hosts page searches `known_hosts` and removes hosts from it; the menu of a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
 
 **Keys**
 
@@ -184,6 +184,7 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 - add a key file, import keys from the Windows ssh-agent or from PuTTY / Pageant, or create a new key;
 - unlock a key from `key_paths` that needs its passphrase (its status reads **Needs passphrase**; **Unlock…** asks for it);
 - export a key with a file as a PuTTY `.ppk`;
+- see when a key was last used, and give it tags, notes or a date to replace it on; replace it with a new one (right-click it), and audit all of them with **Audit…** ([Looking after keys](hygiene.md));
 - remove, rename, load or unload a key, switch its autoload, and copy its fingerprint or public key.
 
 **Vault**
@@ -222,7 +223,7 @@ This is a hurdle for casual snooping and no more. An administrator gets past it,
 
 **Switching modes.** **Use a vault** sets `[agent].type = "vault"` in `config.toml`, and sets `[vault].vault_path` to the default path beside it if none is configured. **Use key files instead** sets it back to `"keys"`. Either way the agent restarts. The tray edits only those lines, so the file's comments and other settings stay as they were.
 
-**Activity** lists what the agent was asked to do, newest first, as it happens: the program (a program in WSL with its distro), the key, the host where OpenSSH gave one, and how it went. Type in **Filter** to narrow it. **Open log file** opens the whole log (see [Config](config.md#log)). **Notify when a key is used** shows a notification such as "id_ed25519 used by git (Ubuntu · WSL)", for every key or only for those you mark: right-click a key on the Keys tab and choose **Notify when used**. It is off by default, and kept in the registry, under `HKCU\Software\sshush\Tray`.
+**Activity** lists what the agent was asked to do, newest first, as it happens: the program (a program in WSL with its distro), the key, the host where OpenSSH gave one, and how it went. Type in **Filter** to narrow it. **Open log file** opens the whole log (see [Config](config.md#log)). **Notify when a key is used** shows a notification such as "id_ed25519 used by git (Ubuntu · WSL)", for every key or only for those you mark: right-click a key on the Keys tab and choose **Notify when used**. It is off by default, and kept in the registry, under `HKCU\Software\sshush\Tray`; the marks are kept with the keys, by the agent.
 
 **Ask before a key is used**, on the same page, turns on approval (see [Config](config.md#approval)): a dialog above every window names the program, what started it, the key and, where OpenSSH gave one, the host. Click a button, or press its letter: Deny is selected when it opens, and nothing counts for the first moment, so what you were typing is not an answer. **Verify with Windows Hello** has Windows verify you as well. **Allowed…** lists what may use keys without asking, and revokes it. Right-click a key on the Keys tab and choose **Require approval for each use** to be asked about that one every time.
 
@@ -239,6 +240,8 @@ The first time the window opens, it offers to **set up** sshush: where your keys
 The window follows Windows' light or dark mode. "Start at sign-in" starts the tray, without opening the window, when you sign in. Starting the tray again replaces the one already running rather than adding a second icon.
 
 The tray is a client of the agent, as the CLI is: closing it, or it crashing, leaves the agent running. It reads the same `~\.config\sshush\config.toml` and talks to the same pipe, so the tray, PowerShell and WSL all see one agent.
+
+Where the vault is in a synced folder, the Vault page says by what, and the window offers to merge the copies a sync program left ([A vault in a synced folder](hygiene.md#a-vault-in-a-synced-folder)).
 
 ## Stopping the daemon
 

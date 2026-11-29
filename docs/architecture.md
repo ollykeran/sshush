@@ -39,6 +39,9 @@ High-level package layout and data flow. For detailed TUI architecture, see [TUI
 - **internal/autolock** – Locks the agent when its user leaves, as `[lock]` says
 - **internal/securemem** – Memory for secrets, off Go's heap and not paged out
 - **internal/harden** – Makes the daemon's process harder to read and inject into
+- **internal/hygiene** – The audit: what to look for, and collecting what there is to look at (see [Looking after keys](hygiene.md))
+- **internal/keymeta** – Keys' details in `keys-meta.json`, for an agent of key files; a vault keeps them itself
+- **internal/syncdir** – Whether a folder is synced between PCs, and the conflict copies in it
 - **internal/audit** – The agent's log: recent events in memory, a private rotating file of JSON lines, and optionally the Windows Event Log (see [Config](config.md#log))
 - **internal/transport** – Dialling and listening on the agent endpoint: a Unix socket, or a named pipe on Windows (see [Windows](windows.md)), and identifying the process at the other end
 - **internal/style** – Styled terminal output
@@ -234,6 +237,14 @@ A destination host is believed only when the host's signature over the session I
 The wrapper also keeps the hops session-bind gave for its connection: at most 16, each session once, and none after one that is not forwarding. A key with `agent.Destinations` is listed and signs only where `bindings.permits` finds the hops allowed, which follows `identity_permitted` in OpenSSH's `ssh-agent.c`. The agents inside only keep the constraint (`agent.DestinationKeeper`), under the fingerprint of the key itself, so that a certificate cannot get round it. One that cannot be parsed allows nothing. While any key is constrained, a bound connection is refused `OpListIdentities`, which would name keys that `List` hides.
 
 Through the Pageant window each request has a wrapper of its own, so nothing is ever bound and a constrained key never signs.
+
+## Keys' details and profiles
+
+A key's details (`agent.KeyMeta`) are kept by whatever implements `agent.MetaKeeper`: the vault agent, or for a keyring `keymeta.Store`, which the connection's wrapper is given (`agent.WithKeyMeta`). They have operations of their own rather than trailing fields in `list-identities`, since that is answered to more clients: `OpKeyMeta` and `OpEditKeyMeta` are for sshush's front ends only. The wrapper is also what tells the keeper that a key was used, as it knows who asked.
+
+`VaultStore.Save` is the one way to the vault file, and merges what something else wrote there first (`internal/vault/sync.go`, `merge.go`). The merge is a function of two `VaultFile`s, in which the order makes no difference, so PCs that merge the same two copies write the same file.
+
+A profile is settled when the config is loaded: `Config.VaultPath`, and for an agent of its own `SocketPath`, are already the profile's, and nothing past `internal/config` need know of profiles. Switching restarts the daemon. Serving several vaults at once from one daemon would be a multiplexer in place of the one `ExtendedAgent` that `RunDaemonOnly` makes and every endpoint is given. It would have to implement the interfaces that the wrapper looks for (`KeyPolicer`, `HostKeeper`, `DestinationKeeper`, `CertificateSetter`, `MetaKeeper`, `OpDescriber`, `ExpiryNotifier`), all of which go by fingerprint, and so can be passed on to the vault that has the key.
 
 ## Auto-lock
 
