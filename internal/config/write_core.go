@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"regexp"
@@ -31,6 +32,10 @@ type CoreSettings struct {
 	// writes it, or "" for the default. Only read: a path is set in the
 	// file, and WriteCoreSettingsToPath leaves it as it is.
 	CygwinSocketPath string
+	// ApprovalMode is [approval].mode, "off" when the file leaves it out, and
+	// ApprovalHello whether [approval].method is "hello".
+	ApprovalMode  string
+	ApprovalHello bool
 }
 
 // ReadCoreSettings reads the CoreSettings in the config file at path, as the
@@ -53,7 +58,14 @@ func ReadCoreSettings(path string) (CoreSettings, error) {
 }
 
 func coreOf(doc configDocument) CoreSettings {
+	approval := approvalSection{}
+	if doc.Approval != nil {
+		approval = *doc.Approval
+	}
 	return CoreSettings{
+		ApprovalMode:  cmp.Or(strings.TrimSpace(approval.Mode), DefaultApproval.Mode),
+		ApprovalHello: strings.TrimSpace(approval.Method) == "hello",
+
 		AgentType:  doc.Agent.Type,
 		SocketPath: doc.Agent.SocketPath,
 		KeyPaths:   doc.Agent.KeyPaths,
@@ -78,6 +90,7 @@ func cygwinSocketPath(v *string) string {
 func (s CoreSettings) Equal(o CoreSettings) bool {
 	return s.AgentType == o.AgentType && s.SocketPath == o.SocketPath && s.VaultPath == o.VaultPath &&
 		s.PageantEmulation == o.PageantEmulation && s.CygwinSocket == o.CygwinSocket &&
+		cmp.Or(s.ApprovalMode, DefaultApproval.Mode) == cmp.Or(o.ApprovalMode, DefaultApproval.Mode) && s.ApprovalHello == o.ApprovalHello &&
 		slices.Equal(s.KeyPaths, o.KeyPaths) && slices.Equal(s.SearchDirs, o.SearchDirs)
 }
 
@@ -118,6 +131,20 @@ func WriteCoreSettingsToPath(path string, s CoreSettings) error {
 				line = ""
 			}
 			text = setKey(text, "agent", "cygwin_socket", line)
+		}
+		mode := cmp.Or(s.ApprovalMode, DefaultApproval.Mode)
+		if (mode != old.ApprovalMode || s.ApprovalHello != old.ApprovalHello) && doc.Approval == nil {
+			text = approvalExample.ReplaceAllString(text, "[approval]")
+		}
+		if s.ApprovalHello != old.ApprovalHello {
+			line := `method = "click"`
+			if s.ApprovalHello {
+				line = `method = "hello"`
+			}
+			text = setKey(text, "approval", "method", line)
+		}
+		if mode != old.ApprovalMode {
+			text = setKey(text, "approval", "mode", fmt.Sprintf("mode = %q", mode))
 		}
 		if s.VaultPath != old.VaultPath {
 			if old.VaultPath == "" && s.VaultPath != "" && !hasKey(text, "vault", "vault_path") {

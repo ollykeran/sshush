@@ -42,23 +42,39 @@ type loggingAgent struct {
 	sink   EventSink
 	host   string // what session-bind last bound the connection to
 	asked  bool   // a request has been made
+
+	approver    Approver // nil for nobody to ask
+	hostSession []byte   // the session host was bound for
+}
+
+// ClientOption changes how a connection is served.
+type ClientOption func(*loggingAgent)
+
+// WithApprover has a asked before anything is signed. Without it, a key whose
+// [KeyPolicy] says to ask is not used at all.
+func WithApprover(a Approver) ClientOption {
+	return func(l *loggingAgent) { l.approver = a }
+}
+
+func newLoggingAgent(ext sshagent.ExtendedAgent, c Client, sink EventSink, opts []ClientOption) *loggingAgent {
+	a := &loggingAgent{inner: ext, client: c, sink: sink}
+	for _, o := range opts {
+		o(a)
+	}
+	return a
 }
 
 // WithClient returns ext for use on one connection, from c: what is asked of
 // it is recorded in sink, and [OpEvents] answered from there.
-func WithClient(ext sshagent.ExtendedAgent, c Client, sink EventSink) sshagent.ExtendedAgent {
-	return &loggingAgent{inner: ext, client: c, sink: sink}
+func WithClient(ext sshagent.ExtendedAgent, c Client, sink EventSink, opts ...ClientOption) sshagent.ExtendedAgent {
+	return newLoggingAgent(ext, c, sink, opts)
 }
 
 // ServeClient serves ext on conn, whose far end is c, until it closes, then
 // closes it. A nil sink records nothing.
-func ServeClient(ext sshagent.ExtendedAgent, conn net.Conn, c Client, sink EventSink) {
+func ServeClient(ext sshagent.ExtendedAgent, conn net.Conn, c Client, sink EventSink, opts ...ClientOption) {
 	defer conn.Close()
-	if sink == nil {
-		_ = sshagent.ServeAgent(ext, conn)
-		return
-	}
-	a := &loggingAgent{inner: ext, client: c, sink: sink}
+	a := newLoggingAgent(ext, c, sink, opts)
 	start := time.Now()
 	a.record(start, Event{Op: EventOpen, Level: LevelDebug}, nil)
 	err := sshagent.ServeAgent(a, conn)
@@ -70,6 +86,9 @@ func ServeClient(ext sshagent.ExtendedAgent, conn net.Conn, c Client, sink Event
 
 // record completes e, of a request begun at start, and hands it to the sink.
 func (a *loggingAgent) record(start time.Time, e Event, err error) {
+	if a.sink == nil {
+		return
+	}
 	if e.Level != LevelInfo && a.client.isTray() {
 		// It asks every few seconds, which would push everything else out.
 		return
@@ -115,7 +134,11 @@ func (a *loggingAgent) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, err
 func (a *loggingAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
 	a.asked = true
 	start := time.Now()
-	sig, err := a.inner.SignWithFlags(key, data, flags)
+	err := a.approve(key, data)
+	var sig *ssh.Signature
+	if err == nil {
+		sig, err = a.inner.SignWithFlags(key, data, flags)
+	}
 	a.record(start, Event{Op: EventSign, KeyFP: ssh.FingerprintSHA256(key), Flags: uint32(flags)}, err)
 	return sig, err
 }
@@ -154,6 +177,7 @@ func (a *loggingAgent) Lock(passphrase []byte) error {
 	a.asked = true
 	start := time.Now()
 	err := a.inner.Lock(passphrase)
+	a.locked(err)
 	a.record(start, Event{Op: EventLock}, err)
 	return err
 }
@@ -185,13 +209,16 @@ func (a *loggingAgent) Extension(extensionType string, contents []byte) ([]byte,
 	if err != nil {
 		return a.inner.Extension(extensionType, contents)
 	}
-	switch op {
-	case OpClientInfo:
+	if resp, ok := a.approvalOp(start, op, payload); ok {
+		return resp, nil
+	}
+	switch {
+	case op == OpClientInfo:
 		return a.clientInfo(first, payload), nil
-	case OpEvents:
+	case op == OpEvents && a.sink != nil:
 		// Not recorded: at debug level a follower would be following itself.
 		return a.events(payload), nil
-	case OpSetLogLevel:
+	case op == OpSetLogLevel && a.sink != nil:
 		return a.setLevel(start, string(payload)), nil
 	}
 	e := opEvent(op)
@@ -203,11 +230,21 @@ func (a *loggingAgent) Extension(extensionType string, contents []byte) ([]byte,
 	if err == nil {
 		_, failure = DecodeOpResponse(resp)
 	}
+	if op == OpLock {
+		a.locked(failure)
+	}
 	if errors.Is(err, sshagent.ErrExtensionUnsupported) {
 		e.Level = LevelDebug // the client asks again the plain way
 	}
 	a.record(start, e, failure)
 	return resp, err
+}
+
+// locked tells the approver that the agent was locked, if err says it was.
+func (a *loggingAgent) locked(err error) {
+	if err == nil && a.approver != nil {
+		a.approver.Locked()
+	}
 }
 
 // opEvent is the event for op.
@@ -239,6 +276,9 @@ func (a *loggingAgent) clientInfo(first bool, payload []byte) []byte {
 	var c Client
 	if err := json.Unmarshal(payload, &c); err != nil {
 		return EncodeOpResponse(StatusBadRequest, nil)
+	}
+	if len(c.Parents) > maxParents {
+		c.Parents = ""
 	}
 	c.Via = ViaWSL // the only thing a relay is for
 	a.client = c
@@ -307,7 +347,7 @@ func (a *loggingAgent) bind(contents []byte) {
 	if ssh.Unmarshal(b.Signature, &sig) != nil || key.Verify(b.SessionID, &sig) != nil {
 		return
 	}
-	a.host = ssh.FingerprintSHA256(key)
+	a.host, a.hostSession = ssh.FingerprintSHA256(key), b.SessionID
 	if b.Forwarding {
 		a.client.Remote = a.host
 	}

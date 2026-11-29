@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/approval"
 	"github.com/ollykeran/sshush/internal/audit"
 	"github.com/ollykeran/sshush/internal/bridge"
 	"github.com/ollykeran/sshush/internal/config"
@@ -26,6 +27,7 @@ import (
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/version"
+	"github.com/ollykeran/sshush/internal/winhello"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
@@ -139,20 +141,23 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		if vp := cfg.VaultPathForAgent(); vp != "" {
 			resolved := vault.ResolveToFile(vp)
 			if _, err := os.Stat(resolved); err != nil && os.IsNotExist(err) {
-				ext = agent.NewKeysAgent(cfg.KeyPaths, cfg.EncryptedKeys, os.Stderr)
+				ext = agent.NewKeysAgentWithLifetime(cfg.KeyPaths, cfg.EncryptedKeys, cfg.DefaultLifetime, os.Stderr)
 			} else {
 				store, err := vault.Open(resolved)
 				if err != nil {
 					return fmt.Errorf("vault: %w", err)
 				}
-				ext = vault.NewVaultAgent(store)
+				va := vault.NewVaultAgent(store)
+				va.SetDefaultLifetime(cfg.DefaultLifetime)
+				ext = va
 			}
 		} else {
-			ext = agent.NewKeysAgent(cfg.KeyPaths, cfg.EncryptedKeys, os.Stderr)
+			ext = agent.NewKeysAgentWithLifetime(cfg.KeyPaths, cfg.EncryptedKeys, cfg.DefaultLifetime, os.Stderr)
 		}
 		sink, closeLog := openAgentLog(cfg)
 		defer closeLog()
-		handle = func(conn net.Conn) { agent.ServeClient(ext, conn, agent.ClientOf(conn), sink) }
+		asks := agent.WithApprover(newApprover(cfg))
+		handle = func(conn net.Conn) { agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks) }
 		if cfg.PageantEmulation {
 			// Pageant clients get the same keyring, but only once the pipe is
 			// this daemon's: one refused because another agent answers there
@@ -162,7 +167,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			onPipe := listening
 			listening = func() {
 				pageant.Serve(func(pid uint32) sshagent.Agent {
-					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink)
+					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink, asks)
 				}, os.Stderr)
 				onPipe()
 			}
@@ -173,7 +178,7 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			// is ready.
 			onPipe := listening
 			listening = func() {
-				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext, sink)
+				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext, sink, asks)
 				onPipe()
 			}
 		}
@@ -194,6 +199,17 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		return err
 	}
 	return nil
+}
+
+// newApprover is what asks before keys are used, as [approval] says.
+func newApprover(cfg config.Config) agent.Approver {
+	return approval.New(approval.Options{
+		Mode:     cfg.Approval.Mode,
+		Method:   cfg.Approval.Method,
+		Remember: cfg.Approval.Remember,
+		Headless: cfg.Approval.Headless,
+		Verify:   winhello.Verify,
+	})
 }
 
 // openAgentLog opens the log [log] describes. One that is off is there too, to
@@ -417,14 +433,14 @@ func CheckAlreadyRunning(socketPath string) bool {
 // done, and returns once the file is in place, or once it has failed. A
 // failure is said on stderr and leaves the rest of the agent serving. The
 // channel returned is closed when it has stopped and removed its file.
-func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAgent, sink agent.EventSink) <-chan struct{} {
+func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAgent, sink agent.EventSink, opts ...agent.ClientOption) <-chan struct{} {
 	done := make(chan struct{})
 	ready := make(chan struct{})
 	go func() {
 		defer close(done)
 		err := cygsock.Serve(ctx, path, func(conn net.Conn) {
 			c := agent.ClientFor(agent.ViaCygwin, transport.PeerProcess(cygsock.PeerPID(conn)))
-			agent.ServeClient(ext, conn, c, sink)
+			agent.ServeClient(ext, conn, c, sink, opts...)
 		}, func() { close(ready) })
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "sshushd: Cygwin socket %s: %v; Git Bash's ssh will not find the agent\n", utils.DisplayPath(path), err)

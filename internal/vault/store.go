@@ -42,6 +42,10 @@ type Identity struct {
 	AddedAt       string    `json:"added_at,omitempty"`
 	Autoload      bool      `json:"autoload"`
 	ExpiresAt     time.Time `json:"expires_at,omitempty"`
+	// What must be asked before the key is used; see agent.KeyPolicy.
+	Confirm       bool     `json:"confirm,omitempty"`
+	ForwardPolicy string   `json:"forward_policy,omitempty"`
+	ForwardHosts  []string `json:"forward_hosts,omitempty"`
 }
 
 // VaultStore holds the vault path, in-memory metadata and identities, and a mutex.

@@ -24,6 +24,9 @@ shell = {{ printf "%q" .Shell }}
 #              (press f on the Agent tab to search again) and 'sshush find'. ~/.ssh and
 #              the current directory are always searched; missing directories are skipped.
 # search_dirs = ["~/keys"]
+# default_lifetime: forget a key this long after it is loaded, unless it was added with
+#                   a lifetime of its own (ssh-add -t). A vault keeps the key, unloaded.
+# default_lifetime = "8h"
 {{- if .WindowsAgentPipe }}
 # pageant_emulation: also answer programs that look for PuTTY's Pageant rather than an
 #                    OpenSSH agent: MobaXterm (Settings > SSH > "Use external Pageant"),
@@ -69,6 +72,27 @@ pageant_emulation = true
 # How much to log. "info" records every connection, sign-in attempt and session;
 # "debug" adds the commands sessions run and requests refused quietly. Unset: "info".
 # log_level = "info"
+
+# [approval]
+# Ask before a program uses a key. The tray, the TUI and 'sshush approve --watch' ask.
+# Changes apply on restart.
+#
+# "off" asks only for keys that say so themselves (ssh-add -c, 'sshush policy');
+# "new-app" asks the first time each program uses each key; "every-use" asks every time.
+# Unset: "off".
+# mode = "off"
+{{- if .WindowsAgentPipe }}
+#
+# "click" takes the answer as it is; "hello" also has Windows Hello verify you. Unset: "click".
+# method = "click"
+{{- end }}
+#
+# How long an answer holds that does not say: "once", "15m", "1h" or "until-lock".
+# remember = "until-lock"
+#
+# What happens while nothing is running that can ask: "deny" or "allow". Keys that
+# themselves say to ask are refused either way.
+# headless = "deny"
 
 # [log]
 # The agent's own log: which program used which key, and how it went. Read it with

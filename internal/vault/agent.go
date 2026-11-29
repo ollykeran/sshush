@@ -21,9 +21,11 @@ const ExtensionQuery = "query"
 type VaultAgent struct {
 	store            *VaultStore
 	mu               sync.RWMutex
-	masterKey        []byte              // nil when locked; wiped on Lock()
-	sessionAutoload0 map[string]struct{} // fingerprints added this run with autoload=0 (visible until restart)
-	sessionUnloaded  map[string]struct{} // autoload=1 fingerprints hidden this run only (see sessionUnload)
+	masterKey        []byte               // nil when locked; wiped on Lock()
+	sessionAutoload0 map[string]struct{}  // fingerprints added this run with autoload=0 (visible until restart)
+	sessionExpiry    map[string]time.Time // when keys in sessionAutoload0 leave it, for those that do
+	defaultLifetime  time.Duration        // how long a key stays in sessionAutoload0; 0 for ever
+	sessionUnloaded  map[string]struct{}  // autoload=1 fingerprints hidden this run only (see sessionUnload)
 }
 
 // NewVaultAgent returns a VaultAgent that uses the given store. The vault is
@@ -33,6 +35,28 @@ func NewVaultAgent(store *VaultStore) *VaultAgent {
 		store:            store,
 		sessionAutoload0: make(map[string]struct{}),
 		sessionUnloaded:  make(map[string]struct{}),
+		sessionExpiry:    make(map[string]time.Time),
+	}
+}
+
+// SetDefaultLifetime has keys loaded from now on for this session only, and
+// without a lifetime of their own, unloaded after d. They stay in the vault.
+func (a *VaultAgent) SetDefaultLifetime(d time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.defaultLifetime = d
+}
+
+// loadForSession makes fp usable in this session, for as long as lifetime, or
+// with none the default. The caller holds a.mu.
+func (a *VaultAgent) loadForSession(fp string, lifetime time.Duration) {
+	a.sessionAutoload0[fp] = struct{}{}
+	delete(a.sessionExpiry, fp)
+	if lifetime <= 0 {
+		lifetime = a.defaultLifetime
+	}
+	if lifetime > 0 {
+		a.sessionExpiry[fp] = time.Now().Add(lifetime)
 	}
 }
 
@@ -45,6 +69,12 @@ func (a *VaultAgent) purgeExpired() error {
 		return nil
 	}
 	now := time.Now()
+	for fp, at := range a.sessionExpiry {
+		if now.After(at) {
+			delete(a.sessionExpiry, fp)
+			delete(a.sessionAutoload0, fp)
+		}
+	}
 	var expired []string
 	for _, id := range a.store.AllIdentities() {
 		if !id.ExpiresAt.IsZero() && now.After(id.ExpiresAt) {
@@ -125,12 +155,11 @@ func (a *VaultAgent) listing() (Listing, error) {
 
 // Add encrypts the private key and adds it to the store with autoload=false,
 // and adds the fingerprint to the session set so the key is visible until restart.
-// Constraints the vault cannot honor (confirm, constraint extensions, certificates)
+// A confirm constraint becomes the identity's policy, enforced by the wrapper each
+// connection is served through (see [agent.KeyPolicer]).
+// Constraints the vault cannot honor (constraint extensions, certificates)
 // are rejected so clients are never silently mis-served (OpenSSH reply rule).
 func (a *VaultAgent) Add(key sshagent.AddedKey) error {
-	if key.ConfirmBeforeUse {
-		return errors.New("agent: confirm before use constraint is not supported")
-	}
 	if len(key.ConstraintExtensions) > 0 {
 		return errors.New("agent: constraint extensions are present but not supported")
 	}
@@ -173,7 +202,16 @@ func (a *VaultAgent) addKeyWithAutoload(key sshagent.AddedKey, autoload bool, ke
 		Filepath:      keyFilepath,
 		Autoload:      autoload,
 	}
-	if key.LifetimeSecs > 0 {
+	// Adding a key again never takes away what must be asked before its use.
+	old, stored := a.identity(fp)
+	if stored {
+		id.Confirm, id.ForwardPolicy, id.ForwardHosts = old.Confirm, old.ForwardPolicy, old.ForwardHosts
+	}
+	id.Confirm = id.Confirm || key.ConfirmBeforeUse
+	lifetime := time.Duration(key.LifetimeSecs) * time.Second
+	// A key the vault was keeping is not deleted when a lifetime given to it
+	// later ends, only unloaded.
+	if key.LifetimeSecs > 0 && !(stored && old.ExpiresAt.IsZero()) {
 		id.ExpiresAt = time.Now().UTC().Add(time.Duration(key.LifetimeSecs) * time.Second)
 	}
 	if err := a.store.AddOrReplaceIdentity(id); err != nil {
@@ -182,8 +220,9 @@ func (a *VaultAgent) addKeyWithAutoload(key sshagent.AddedKey, autoload bool, ke
 	if err := a.store.Save(); err != nil {
 		return fmt.Errorf("vault: save store: %w", err)
 	}
+	delete(a.sessionExpiry, fp)
 	if !autoload {
-		a.sessionAutoload0[fp] = struct{}{}
+		a.loadForSession(fp, lifetime)
 	}
 	return nil
 }
@@ -381,7 +420,7 @@ func (a *VaultAgent) sessionLoad(fp string) error {
 	if autoload {
 		return nil
 	}
-	a.sessionAutoload0[fp] = struct{}{}
+	a.loadForSession(fp, 0)
 	return nil
 }
 

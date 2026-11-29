@@ -63,6 +63,18 @@ const (
 	// OpSetLogLevel changes how much the running agent records (see
 	// [Session.SetLogLevel]).
 	OpSetLogLevel byte = 17
+	// OpApprovals returns the requests to sign that wait for the user, waiting
+	// for a change (see [Session.Approvals]), and OpApprove answers one.
+	OpApprovals byte = 18
+	OpApprove   byte = 19
+	// OpGrants lists the approvals that are remembered, and OpRevokeGrants
+	// takes one back, or all of them.
+	OpGrants       byte = 20
+	OpRevokeGrants byte = 21
+	// OpKeyPolicies lists the keys' policies and OpSetKeyPolicy sets one (see
+	// [KeyPolicy]).
+	OpKeyPolicies  byte = 22
+	OpSetKeyPolicy byte = 23
 )
 
 // Reasons an operation failed. Callers compare with errors.Is rather than

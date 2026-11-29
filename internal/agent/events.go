@@ -26,6 +26,8 @@ const (
 	EventOpen      = "open"  // a connection
 	EventClose     = "close" // and its end
 	EventLogLevel  = "log-level"
+	EventApproval  = "approval"   // a request to sign answered, or grants revoked
+	EventKeyPolicy = "key-policy" // what must be asked before a key is used
 )
 
 // Results, for [Event.Result].

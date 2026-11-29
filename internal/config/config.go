@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/ollykeran/sshush/internal/platform"
@@ -65,6 +66,13 @@ type Config struct {
 	EncryptedKeys string
 	Theme         ThemeSection
 
+	// DefaultLifetime is [agent].default_lifetime: how long a key added without
+	// a lifetime is kept; 0 for as long as the agent runs.
+	DefaultLifetime time.Duration
+
+	// Approval is [approval]: what is asked before a key is used.
+	Approval ApprovalConfig
+
 	// Log is [log]: the agent's record of what it was asked.
 	Log LogConfig
 
@@ -101,6 +109,8 @@ type configDocument struct {
 	Server serverSection `toml:"server"`
 	Log    *logSection   `toml:"log,omitempty"`
 	Theme  ThemeSection  `toml:"theme"`
+
+	Approval *approvalSection `toml:"approval,omitempty"`
 }
 
 type agentSection struct {
@@ -119,6 +129,8 @@ type agentSection struct {
 	CygwinSocket *string `toml:"cygwin_socket,omitempty"`
 	// EncryptedKeys is empty when left out, which means "prompt".
 	EncryptedKeys string `toml:"encrypted_keys,omitempty"`
+	// DefaultLifetime is a duration; empty or "0" is none.
+	DefaultLifetime string `toml:"default_lifetime,omitempty"`
 }
 
 // pageantEmulation is [agent].pageant_emulation, true when the file leaves it
@@ -164,6 +176,8 @@ type configDocumentThemePreset struct {
 	Theme  struct {
 		Name string `toml:"name"`
 	} `toml:"theme"`
+
+	Approval *approvalSection `toml:"approval,omitempty"`
 }
 
 func toDocument(cfg Config) configDocument {
@@ -176,6 +190,8 @@ func toDocument(cfg Config) configDocument {
 
 		WindowsSSHush: cfg.WindowsSSHush,
 		EncryptedKeys: encryptedKeysForFile(cfg.EncryptedKeys),
+
+		DefaultLifetime: lifetimeForFile(cfg.DefaultLifetime),
 	}
 	if !cfg.PageantEmulation {
 		// Only false is written: left out, it is true.
@@ -188,7 +204,7 @@ func toDocument(cfg Config) configDocument {
 	if a.KeyPaths == nil {
 		a.KeyPaths = []string{}
 	}
-	doc := configDocument{Agent: a, Log: logForFile(cfg.Log), Theme: cfg.Theme}
+	doc := configDocument{Agent: a, Log: logForFile(cfg.Log), Theme: cfg.Theme, Approval: approvalForFile(cfg.Approval)}
 	if cfg.VaultPath != "" {
 		doc.Vault = vaultSection{VaultPath: cfg.VaultPath}
 	}
@@ -216,6 +232,7 @@ func (d configDocument) toPresetDocument(name string) configDocumentThemePreset 
 		Theme: struct {
 			Name string `toml:"name"`
 		}{Name: name},
+		Approval: d.Approval,
 	}
 }
 
@@ -393,7 +410,18 @@ func documentToConfig(doc *configDocument) (Config, error) {
 		return Config{}, err
 	}
 
+	approvalCfg, err := approvalFromFile(doc.Approval)
+	if err != nil {
+		return Config{}, err
+	}
+	lifetime, err := lifetimeFromFile(doc.Agent.DefaultLifetime)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
+		Approval:             approvalCfg,
+		DefaultLifetime:      lifetime,
 		Log:                  logCfg,
 		SocketPath:           doc.Agent.SocketPath,
 		KeyPaths:             doc.Agent.KeyPaths,

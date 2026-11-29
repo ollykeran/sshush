@@ -47,7 +47,7 @@ func WithReady(fn func()) Option {
 // normal shutdown also returns a non-nil error.
 func ListenAndServe(ctx context.Context, socketPath string, keyring sshagent.ExtendedAgent, opts ...Option) error {
 	return ListenAndHandle(ctx, socketPath, func(conn net.Conn) {
-		_ = sshagent.ServeAgent(keyring, conn)
+		ServeClient(keyring, conn, ClientOf(conn), nil)
 	}, opts...)
 }
 

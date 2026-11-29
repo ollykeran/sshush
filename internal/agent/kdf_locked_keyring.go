@@ -5,7 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"math"
+	"slices"
 	"sync"
+	"time"
 
 	"github.com/ollykeran/sshush/internal/kdf"
 	ssh "golang.org/x/crypto/ssh"
@@ -48,6 +52,105 @@ type KDFLockedKeyring struct {
 	mode     string // an Encrypted constant, for rescans
 	unlocker DeferredUnlocker
 	log      io.Writer
+
+	policies map[string]KeyPolicy // by fingerprint
+	lifetime time.Duration        // of a key added without one; 0 for ever
+}
+
+// SetDefaultLifetime has keys added from now on without a lifetime expire
+// after d.
+func (k *KDFLockedKeyring) SetDefaultLifetime(d time.Duration) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.lifetime = d
+}
+
+// addInner gives key to the inner agent, less its confirm constraint, which
+// becomes the key's policy for the connection's wrapper to enforce. The
+// policy outlives the key's removal: renaming a key is removing it and adding
+// it again. The caller holds k.mu.
+func (k *KDFLockedKeyring) addInner(key sshagent.AddedKey) error {
+	confirm := key.ConfirmBeforeUse
+	key.ConfirmBeforeUse = false
+	if key.LifetimeSecs == 0 {
+		key.LifetimeSecs = LifetimeSecs(k.lifetime)
+	}
+	if !confirm {
+		return k.inner.Add(key)
+	}
+	signer, err := ssh.NewSignerFromKey(key.PrivateKey)
+	if err != nil {
+		return err
+	}
+	pub := signer.PublicKey()
+	if key.Certificate != nil {
+		pub = key.Certificate
+	}
+	// Before the key is there to be used.
+	fp := ssh.FingerprintSHA256(pub)
+	p := k.policies[fp]
+	p.Confirm = true
+	k.setPolicy(fp, p)
+	return k.inner.Add(key)
+}
+
+// setPolicy sets the policy of the key fp. The caller holds k.mu.
+func (k *KDFLockedKeyring) setPolicy(fp string, p KeyPolicy) {
+	if p.IsZero() {
+		delete(k.policies, fp)
+		return
+	}
+	if k.policies == nil {
+		k.policies = map[string]KeyPolicy{}
+	}
+	k.policies[fp] = p
+}
+
+// KeyPolicy implements [KeyPolicer].
+func (k *KDFLockedKeyring) KeyPolicy(fp string) KeyPolicy {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.policies[fp]
+}
+
+// KeyPolicies implements [KeyPolicer].
+func (k *KDFLockedKeyring) KeyPolicies() (map[string]KeyPolicy, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.locked {
+		return nil, ErrVaultLocked
+	}
+	out := map[string]KeyPolicy{}
+	maps.Copy(out, k.policies)
+	return out, nil
+}
+
+// SetKeyPolicy implements [KeyPolicer]. The policy lasts until the agent
+// stops.
+func (k *KDFLockedKeyring) SetKeyPolicy(fp string, p KeyPolicy) error {
+	list, err := k.List()
+	if err != nil {
+		return err
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.locked {
+		return ErrVaultLocked
+	}
+	_, has := k.policies[fp]
+	if !has && !slices.ContainsFunc(list, func(key *sshagent.Key) bool { return ssh.FingerprintSHA256(key) == fp }) {
+		return ErrIdentityNotFound
+	}
+	k.setPolicy(fp, p)
+	return nil
+}
+
+// LifetimeSecs is d as a key's lifetime constraint, where 0 is none.
+func LifetimeSecs(d time.Duration) uint32 {
+	if d <= 0 {
+		return 0
+	}
+	return uint32(min(max(d/time.Second, 1), math.MaxUint32))
 }
 
 // NewKDFLockedKeyring wraps the given agent (typically *sshagent.Keyring) for keys-only mode.
@@ -61,12 +164,19 @@ func NewKDFLockedKeyring(inner sshagent.ExtendedAgent) sshagent.ExtendedAgent {
 // about skipped files, and about deferred keys used before they were
 // unlocked, go to log.
 func NewKeysAgent(paths []string, mode string, log io.Writer) *KDFLockedKeyring {
+	return NewKeysAgentWithLifetime(paths, mode, 0, log)
+}
+
+// NewKeysAgentWithLifetime is [NewKeysAgent] with the lifetime of keys that
+// are given none, those in paths included; 0 is for ever.
+func NewKeysAgentWithLifetime(paths []string, mode string, lifetime time.Duration, log io.Writer) *KDFLockedKeyring {
 	if mode == "" {
 		mode = EncryptedPrompt
 	}
 	inner := sshagent.NewKeyring().(sshagent.ExtendedAgent)
-	pending := LoadKeysPending(inner, paths, mode, log)
-	return &KDFLockedKeyring{inner: inner, pending: pending, mode: mode, log: log}
+	k := &KDFLockedKeyring{inner: inner, mode: mode, log: log, lifetime: lifetime}
+	k.pending = LoadKeysPending(k, paths, mode, log)
+	return k
 }
 
 // SetDeferredUnlocker sets who is asked for a deferred key's private key on
@@ -159,7 +269,7 @@ func (k *KDFLockedKeyring) unlockDeferred(i int) error {
 		k.logf("sign with %s refused: %v", p.Path, err)
 		return fmt.Errorf("%w: %s: %v", ErrKeyNeedsPassphrase, p.Name(), err)
 	}
-	if err := k.inner.Add(sshagent.AddedKey{PrivateKey: raw, Comment: p.Name()}); err != nil {
+	if err := k.addInner(sshagent.AddedKey{PrivateKey: raw, Comment: p.Name()}); err != nil {
 		return err
 	}
 	k.dropPending(p.PublicKey)
@@ -255,7 +365,7 @@ func (k *KDFLockedKeyring) Add(key sshagent.AddedKey) error {
 	if k.locked {
 		return errKDFAgentLocked
 	}
-	if err := k.inner.Add(key); err != nil {
+	if err := k.addInner(key); err != nil {
 		return err
 	}
 	if signer, err := ssh.NewSignerFromKey(key.PrivateKey); err == nil {
