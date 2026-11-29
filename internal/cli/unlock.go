@@ -9,20 +9,26 @@ import (
 )
 
 func newUnlockCommand() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "unlock",
 		Short: "Unlock the agent with passphrase",
 		Long: "Connect to the running agent and unlock it. For a vault agent, use the master passphrase. " +
-			"For a keys-mode agent, use the passphrase you set when locking.",
+			"For a keys-mode agent, use the passphrase you set when locking. " +
+			"With --hello Windows asks you instead, if 'sshush vault hello enable' has set that up.",
 		Args: cobra.NoArgs,
 		RunE: runUnlock,
 	}
+	cmd.Flags().Bool("hello", false, "unlock the vault with Windows Hello")
+	return cmd
 }
 
 func runUnlock(cmd *cobra.Command, _ []string) error {
 	cfg := configFrom(cmd)
 	if cfg == nil {
 		return style.NewOutput().Error("config not loaded").AsError()
+	}
+	if hello, _ := cmd.Flags().GetBool("hello"); hello {
+		return runUnlockHello(cmd)
 	}
 	socketPath, err := getSocketPath(cfg)
 	if err != nil {

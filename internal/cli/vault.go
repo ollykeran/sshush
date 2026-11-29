@@ -27,6 +27,7 @@ func newVaultCommand() *cobra.Command {
 	vaultCmd.AddCommand(newUnlockRecoveryCommand())
 	vaultCmd.AddCommand(newVaultPasswdCommand())
 	vaultCmd.AddCommand(newVaultRecoveryCommand())
+	vaultCmd.AddCommand(newVaultHelloCommand())
 	return vaultCmd
 }
 
