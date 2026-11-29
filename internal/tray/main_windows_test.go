@@ -31,6 +31,7 @@ func runTests(m *testing.M) int {
 	defer func() { _ = os.RemoveAll(dir) }()
 	_ = os.Setenv("SSHUSH_CONFIG", filepath.Join(dir, "config.toml"))
 	_ = os.Unsetenv(config.ProfileEnv)
+	forbidOS()
 	return m.Run()
 }
 

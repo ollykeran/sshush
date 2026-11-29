@@ -10,7 +10,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ollykeran/sshush/internal/clipboard"
 	"github.com/ollykeran/sshush/internal/copyid"
 	"github.com/ollykeran/sshush/internal/doctor"
 	"github.com/ollykeran/sshush/internal/forge"
@@ -197,7 +196,7 @@ func giveToSite(site forge.Site, id vaultops.IdentityView, pub ssh.PublicKey, si
 	if !errors.Is(err, forge.ErrByHand) {
 		return done("Added "+identityName(id)+" to "+site.Name+".", err)
 	}
-	if err := clipboard.Copy(forge.Line(pub, id.Comment)); err != nil {
+	if err := osCopy(forge.Line(pub, id.Comment)); err != nil {
 		return opResult{err: err}
 	}
 	err = platform.OpenURL(site.URL)
