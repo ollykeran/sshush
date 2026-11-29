@@ -30,6 +30,9 @@ var (
 	// replaces it says nothing about that: TestApprovalRefusesSentClicks,
 	// which does not, is the one that does.
 	isUserInput = userInput
+	// What userInput goes by, for tests that press things in the dialog.
+	osInputIsUsers = inputIsUsers
+	osForeground   = foregroundWindow
 )
 
 func messageBoxW(owner uintptr, text string, flags uint32) int {
