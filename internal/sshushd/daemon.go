@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/ollykeran/sshush/internal/bridge"
 	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/cygsock"
+	"github.com/ollykeran/sshush/internal/hvsock"
 	"github.com/ollykeran/sshush/internal/pageant"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/quickunlock"
@@ -130,11 +132,21 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 
 	var handle func(net.Conn)
 	var cygwinDone <-chan struct{} // closed once the Cygwin socket has stopped, if it was started
+	var hvDone <-chan struct{}     // the same, for the Hyper-V socket
 	if cfg.RelaysToWindows() {
 		// No keyring here at all: every connection goes to the agent on Windows.
 		windows, err := bridge.Find(cfg.WindowsSSHush)
 		if err != nil {
 			return err
+		}
+		windows.Transport = cfg.WindowsTransport
+		windows.Warn = func(what string) { fmt.Fprintln(os.Stderr, "sshushd: "+what) }
+		defer windows.Close()
+		onSocket := listening
+		listening = func() {
+			// Not before the socket is this daemon's: the file is beside it.
+			windows.SetStatusFile(bridge.StatusPath(socketPath))
+			onSocket()
 		}
 		handle = func(conn net.Conn) { windows.Serve(ctx, conn) }
 	} else {
@@ -188,12 +200,25 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 				onPipe()
 			}
 		}
+		if cfg.HyperVPort != 0 {
+			// WSL too, with what the pipe's clients get.
+			onPipe := listening
+			listening = func() {
+				hvDone = serveHyperV(ctx, cfg.HyperVPort, socketPath, func(conn net.Conn, c agent.Client) {
+					agent.ServeClient(ext, conn, c, sink, asks, agent.WithLockPolicer(locks))
+				})
+				onPipe()
+			}
+		}
 	}
 	os.Setenv("SSH_AUTH_SOCK", socketPath)
 	err = agent.ListenAndHandle(ctx, socketPath, handle, agent.WithReady(listening))
 	stop()
 	if cygwinDone != nil {
 		<-cygwinDone // its socket file is removed before the daemon exits
+	}
+	if hvDone != nil {
+		<-hvDone
 	}
 	if pidFileErr != nil {
 		return pidFileErr
@@ -450,6 +475,35 @@ func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAg
 		}, func() { close(ready) })
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "sshushd: Cygwin socket %s: %v; Git Bash's ssh will not find the agent\n", utils.DisplayPath(path), err)
+		}
+	}()
+	select {
+	case <-ready:
+	case <-done:
+	}
+	return done
+}
+
+// serveHyperV serves the agent to WSL on a Hyper-V socket until ctx is done. A
+// failure is said on stderr and leaves the rest of the agent serving: WSL then
+// gets here through sshush.exe. The channel returned is closed once it has
+// stopped and removed its file.
+func serveHyperV(ctx context.Context, port uint32, socketPath string, serve func(net.Conn, agent.Client)) <-chan struct{} {
+	done, ready := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		path := hvsock.InfoPath(platform.RuntimeDataDir())
+		err := hvsock.Serve(ctx, port, path, socketPath, func(conn net.Conn) {
+			defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
+			_ = bridge.ServeMux(conn, bridge.Hello{Version: version.Version}, func(c agent.Client) (io.ReadWriteCloser, error) {
+				c.Via = agent.ViaWSL // whatever it says
+				near, far := net.Pipe()
+				go serve(far, c)
+				return near, nil
+			})
+		}, func() { close(ready) })
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "sshushd: Hyper-V socket: %v; WSL will use sshush.exe\n", err)
 		}
 	}()
 	select {

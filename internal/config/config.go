@@ -50,6 +50,12 @@ type Config struct {
 	// WindowsSSHush is [agent].windows_sshush: sshush.exe as WSL sees it, for
 	// AgentType "windows". Empty means sshush.exe on PATH.
 	WindowsSSHush string
+	// WindowsTransport is [agent].windows_transport, for AgentType "windows":
+	// how connections get to Windows. "auto" when the file leaves it out.
+	WindowsTransport string
+	// HyperVPort is [agent].hyperv_port: on Windows, the Hyper-V socket port
+	// the agent also serves WSL2 on; 0 for none.
+	HyperVPort uint32
 	// PageantEmulation is [agent].pageant_emulation: on Windows the agent also
 	// answers programs that look for PuTTY's Pageant (MobaXterm, WinSCP). True
 	// when the file leaves it out.
@@ -129,6 +135,11 @@ type agentSection struct {
 	SearchDirs []string `toml:"search_dirs,omitempty"`
 	// WindowsSSHush is only meaningful for type = "windows".
 	WindowsSSHush string `toml:"windows_sshush,omitempty"`
+	// WindowsTransport too. Empty means "auto".
+	WindowsTransport string `toml:"windows_transport,omitempty"`
+	// HyperVPort is a pointer so that leaving it out (the default port) and 0
+	// (off) differ.
+	HyperVPort *int64 `toml:"hyperv_port,omitempty"`
 	// PageantEmulation is a pointer so a file that leaves it out means true.
 	PageantEmulation *bool `toml:"pageant_emulation,omitempty"`
 	// CygwinSocket is a pointer so that leaving it out (the default path) and
@@ -208,6 +219,13 @@ func toDocument(cfg Config) configDocument {
 	if goruntime.GOOS == "windows" && cfg.CygwinSocket != platform.DefaultCygwinSocketPath() {
 		// Only a path other than the default, or "" for off, is written.
 		a.CygwinSocket = &cfg.CygwinSocket
+	}
+	if cfg.WindowsTransport != TransportAuto {
+		a.WindowsTransport = cfg.WindowsTransport
+	}
+	if goruntime.GOOS == "windows" && cfg.HyperVPort != DefaultHyperVPort {
+		port := int64(cfg.HyperVPort)
+		a.HyperVPort = &port
 	}
 	if a.KeyPaths == nil {
 		a.KeyPaths = []string{}
@@ -394,6 +412,15 @@ func documentToConfig(doc *configDocument) (Config, error) {
 			AsError()
 	}
 
+	transport, err := windowsTransport(doc.Agent.WindowsTransport)
+	if err != nil {
+		return Config{}, err
+	}
+	hyperVPort, err := doc.Agent.hyperVPort()
+	if err != nil {
+		return Config{}, err
+	}
+
 	vaultPath := doc.Vault.VaultPath
 	switch doc.Agent.Type {
 	case AgentTypeVault:
@@ -447,6 +474,8 @@ func documentToConfig(doc *configDocument) (Config, error) {
 		SearchDirs:           doc.Agent.SearchDirs,
 		VaultPath:            vaultPath,
 		WindowsSSHush:        doc.Agent.WindowsSSHush,
+		WindowsTransport:     transport,
+		HyperVPort:           hyperVPort,
 		PageantEmulation:     doc.Agent.pageantEmulation(),
 		CygwinSocket:         doc.Agent.cygwinSocket(),
 		EncryptedKeys:        encryptedKeys,

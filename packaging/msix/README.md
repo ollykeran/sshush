@@ -10,7 +10,7 @@ sshush for Windows ships through the Microsoft Store as an MSIX package. The Sto
 
 ## What is in the package
 
-`sshush.exe`, `sshushd.exe` and `sshush-tray.exe` side by side, in one application, `Tray`:
+`sshush.exe`, `sshushd.exe` and `sshush-tray.exe` side by side (with the Linux `sshush-wsl-relay-linux-*` that `sshush wsl setup` copies into WSL), in one application, `Tray`:
 
 | Runs | How it is reached |
 |---|---|

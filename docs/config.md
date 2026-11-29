@@ -150,6 +150,8 @@ See also: [Setup](setup.md) | [TUI](tui.md)
 | `pageant_emulation` | Windows only: the agent also answers programs that look for PuTTY's Pageant rather than an OpenSSH agent, such as MobaXterm ("Use external Pageant"), WinSCP, FileZilla and PuTTY, with the same keys. Nothing happens if another program is already acting as Pageant. Optional; `true` when omitted, and ignored for `"external"`. See [Windows](windows.md#pageant-programs-mobaxterm-winscp-putty). | `false` |
 | `cygwin_socket` | Windows only: a socket file the agent also answers on for Cygwin and MSYS2 programs, such as Git Bash's `ssh` and `git` with its bundled `ssh`, which cannot use a named pipe. Point `SSH_AUTH_SOCK` at it there; `sshush start --shell bash` prints that line. Optional; `cygwin-agent.sock` beside `config.toml` when omitted, and `""` turns it off. See [Windows](windows.md#git-bash-msys2-and-cygwin). | `"~/.ssh/agent.sock"` |
 | `windows_sshush` | Only for `type = "windows"`: where `sshush.exe` is, as WSL sees it. Optional; when omitted, `sshush.exe` is found on `PATH`, which under WSL includes the Windows `PATH` unless that has been turned off. | `"/mnt/c/Tools/sshush/sshush.exe"` |
+| `windows_transport` | Only for `type = "windows"`: how connections get to Windows. `"vsock"` is a Hyper-V socket (WSL2), `"mux"` one `sshush.exe` for every connection, `"exec"` an `sshush.exe` for each, and `"auto"` the first of those that works. Optional; `"auto"` when omitted. See [Windows](windows.md#how-it-gets-across). | `"mux"` |
+| `hyperv_port` | Windows only: the Hyper-V socket port the agent also serves WSL2 on, from 1024 up. Optional; `47122` when omitted, and `0` turns it off. Applies when the agent next starts. See [Windows](windows.md#how-it-gets-across). | `0` |
 | `shell` | Syntax of the `SSH_AUTH_SOCK` line that `sshush` / `sshush start` print for `eval` or `source`: `"posix"` (`"sh"`, `"bash"` and `"zsh"` mean the same), `"fish"`, or `"powershell"` (`"pwsh"` means the same; see [Windows](windows.md)). Optional; `"posix"` when omitted. The default config sets it from the shell that first ran sshush. | `"fish"` |
 
 Example (in-memory keyring):
@@ -551,5 +553,5 @@ If `[agent].socket_path` changes in config, `reload` restarts the daemon with th
 
 All of that is for an agent this config describes, `type = "keys"` or `"vault"`. Where the agent lives somewhere else, `key_paths` says nothing about what it should hold, and reconciling against it would remove every key the agent has, which from a vault is deleting them. So there reload leaves the keys alone:
 
-- **`type = "windows"`**: restarts the relay in the distro, so it picks up `socket_path` and `windows_sshush`. The agent on Windows is reloaded from Windows.
+- **`type = "windows"`**: restarts the relay in the distro, so it picks up `socket_path`, `windows_sshush` and `windows_transport`. The agent on Windows is reloaded from Windows.
 - **`type = "external"`**: refuses, whether or not the agent answers.

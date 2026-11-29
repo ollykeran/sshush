@@ -53,7 +53,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-amd64-binaries
-          path: build/windows-amd64/*.exe
+          path: |
+            build/windows-amd64/*.exe
+            build/windows-amd64/sshush-wsl-relay-linux-*
           if-no-files-found: error
 
       # A tag with a suffix, such as v0.1.1-test.1, makes a draft pre-release:

@@ -13,7 +13,18 @@ build arch="": deps
       if [ "$os" = "windows" ]; then
         # GUI subsystem: Windows opens no console window for the tray.
         CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-H=windowsgui -X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshush-tray$ext" ./cmd/sshush-tray
+        build_wsl_relay "$out_dir" "$@"
       fi
+    }
+    # What "sshush wsl setup" puts into a distro: Linux programs that come with
+    # the Windows ones.
+    build_wsl_relay() {
+      local out_dir="$1" goarch
+      shift
+      mkdir -p "$out_dir"
+      for goarch in amd64 arm64; do
+        CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" go build "$@" -trimpath -ldflags "-s -w -X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshush-wsl-relay-linux-$goarch" ./cmd/sshush-wsl-relay
+      done
     }
     case "{{ arch }}" in
       dev)
@@ -48,6 +59,10 @@ build arch="": deps
         echo "Building windows/amd64..."
         build_local windows amd64 "{{ build_dir }}/windows-amd64"
         ;;
+      wsl-relay)
+        echo "Building the WSL relay..."
+        build_wsl_relay "{{ build_dir }}/windows-amd64"
+        ;;
       all)
         echo "Building linux/amd64..."
         build_local linux amd64 "{{ build_dir }}/linux-amd64"
@@ -66,7 +81,7 @@ build arch="": deps
         ;;
       *)
         echo "Unknown arch: {{ arch }}" >&2
-        echo "Usage: just build [linux|darwin|darwin-arm64|darwin-amd64|darwin-all|windows|all|dev]" >&2
+        echo "Usage: just build [linux|darwin|darwin-arm64|darwin-amd64|darwin-all|windows|wsl-relay|all|dev]" >&2
         exit 1
         ;;
     esac
@@ -86,9 +101,9 @@ pkg target="": (build "linux")
       local out="$(cd "{{ build_dir }}" && pwd)/sshush-{{ version }}-${suffix}.zip"
       rm -f "$out"
       if command -v zip >/dev/null 2>&1; then
-        (cd "{{ build_dir }}/${src_dir}" && zip -q "$out" sshush.exe sshushd.exe sshush-tray.exe)
+        (cd "{{ build_dir }}/${src_dir}" && zip -q "$out" sshush.exe sshushd.exe sshush-tray.exe sshush-wsl-relay-linux-amd64 sshush-wsl-relay-linux-arm64)
       else
-        (cd "{{ build_dir }}/${src_dir}" && python3 -m zipfile -c "$out" sshush.exe sshushd.exe sshush-tray.exe)
+        (cd "{{ build_dir }}/${src_dir}" && python3 -m zipfile -c "$out" sshush.exe sshushd.exe sshush-tray.exe sshush-wsl-relay-linux-amd64 sshush-wsl-relay-linux-arm64)
       fi
     }
     case "{{ target }}" in
@@ -229,6 +244,8 @@ check-artifacts ver="dev":
     check "$dir/windows-amd64/sshush.exe"               "PE32+"
     check "$dir/windows-amd64/sshushd.exe"              "PE32+"
     check "$dir/windows-amd64/sshush-tray.exe"          "PE32+"
+    check "$dir/windows-amd64/sshush-wsl-relay-linux-amd64" "ELF"
+    check "$dir/windows-amd64/sshush-wsl-relay-linux-arm64" "ELF"
     check "$dir/sshush-{{ ver }}-linux-amd64.tar.gz"   "gzip"
     check "$dir/sshush-{{ ver }}-darwin-arm64.tar.gz"  "gzip"
     check "$dir/sshush-{{ ver }}-darwin-amd64.tar.gz"  "gzip"

@@ -47,6 +47,7 @@ jobs:
           export GOOS=linux GOARCH=amd64 CGO_ENABLED=0
           go build -o build/linux-amd64/sshush ./cmd/sshush
           go build -o build/linux-amd64/sshushd ./cmd/sshushd
+          go build -o build/windows-amd64/sshush-wsl-relay-linux-amd64 ./cmd/sshush-wsl-relay
           go test -c -o build/linux-amd64/e2e.test ./test/e2e
       - name: Run the interop tests inside the distro
         shell: wsl-bash {0}
