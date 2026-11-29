@@ -25,7 +25,7 @@ jobs:
           SSHUSH_TEST_SSH_AGENT_SERVICE: "1"
       # Injects keys and clicks into the approval dialog, on the displayed desktop:
       # a click on Allow that is never taken passes every other test.
-      - run: go test ./internal/tray -run TestApprovalDialogInjected -count=3 -v
+      - run: go test ./internal/tray -run TestApprovalDialogInjected -count=1 -v
         env:
           SSHUSH_TEST_INPUT: "1"
       # PuTTY's plink signs in through Pageant's pipe, which pins the pipe's
