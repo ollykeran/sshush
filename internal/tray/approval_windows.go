@@ -42,6 +42,7 @@ var approvalDialog struct {
 	opened time.Time
 	icon   uintptr
 	result agent.ApprovalAnswer
+	gate   inputGate
 }
 
 // takeApprovals takes what waits in the agent for the user's approval.
@@ -72,19 +73,12 @@ func (t *tray) answerApprovals() {
 
 // askApproval shows the dialog for req and has its answer sent.
 func (t *tray) askApproval(req agent.ApprovalRequest, state agent.ApprovalState) {
-	d := &approvalDialog
-	d.t, d.req, d.state, d.result = t, req, state, agent.ApprovalAnswer{}
-	r, _ := runTemplate(0, approvalTemplate(req, state), approvalDialogProc)
-	d.hwnd.Store(0)
-	if d.icon != 0 {
-		procDestroyIcon.Call(d.icon)
-		d.icon = 0
-	}
+	r := t.runApproval(req, state)
 	t.approvals.answer(req.ID)
 	if r != idOK && r != idCancel {
 		return // it went, or could not be shown
 	}
-	answer := d.result
+	answer := approvalDialog.result
 	answer.ID = req.ID
 	socketPath := t.environment().SocketPath
 	go func() { // the agent may be having Windows Hello ask
@@ -96,6 +90,22 @@ func (t *tray) askApproval(req agent.ApprovalRequest, state agent.ApprovalState)
 			showToast("The agent did not take the answer: " + oneLine(err.Error()))
 		}
 	}()
+}
+
+// runApproval shows the dialog for req on this thread, which must be locked,
+// and returns how it ended.
+func (t *tray) runApproval(req agent.ApprovalRequest, state agent.ApprovalState) int {
+	d := &approvalDialog
+	d.t, d.req, d.state, d.result, d.gate = t, req, state, agent.ApprovalAnswer{}, inputGate{}
+	unhook := hookApproval()
+	r, _ := runTemplate(0, approvalTemplate(req, state), approvalDialogProc)
+	unhook()
+	d.hwnd.Store(0)
+	if d.icon != 0 {
+		procDestroyIcon.Call(d.icon)
+		d.icon = 0
+	}
+	return r
 }
 
 func approvalProc(hwnd, msg, wParam, lParam uintptr) uintptr {
@@ -147,7 +157,7 @@ func approvalProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		case idCancel:
 			procEndDialog.Call(hwnd, idCancel)
 		case idApproveOnce, idApproveTimed, idApproveUntilLock:
-			if !isUserInput(hwnd) {
+			if !isUserInput(hwnd, id) {
 				setText(control(hwnd, idEdit), "That was not a click or key of yours, so it was not taken as an answer.")
 				return 1
 			}
@@ -158,21 +168,6 @@ func approvalProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return 1
 	}
 	return 0
-}
-
-// userInput reports whether what is being handled is a click or key press
-// from a device, made in hwnd, which has the focus: not one another program
-// sent or injected.
-func userInput(hwnd uintptr) bool {
-	fg, _, _ := procGetForegroundWindow.Call()
-	var source struct{ device, origin uint32 }
-	r, _, _ := procGetCurrentInputMessageSource.Call(uintptr(unsafe.Pointer(&source)))
-	return inputIsUsers(fg == hwnd, r != 0, source.origin)
-}
-
-// inputIsUsers decides for userInput: each of these alone rules the user out.
-func inputIsUsers(foreground, known bool, origin uint32) bool {
-	return foreground && known && (origin == inputHardware || origin == inputSystem)
 }
 
 // showApproval puts what config says of approval into its controls.

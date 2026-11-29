@@ -105,7 +105,7 @@ func testRequest(id string) agent.ApprovalRequest {
 // asUser has clicks taken for the user's, which no test's are.
 func asUser(t *testing.T) {
 	t.Helper()
-	stub(t, &isUserInput, func(uintptr) bool { return true })
+	stub(t, &isUserInput, func(uintptr, uint16) bool { return true })
 }
 
 var allowButtons = []int{idApproveOnce, idApproveTimed, idApproveUntilLock}
@@ -136,16 +136,15 @@ func TestApprovalRefusesSentClicks(t *testing.T) {
 	}
 }
 
-// A test's click fails both of userInput's checks, so they are told apart here.
+// A test's click fails all of userInput's checks, so the source's is tried here
+// and the others in TestApprovalInput.
 func TestInputIsUsers(t *testing.T) {
 	for origin := uint32(0); origin < 8; origin++ {
-		for _, foreground := range []bool{false, true} {
-			for _, known := range []bool{false, true} {
-				// 1 is from a device and 4 from Windows; 2 is injected.
-				want := foreground && known && (origin == 1 || origin == 4)
-				if got := inputIsUsers(foreground, known, origin); got != want {
-					t.Errorf("foreground %v, known %v, origin %d: %v", foreground, known, origin, got)
-				}
+		for _, known := range []bool{false, true} {
+			// 1 is from a device and 4 from Windows; 2 is injected.
+			want := known && (origin == 1 || origin == 4)
+			if got := inputIsUsers(known, origin); got != want {
+				t.Errorf("known %v, origin %d: %v", known, origin, got)
 			}
 		}
 	}

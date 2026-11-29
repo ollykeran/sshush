@@ -34,7 +34,7 @@ They are skipped everywhere else (`SSHUSH_E2E_WSL` is unset). A tag is not relea
 
 - `onDesktop` runs what opens a dialog, and `dialog` waits for it. See `dialog_windows_test.go` for examples and `harness_windows_test.go` for what a test can do with one.
 - What the tray asks of Windows outside its own windows, such as message boxes, file pickers, the clipboard and Windows Hello, goes through the variables in `os_windows.go`. In a test each panics until the test replaces it with `stub`. New code that shows something of Windows' own belongs there too.
-- The approval dialog refuses clicks that are not the user's, a test's included. Keep `TestApprovalRefusesSentClicks` free of stubs for `isUserInput`.
+- The approval dialog refuses clicks that are not the user's, a test's included. Keep `TestApprovalRefusesSentClicks` free of stubs for `isUserInput`. `SSHUSH_TEST_INPUT=1 go test ./internal/tray -run ApprovalDialogInjected` injects real keys and clicks, so it shows the dialog on your screen: leave the PC alone while it runs.
 - Tests that open a dialog cannot be parallel.
 
 Still to be checked by hand: the main window, the menu and the other dialogs; how anything looks; and a real click on the approval dialog, Windows Hello, notification and file picker.
