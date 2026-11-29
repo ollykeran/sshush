@@ -1,5 +1,6 @@
 build/
 tools/
+!packaging/chocolatey/tools/
 sshush.pid
 id_*
 *.toml
