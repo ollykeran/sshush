@@ -52,7 +52,7 @@ jobs:
       # The msi and msix jobs pack these very binaries, so their builds match
       # the published checksums that sshush selftest compares against.
       - name: Keep the Windows binaries for the installers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-binaries
           path: |
@@ -61,7 +61,7 @@ jobs:
           if-no-files-found: error
 
       - name: Keep the rest for the release
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-files
           path: |
@@ -81,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: windows-binaries
           path: build
@@ -95,7 +95,7 @@ jobs:
             bash scripts/msi.sh build "$version" "$goarch" "build/windows-$goarch" "build/sshush-$version-windows-$goarch.msi"
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: msi
           path: build/sshush-*.msi
@@ -113,7 +113,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: msi
           path: build
@@ -135,12 +135,12 @@ jobs:
 
       - uses: extractions/setup-just@v3
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: release-files
           path: build
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: msi
           path: build
@@ -151,7 +151,7 @@ jobs:
       - name: Fill in the package manifests
         run: just manifests "${GITHUB_REF#refs/tags/v}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: manifests
           path: build/manifests
@@ -193,7 +193,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: windows-binaries
           path: build
@@ -212,7 +212,7 @@ jobs:
           bash scripts/msix.sh stage "$version" x64 build/windows-amd64 build/msix-amd64
           bash scripts/msix.sh pack build/msix-amd64 "build/sshush-$version-windows-amd64.msix"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: sshush-msix
           path: build/sshush-*-windows-amd64.msix
@@ -233,7 +233,7 @@ jobs:
 
       - name: Keep the certification report
         if: always() && vars.MSSTORE_APP_ID != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: wack-report
           path: build/wack-report.xml
@@ -253,7 +253,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: sshush-msix
           path: build
@@ -296,7 +296,7 @@ jobs:
     runs-on: windows-latest
     environment: winget
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: manifests
           path: manifests
