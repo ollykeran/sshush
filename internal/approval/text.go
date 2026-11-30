@@ -75,9 +75,9 @@ func GrantLine(g agent.Grant) string {
 	if g.AllApps {
 		who = "every program on this machine"
 	}
-	until := "until the agent is locked"
+	until := "until a lock, user switch or sleep"
 	if !g.Expires.IsZero() {
-		until = "until " + g.Expires.Local().Format("15:04")
+		until = "until " + g.Expires.Local().Format("15:04") + ", or a lock, user switch or sleep before then"
 	}
 	return KeyName(g.KeyComment, g.KeyFP) + "  " + who + "  " + until
 }

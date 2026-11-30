@@ -120,7 +120,7 @@ func approvalTemplate(r agent.ApprovalRequest, s agent.ApprovalState) []uint16 {
 	const stop = wsChild | wsVisible | wsTabStop
 	foot := "Denied if you do not answer within 30 seconds."
 	if r.Cacheable {
-		foot = "Allow once covers this request only. The others last until they end or the agent locks. " + foot
+		foot = "Allow once covers this request only. The other two end early if the agent locks or stops, Windows locks, you switch user or the PC sleeps. " + foot
 	}
 	if s.Method == approval.MethodHello {
 		foot += " Windows Hello verifies you next."
@@ -164,7 +164,7 @@ func approvalScrolls(value string) bool { return utf8.RuneCountInString(value) >
 func approvalAllAppsLabel(remember string) string {
 	_, timed := timedScope(remember)
 	timed = strings.TrimPrefix(strings.ReplaceAll(timed, "&", ""), "Allow ")
-	return "&Also allow other programs to use this key (" + timed + " or until lock)"
+	return "&Also allow every other program to use this key (" + timed + " or until lock)"
 }
 
 // approvalShort is a name as the heading has it: without the spaces that could
@@ -266,15 +266,18 @@ var approvalModes = []struct{ mode, label string }{
 	{approval.ModeEveryUse, "Every time"},
 }
 
-// approvalCaption says what the mode means, on the Vault page.
+// approvalCaption says what the mode means, on the Vault page. Whatever the
+// mode, a key can say that it must be asked about.
 func approvalCaption(mode string) string {
 	switch mode {
 	case approval.ModeNewApp:
-		return "Asks about each new program."
+		return "Asks when a program first uses a key."
 	case approval.ModeEveryUse:
 		return "Asks every time a key is used."
+	case approval.ModeOff, "":
+		return "Asks only if a key requires it."
 	}
-	return "Never asks before a key is used."
+	return "Could not read this setting."
 }
 
 func approvalModeIndex(mode string) int {
@@ -289,7 +292,7 @@ func approvalModeIndex(mode string) int {
 // grantsText lists grants for a message box, and what it asks.
 func grantsText(grants []agent.Grant) string {
 	if len(grants) == 0 {
-		return "No program may use a key without asking first."
+		return "No approvals are remembered."
 	}
 	lines := make([]string, len(grants))
 	for i, g := range grants {

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -18,7 +19,7 @@ func TestApprovalTemplate(t *testing.T) {
 		return string(utf16.Decode(approvalTemplate(r, s)))
 	}
 	got := text(r, agent.ApprovalState{Remember: agent.Scope1h, Method: "hello"})
-	for _, want := range []string{"git.exe asks to use work", "git.exe ← Code.exe", `C:\Git\git.exe`, "Allow 1 &hour", "Allow until", "&Also allow other programs to use this key (1 hour or until lock)", "Windows Hello"} {
+	for _, want := range []string{"git.exe asks to use work", "git.exe ← Code.exe", `C:\Git\git.exe`, "Allow 1 &hour", "Allow until", "&Also allow every other program to use this key (1 hour or until lock)", "Windows Hello"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -87,6 +88,34 @@ func TestApprovalRowsStandApart(t *testing.T) {
 	}
 	if h := approvalHeading(r); strings.Contains(h, "  ") || utf8.RuneCountInString(h) > 2*approvalNameRunes+len(" asks to use ") {
 		t.Errorf("heading %q", h)
+	}
+}
+
+// TestApprovalSaysWhatIsSo checks what is said of when the agent asks, and for
+// how long an answer holds, against what it does.
+func TestApprovalSaysWhatIsSo(t *testing.T) {
+	for mode, want := range map[string]string{
+		"":                    "Asks only if a key requires it.",
+		approval.ModeOff:      "Asks only if a key requires it.",
+		approval.ModeNewApp:   "Asks when a program first uses a key.",
+		approval.ModeEveryUse: "Asks every time a key is used.",
+		"unreadable":          "Could not read this setting.",
+	} {
+		if got := approvalCaption(mode); got != want {
+			t.Errorf("caption of %q: %q", mode, got)
+		}
+	}
+	if got := grantsText(nil); got != "No approvals are remembered." {
+		t.Errorf("no grants: %q", got)
+	}
+	for _, g := range []agent.Grant{{KeyComment: "work"}, {KeyComment: "work", Expires: time.Now().Add(time.Hour)}} {
+		if got := grantsText([]agent.Grant{g}); !strings.Contains(got, "lock, user switch or sleep") {
+			t.Errorf("grant: %q", got)
+		}
+	}
+	_, _, _, _, texts, _ := readTemplateNames(t, approvalTemplate(agent.ApprovalRequest{Cacheable: true}, agent.ApprovalState{}))
+	if all := strings.Join(texts, " "); !strings.Contains(all, "locks or stops, Windows locks, you switch user or the PC sleeps") {
+		t.Errorf("the dialog does not say when an answer ends: %q", all)
 	}
 }
 

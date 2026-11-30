@@ -3,6 +3,7 @@ package tray
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	goruntime "runtime"
 	"sync/atomic"
 	"time"
@@ -259,6 +260,9 @@ func (w *mainWindow) showApproval() {
 	if err != nil {
 		s = config.CoreSettings{}
 	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		s.ApprovalMode = "unreadable"
+	}
 	procSendMessageW.Call(control(w.hwnd, idActAsk), cbSetCurSel, uintptr(approvalModeIndex(s.ApprovalMode)), 0)
 	procSendMessageW.Call(control(w.hwnd, idActAskHello), bmSetCheck, boolArg(s.ApprovalHello), 0)
 	setText(control(w.hwnd, idVaultAskCaption), approvalCaption(s.ApprovalMode))
@@ -330,7 +334,7 @@ func (w *mainWindow) revokeAll() {
 		if err := s.RevokeGrants(""); err != nil {
 			return opResult{err: approvalUnavailable(err)}
 		}
-		return opResult{status: "Programs are asked about again before they use a key."}
+		return opResult{status: "Revoked all remembered approvals."}
 	})
 }
 
