@@ -14,12 +14,18 @@ flowchart TD
   Create[CreateScreen]
   Edit[EditScreen]
   Export[ExportScreen]
+  Activity[ActivityScreen]
+  Doctor[DoctorScreen]
+  Info[InfoScreen]
   Vault["VaultScreen (when the agent is a vault)"]
   Skeleton --> Page
   Page --> Agent
   Page --> Create
   Page --> Edit
   Page --> Export
+  Page --> Activity
+  Page --> Doctor
+  Page --> Info
   Skeleton -.-> Vault
 ```
 
@@ -31,6 +37,9 @@ Skeleton (chrome only)
 ├── CreateScreen  (page id "create")
 ├── EditScreen    (page id "edit")
 ├── ExportScreen  (page id "export")
+├── ActivityScreen (page id "activity")
+├── DoctorScreen  (page id "doctor")
+├── InfoScreen    (page id "info")
 └── VaultScreen   (page id "vault"; registered when [agent].type = "vault", or once the running agent reports a vault)
 ```
 
@@ -216,6 +225,8 @@ VaultScreen's identity table needs 5 columns (fingerprint/loaded/autoload/commen
 | `up` / `k` | Move cursor up; at first row, return to tab bar | Move selection up; at top, return to table |
 | `down` / `j` | Move cursor down; at last row, enter Found Keys (if any) | Move selection down, to the last found key |
 | `backspace` / `delete` / `d` | Remove selected loaded key | — |
+| `m` | Key menu: deploy, GitHub and GitLab, git signing, hosts | — |
+| `e` | Edit the selected key's comment | — |
 | `f` | Search again for keys (`KeyRescan`) | Search again for keys |
 | Click row | Select row in table | Click found line adds key (unchanged) |
 
@@ -231,7 +242,7 @@ The Found Keys title names the directories the last search looked in (`foundKeys
 
 ### CreateScreen
 
-FocusRing: Type → Options (skip for ed25519) → Comment → Path → Save.
+FocusRing: Type → Options (skip for ed25519) → Comment → Path → Save. The types are ed25519, rsa and ecdsa, and those of [hardware keys](hardware-keys.md), whose options are the touch, PIN or Windows Hello that each use takes.
 
 **Path** is one field for where the private key goes (the public key gets `.pub` added), starting at `~/.ssh/id_ed25519`. `~` is expanded on Save. A Path that is empty, ends in a separator, or names an existing directory gets the key type's default file name (`id_ed25519`, `id_rsa`, `id_ecdsa`). Changing the key type swaps a default file name for the new type's and keeps the directory; a file name the user typed is left alone.
 

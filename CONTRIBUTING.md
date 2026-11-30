@@ -4,7 +4,7 @@
 
 1. Clone the repo.
 2. Install [just](https://github.com/casey/just) and Go 1.27+.
-3. Run `just build` to build both binaries.
+3. Run `just build` to build the binaries.
 4. Run `just test` to run tests.
 5. Run `just test all` before pushing: the tests, then `just check-windows`.
 

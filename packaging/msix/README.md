@@ -71,6 +71,8 @@ It tests a copy signed with your test certificate, trusting that first if needed
 
 ## Publishing to the Store
 
+The app is **sshush agent**, `9NP7N124991G`, and is published. *Once* and *The first release* below are done, and kept for reference.
+
 ### Once
 
 1. In [Partner Center](https://partner.microsoft.com/dashboard/apps-and-games/overview), create a new app (MSIX or PWA) and reserve its name. **sshush** itself is reserved by someone else (nothing by that name is published, so it is probably an unused reservation; those lapse after three months), so the app needs another name, such as "sshush agent", or "sshush" later if it frees up. The package's display name must be one reserved for it; the command stays `sshush` whatever the name.
@@ -147,5 +149,5 @@ A suffixed tag still makes a draft GitHub pre-release, so a flight build is seen
 ## Not done yet
 
 - **Logo scales.** The logos are only drawn at 100% scale. Sharper Start and taskbar icons at higher DPI need `scale-200` variants and a `resources.pri` from `makepri`.
-- **arm64.** Only an x64 package is built. An arm64 one, or an `.msixbundle` holding both, needs the arm64 binaries in the release first.
+- **arm64.** Only an x64 package is built. The release has the arm64 binaries that an arm64 one, or an `.msixbundle` holding both, would be made from.
 - **Work machines.** A Store app still installs only where the Store, or the organisation's private store or Intune, allows it. Where IT blocks the Store, ask them to deploy the package or allowlist it.
