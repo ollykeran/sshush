@@ -6,7 +6,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The page tabs are owner-drawn buttons, drawn as Windows 11's own top
+// The page tabs are radio buttons, custom-drawn as Windows 11's own top
 // navigation is (Settings, Edge, the Store): a plain label, the page shown
 // in the normal text colour with a bar in the accent colour under it, the
 // others in the secondary colour, and a line under them all. Windows' tab
@@ -19,28 +19,15 @@ var (
 )
 
 const (
-	wmDrawItem     = 0x002B
-	odsFocus       = 0x0010
-	odsNoFocusRect = 0x0200
+	wmQueryUIState = 0x0129
+	uisHideFocus   = 0x1
+	uisHideAccel   = 0x2
 	dtHidePrefix   = 0x00100000
 	colorHighlight = 13
 	colorBtnText   = 18
 	tabBarPixels   = 3 // the selected tab's bar, at 96 DPI
 	tabBarInsetPx  = 6 // how far the bar stops short of the label's ends
 )
-
-// drawItem is DRAWITEMSTRUCT.
-type drawItem struct {
-	_         uint32 // CtlType
-	ctlID     uint32
-	_         uint32 // itemID
-	_         uint32 // itemAction
-	itemState uint32
-	hwndItem  uintptr
-	hdc       uintptr
-	rc        [4]int32
-	_         uintptr // itemData
-}
 
 // tabPage is the page a tab button shows, or -1 when id is not a tab.
 func tabPage(id uint16) int {
@@ -78,28 +65,30 @@ func accentColor(dark bool) colorRef {
 	return c
 }
 
-// drawTab draws the tab button described by lParam's DRAWITEMSTRUCT, and
-// reports whether it was one.
-func (w *mainWindow) drawTab(lParam uintptr) bool {
-	di := *(**drawItem)(unsafe.Pointer(&lParam))
-	page := tabPage(uint16(di.ctlID))
-	if page < 0 {
-		return false
+// drawTab draws the tab whose NM_CUSTOMDRAW lParam is, in place of Windows.
+func (w *mainWindow) drawTab(lParam uintptr) uintptr {
+	// Its NMCUSTOMDRAW is the start of a list's.
+	cd := *(**nmLVCustomDraw)(unsafe.Pointer(&lParam))
+	if cd.drawStage != cddsPrePaint || w.ui == nil {
+		return setMsgResult(w.hwnd, cdrfDoDefault)
 	}
-	dark, selected := darkNow(), page == w.page
-	hdc, rc := di.hdc, di.rc
+	hwnd := control(w.hwnd, int(cd.hdr.idFrom))
+	dark, selected := darkNow(), tabPage(uint16(cd.hdr.idFrom)) == w.page
+	hdc, rc := cd.hdc, cd.rc
+	ui, _, _ := procSendMessageW.Call(hwnd, wmQueryUIState, 0, 0)
 
 	// The window's background, as a label's.
 	bg := ctlColorText(wmCtlColorStatic, hdc, 0)
 	procFillRect.Call(hdc, uintptr(unsafe.Pointer(&rc)), bg)
 
-	text := windowText(di.hwndItem)
+	text := windowText(hwnd)
 	p, _ := windows.UTF16FromString(text)
-	font, _, _ := procSendMessageW.Call(di.hwndItem, wmGetFont, 0, 0)
+	font, _, _ := procSendMessageW.Call(hwnd, wmGetFont, 0, 0)
 	old, _, _ := procSelectObject.Call(hdc, font)
 	defer procSelectObject.Call(hdc, old)
 	color := themeColor(secondaryText, colorBtnText)
-	if selected {
+	// One pointed at is as the one shown is; one held down goes back to grey.
+	if selected || cd.itemState&cdisHot != 0 && cd.itemState&cdisSelected == 0 {
 		color = sysColor(colorBtnText)
 		if dark {
 			color = darkText
@@ -108,7 +97,7 @@ func (w *mainWindow) drawTab(lParam uintptr) bool {
 	procSetTextColor.Call(hdc, uintptr(color))
 	procSetBkMode.Call(hdc, bkTransparent)
 	flags := uintptr(dtCenter | dtVCenter | dtSingleLine)
-	if di.itemState&odsNoFocusRect != 0 {
+	if ui&uisHideAccel != 0 {
 		flags |= dtHidePrefix // Windows hides the access keys until Alt is pressed
 	}
 	label := rc
@@ -122,12 +111,13 @@ func (w *mainWindow) drawTab(lParam uintptr) bool {
 		procFillRect.Call(hdc, uintptr(unsafe.Pointer(&bar)), brush)
 		procDeleteObject.Call(brush)
 	}
-	if di.itemState&odsFocus != 0 && di.itemState&odsNoFocusRect == 0 {
+	if cd.itemState&cdisFocus != 0 && ui&uisHideFocus == 0 {
+		procSetTextColor.Call(hdc, uintptr(color)) // what the rectangle is drawn with
 		focus := rc
 		focus[0], focus[1], focus[2], focus[3] = focus[0]+2, focus[1]+2, focus[2]-2, focus[3]-2
 		procDrawFocusRect.Call(hdc, uintptr(unsafe.Pointer(&focus)))
 	}
-	return true
+	return setMsgResult(w.hwnd, cdrfSkipDefault)
 }
 
 // The line under the tabs' brushes, made when first drawn, on the window's

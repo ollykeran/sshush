@@ -64,9 +64,10 @@ const (
 	wmNotify            = 0x004E
 	wmNextDlgCtl        = 0x0028
 	wmApp               = 0x8000
-	wmMainDone          = wmApp + 1 // an operation finished; take mainWindow.result
-	wmMainRefresh       = wmApp + 2 // the tray saw the agent change
-	wmMainProbed        = wmApp + 4 // distroProbe found where a key came from
+	wmMainDone          = wmApp + 1  // an operation finished; take mainWindow.result
+	wmMainRefresh       = wmApp + 2  // the tray saw the agent change
+	wmMainProbed        = wmApp + 4  // distroProbe found where a key came from
+	wmMainTab           = wmApp + 23 // show mainWindow.wanted
 	bnClicked           = 0
 	bmGetCheck          = 0x00F0
 	bmSetCheck          = 0x00F1
@@ -211,6 +212,9 @@ var mainWindowOpen atomic.Bool
 // mainWindow is the open window's state. Fields other than mu and result
 // belong to the window's thread.
 type mainWindow struct {
+	names     *accNames
+	wanted    int  // the page of the tab last clicked
+	leaving   bool // whether to leave the Settings page is being asked
 	t         *tray
 	hwnd      uintptr
 	state     MainState
@@ -379,12 +383,6 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 
-	case wmDrawItem:
-		if w.ui != nil && w.drawTab(lParam) {
-			return 1
-		}
-		return 0
-
 	case wmCtlColorStatic:
 		switch lParam {
 		case control(hwnd, idMainTabLine):
@@ -428,6 +426,7 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		w.savePlacement()
 		saveSetting(pageValue, []byte{byte(w.page)})
 		unthemeWindow(hwnd)
+		w.names.release()
 		return 0
 
 	case wmContextMenu:
@@ -439,6 +438,9 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 	case wmNotify:
 		hdr := *(**nmHdr)(unsafe.Pointer(&lParam))
+		if hdr.code == nmCustomDraw && tabPage(uint16(hdr.idFrom)) >= 0 {
+			return w.drawTab(lParam)
+		}
 		if hdr.code == nmCustomDraw && (hdr.idFrom == idActList || hdr.idFrom == idHostsList) {
 			return w.customDraw(hwnd, lParam)
 		}
@@ -536,6 +538,13 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		return 1
 
+	case wmMainTab:
+		if page := w.wanted; page >= 0 {
+			w.wanted = -1 // for the second click's message
+			w.selectPage(page)
+		}
+		return 1
+
 	case wmMainProbed:
 		w.updateButtons()
 		return 1
@@ -611,16 +620,11 @@ func (w *mainWindow) command(id uint16) bool {
 		w.run("Asking the agent…", nil)
 	case idMainStartup:
 		w.startupToggled()
-	case idMainTabKeys:
-		w.selectPage(pageKeys)
-	case idMainTabVault:
-		w.selectPage(pageVault)
-	case idMainTabSettings:
-		w.selectPage(pageSettings)
-	case idMainTabActivity:
-		w.selectPage(pageActivity)
-	case idMainTabHosts:
-		w.selectPage(pageHosts)
+	case idMainTabKeys, idMainTabVault, idMainTabSettings, idMainTabActivity, idMainTabHosts:
+		// Later, and once: an arrow key clicks a tab twice, by giving it the
+		// focus and then by choosing it.
+		w.wanted = tabPage(id)
+		procPostMessageW.Call(w.hwnd, wmMainTab, 0, 0)
 	case idMenuDeploy:
 		w.deploy()
 	case idMenuGitHub:
@@ -716,6 +720,10 @@ func (w *mainWindow) init() {
 	w.loadHosts()
 	w.loadSettings()
 	w.checkTab()
+	w.names = newAccNames()
+	// What they show has no room for what they copy.
+	w.names.set(control(w.hwnd, idMainCopyFp), "Copy fingerprint")
+	w.names.set(control(w.hwnd, idMainCopyPub), "Copy public key")
 	w.wizardDue = wizardDue()
 	procDragAcceptFiles.Call(w.hwnd, 1)
 	setText(control(w.hwnd, idMainVersion), "sshush "+version.Version)
@@ -1124,12 +1132,18 @@ func (w *mainWindow) updateButtons() {
 // selectPage shows page, and on the Vault page looks at the agent again, so
 // what it says about the vault file is current.
 func (w *mainWindow) selectPage(page int) {
-	if page == w.page {
+	if page == w.page || w.leaving {
 		return
 	}
-	if w.page == pageSettings && !w.leaveSettings() {
-		w.checkTab() // the tab the click checked goes back
-		return
+	if w.page == pageSettings {
+		w.leaving = true // the question moves the focus, which clicks a tab
+		left := w.leaveSettings()
+		w.leaving = false
+		if !left {
+			w.checkTab() // the tab the click checked goes back, and the focus
+			procSendMessageW.Call(w.hwnd, wmNextDlgCtl, control(w.hwnd, idMainTabSettings), 1)
+			return
+		}
 	}
 	w.page = page
 	w.checkTab()
@@ -1152,6 +1166,7 @@ func (w *mainWindow) selectPage(page int) {
 // checkTab draws the page tabs again, the one for the page shown selected.
 func (w *mainWindow) checkTab() {
 	for _, id := range []int{idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabSettings} {
+		procSendMessageW.Call(control(w.hwnd, id), bmSetCheck, boolArg(tabPage(uint16(id)) == w.page), 0)
 		procRedrawWindow.Call(control(w.hwnd, id), 0, 0, rdwInvalidate|rdwErase)
 	}
 }
@@ -1275,7 +1290,7 @@ func (w *mainWindow) customDraw(hwnd, lParam uintptr) uintptr {
 		if marked {
 			fillRect(cd.hdc, cd.rc, darkSelected)
 			cd.clrText, cd.clrTextBk = darkText, darkSelected
-			cd.itemState &^= cdisSelected | cdisFocus // or the theme draws over it
+			cd.itemState &^= cdisSelected | cdisFocus // the theme still tints it
 			result = cdrfNewFont | cdrfNotifyPostPnt
 		}
 		return setMsgResult(hwnd, result)

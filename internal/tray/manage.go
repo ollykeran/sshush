@@ -137,7 +137,7 @@ const (
 	bsAutoCheckbox  = 0x0003
 	classListView   = "SysListView32"
 	wsGroup         = 0x00020000
-	bsOwnerDraw     = 0x000B
+	bsPushLike      = 0x1000
 	classComboBox   = 0x85
 	classListBox    = 0x83
 	lbsNotify       = 0x0001
@@ -213,6 +213,7 @@ func loadGlyph(a MainActions) rune {
 // footer.
 func mainTemplate() []uint16 {
 	const stop = wsChild | wsVisible | wsTabStop
+	const tab = bsAutoRadio | bsPushLike
 	btn := func(id uint16, text string) dlgItem {
 		return dlgItem{style: stop, id: id, class: classButton, text: text}
 	}
@@ -232,15 +233,16 @@ func mainTemplate() []uint16 {
 		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idMainProfile, class: classComboBox},
 		btn(idMainLock, "&Lock vault"),
 		btn(idMainRestart, "Restart agent"),
-		btn(idMainAgentToggle, "S&top agent"),
-		// The page tabs: owner-drawn buttons, drawn as Windows 11's top
-		// navigation is, which take the window's theme, dark included, as a
-		// tab control does not. A line runs under them.
-		{style: stop | wsGroup | bsOwnerDraw, id: idMainTabKeys, class: classButton, text: "&Keys"},
-		{style: stop | bsOwnerDraw, id: idMainTabVault, class: classButton, text: "&Vault"},
-		{style: stop | bsOwnerDraw, id: idMainTabActivity, class: classButton, text: "Activity"},
-		{style: stop | bsOwnerDraw, id: idMainTabHosts, class: classButton, text: "Known hosts"},
-		{style: stop | bsOwnerDraw, id: idMainTabSettings, class: classButton, text: "Settin&gs"},
+		btn(idMainAgentToggle, "&Stop agent"),
+		// The page tabs: radio buttons, so that a screen reader says which is
+		// chosen and the arrow keys go between them, drawn as Windows 11's top
+		// navigation is. A tab control takes no dark theme. A line runs under
+		// them.
+		{style: stop | wsGroup | tab, id: idMainTabKeys, class: classButton, text: "&Keys"},
+		{style: stop | tab, id: idMainTabVault, class: classButton, text: "&Vault"},
+		{style: stop | tab, id: idMainTabActivity, class: classButton, text: "A&ctivity"},
+		{style: stop | tab, id: idMainTabHosts, class: classButton, text: "Known hos&ts"},
+		{style: stop | tab, id: idMainTabSettings, class: classButton, text: "Settin&gs"},
 		label(idMainTabLine, 0, ""),
 		// The Keys page's command bar. Add ends the tabs' group.
 		{style: stop | wsGroup, id: idMainAdd, class: classButton, text: "&Add keys…"},
@@ -755,7 +757,7 @@ func agentToggleLabel(a MainActions) string {
 	if a.Start {
 		return "&Start agent"
 	}
-	return "S&top agent"
+	return "&Stop agent"
 }
 
 // keyRow renders one row in mainColumns order. inVault says whether

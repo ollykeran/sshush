@@ -73,7 +73,7 @@ func TestMainTemplateLayout(t *testing.T) {
 
 // alternates reports whether a and b are labels one button switches between.
 func alternates(a, b string) bool {
-	pairs := [][2]string{{"&Lock", "Unlo&ck…"}, {autoloadLabel(true), autoloadLabel(false)}, {"S&top agent", "&Start agent"}, {"L&oad", "&Unload"}}
+	pairs := [][2]string{{"&Lock vault", "Un&lock vault…"}, {autoloadLabel(true), autoloadLabel(false)}, {"&Stop agent", "&Start agent"}, {"L&oad", "&Unload"}}
 	for _, p := range pairs {
 		if (a == p[0] && b == p[1]) || (a == p[1] && b == p[0]) {
 			return true

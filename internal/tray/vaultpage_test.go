@@ -245,9 +245,9 @@ func TestHeaderLock(t *testing.T) {
 		label string
 	}{
 		"unlocked": {vaultUp(), HeaderLock{Shown: true, Enabled: true}, "&Lock vault"},
-		"locked":   {locked, HeaderLock{Shown: true, Enabled: true, Locked: true}, "Unlo&ck vault…"},
+		"locked":   {locked, HeaderLock{Shown: true, Enabled: true, Locked: true}, "Un&lock vault…"},
 		// It starts locked: the button says so, greyed until it runs.
-		"stopped": {stopped, HeaderLock{Shown: true, Locked: true}, "Unlo&ck vault…"},
+		"stopped": {stopped, HeaderLock{Shown: true, Locked: true}, "Un&lock vault…"},
 	} {
 		got := headerLock(tc.s)
 		if got != tc.want || got.label() != tc.label {

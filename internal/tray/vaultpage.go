@@ -172,7 +172,7 @@ func headerLock(s MainState) HeaderLock {
 // label names the lock button by what pressing it does.
 func (h HeaderLock) label() string {
 	if h.Locked {
-		return "Unlo&ck vault…"
+		return "Un&lock vault…"
 	}
 	return "&Lock vault"
 }
