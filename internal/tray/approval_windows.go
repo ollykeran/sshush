@@ -28,6 +28,9 @@ const (
 	wmApprovalGone = wmApp + 7 // the request no longer waits
 	hwndTopmost    = ^uintptr(0)
 	swpNoMoveSize  = 0x0001 | 0x0002
+	dtWordBreak    = 0x10
+	dtCalcRect     = 0x400
+	dtEditControl  = 0x2000
 	inputHardware  = 1 // IMO_HARDWARE
 	inputSystem    = 4 // IMO_SYSTEM, such as a touch Windows makes a click of
 )
@@ -43,6 +46,77 @@ var approvalDialog struct {
 	icon   uintptr
 	result agent.ApprovalAnswer
 	gate   inputGate
+	ui     *uiCache
+}
+
+// approvalPlace gives the dialog the size its request needs, and its controls
+// their places. It is called before the dialog is shown, so nothing moves under
+// a click.
+func approvalPlace(hwnd uintptr, r agent.ApprovalRequest, ui *uiCache) {
+	procSendMessageW.Call(control(hwnd, idError), wmSetFont, ui.sectionFont(), 0)
+	fields := approval.Fields(r)
+	m := approvalMetrics{dpi: ui.dpi, check: control(hwnd, idApproveAllApps) != 0}
+	m.heading = textHeight(control(hwnd, idError), approvalTextWidth(m.dpi))
+	m.foot = textHeight(control(hwnd, idEdit), approvalFootWidth(m.dpi))
+	m.lineH = textHeight(control(hwnd, int(approveLabel(0))), approvalFootWidth(m.dpi))
+	for _, id := range []uint16{idApproveOnce, idApproveTimed, idApproveUntilLock, idCancel} {
+		if control(hwnd, int(id)) != 0 {
+			m.buttons = append(m.buttons, id)
+		}
+	}
+	for _, f := range fields {
+		m.labelW = max(m.labelW, textWidth(hwnd, f.Label)+scale(2, m.dpi))
+	}
+	for i, f := range fields {
+		h := 0
+		if !approvalScrolls(f.Value) {
+			h = textHeight(control(hwnd, int(approveValue(i))), m.valueWidth())
+		}
+		m.values = append(m.values, h)
+	}
+	boxes, height := approvalLayout(m)
+	for id, b := range boxes {
+		procSetWindowPos.Call(control(hwnd, int(id)), 0, uintptr(b.x), uintptr(b.y), uintptr(b.w), uintptr(b.h), swpNoZOrderActivate)
+	}
+
+	var wr, cr [4]int32
+	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&wr)))
+	procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&cr)))
+	w := int32(scale(apWidth, m.dpi)) + (wr[2] - wr[0]) - cr[2]
+	h := int32(height) + (wr[3] - wr[1]) - cr[3]
+	x, y := (wr[0]+wr[2]-w)/2, (wr[1]+wr[3]-h)/2
+	// Within what the taskbar leaves of the screen.
+	info := struct {
+		size          uint32
+		monitor, work [4]int32
+		flags         uint32
+	}{size: 40}
+	mon, _, _ := procMonitorFromWindow.Call(hwnd, monitorNearest)
+	if r, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&info))); r != 0 {
+		x = max(min(x, info.work[2]-w), info.work[0])
+		y = max(min(y, info.work[3]-h), info.work[1])
+	}
+	procSetWindowPos.Call(hwnd, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(h), swpNoZOrderActivate)
+}
+
+// textHeight is how high a label's text is at width, broken into lines as the
+// label breaks it.
+func textHeight(hwnd uintptr, width int) int {
+	font, _, _ := procSendMessageW.Call(hwnd, wmGetFont, 0, 0)
+	dc, _, _ := procGetDC.Call(hwnd)
+	defer procReleaseDC.Call(hwnd, dc)
+	old, _, _ := procSelectObject.Call(dc, font)
+	defer procSelectObject.Call(dc, old)
+	p, _ := windows.UTF16FromString(windowText(hwnd))
+	rc := [4]int32{0, 0, int32(width), 0}
+	procDrawTextW.Call(dc, uintptr(unsafe.Pointer(&p[0])), ^uintptr(0), uintptr(unsafe.Pointer(&rc)),
+		dtWordBreak|dtCalcRect|dtNoPrefix|dtEditControl)
+	return int(rc[3])
+}
+
+// isApproveLabel reports whether id labels one of the request's facts.
+func isApproveLabel(id uint16) bool {
+	return id >= idApproveRows && id < idApproveRows+40 && (id-idApproveRows)%2 == 0
 }
 
 // takeApprovals takes what waits in the agent for the user's approval.
@@ -105,6 +179,10 @@ func (t *tray) runApproval(req agent.ApprovalRequest, state agent.ApprovalState)
 		procDestroyIcon.Call(d.icon)
 		d.icon = 0
 	}
+	if d.ui != nil {
+		d.ui.release()
+		d.ui = nil
+	}
 	return r
 }
 
@@ -123,6 +201,8 @@ func approvalProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 				}
 			}
 		}
+		d.ui = newUICache(hwnd)
+		approvalPlace(hwnd, d.req, d.ui)
 		themeWindow(hwnd)
 		procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMoveSize)
 		procSetForegroundWindow.Call(hwnd)
@@ -138,6 +218,9 @@ func approvalProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return 1
 
 	case wmCtlColorStatic, wmCtlColorDlg, wmCtlColorBtn:
+		if id, _, _ := procGetDlgCtrlID.Call(lParam); msg == wmCtlColorStatic && isApproveLabel(uint16(id)) {
+			return ctlColorText(msg, wParam, pick(secondaryText, darkNow()))
+		}
 		return themedCtlColor(msg, wParam, false)
 
 	case wmThemeChanged:

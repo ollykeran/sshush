@@ -127,6 +127,7 @@ const (
 	ssIcon          = 0x0003
 	ssCenterImage   = 0x0200
 	ssNotify        = 0x0100
+	ssEditControl   = 0x2000 // breaks a long word as an edit control does
 	ssEndEllipsis   = 0x4000
 	ssPathEllipsis  = 0x8000
 	cbsDropDownList = 0x0003
