@@ -110,3 +110,18 @@ func TestNotifier(t *testing.T) {
 		}
 	}
 }
+
+func TestExtensionsHaveLabels(t *testing.T) {
+	for _, name := range agent.ExtensionNames() {
+		e := agent.Event{Op: agent.EventExtension, Detail: name}
+		if got := requestLabel(e); got == name {
+			t.Errorf("%s has no label", name)
+		}
+		if !activityMatches(e, name) {
+			t.Errorf("%s cannot be found by its name", name)
+		}
+	}
+	if got := requestLabel(agent.Event{Op: agent.EventCertExpired}); got == agent.EventCertExpired {
+		t.Errorf("%s has no label", got)
+	}
+}

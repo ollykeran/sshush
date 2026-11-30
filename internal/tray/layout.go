@@ -244,7 +244,8 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	field := func(label, edit, copyBtn uint16, h int) {
 		out[label] = box{dx, y, dw, s(lyLabelH)}
 		y += s(lyLabelH) + s(4)
-		cw := nat(copyBtn, 72)
+		// The same width, so that the fields end together.
+		cw := max(nat(idMainCopyFp, 72), nat(idMainCopyPub, 72), nat(idMainAttachCert, 72))
 		by := y // level with the top of a tall field, centred on a short one
 		if h < btnH {
 			by = y + (h-btnH)/2

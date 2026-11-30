@@ -985,9 +985,9 @@ func mainStatus(s MainState) (text string, isErr bool) {
 	}
 	n := len(s.Listed.Identities)
 	if n == 1 {
-		text = "1 identity in the vault"
+		text = "1 key in the vault"
 	} else {
-		text = fmt.Sprintf("%d identities in the vault", n)
+		text = fmt.Sprintf("%d keys in the vault", n)
 	}
 	switch {
 	case !s.Reachable:

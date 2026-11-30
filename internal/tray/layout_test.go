@@ -262,3 +262,12 @@ func TestSettingsListsShareTheHeight(t *testing.T) {
 		t.Error("Save is not below the lists")
 	}
 }
+
+func TestDetailFieldsEndTogether(t *testing.T) {
+	boxes := mainLayout(1000, 700, layoutMetrics{dpi: 96, natural: map[uint16]int{idMainCopyFp: 74, idMainCopyPub: 74, idMainAttachCert: 90}})
+	for _, id := range []uint16{idMainPub, idMainCert} {
+		if boxes[id].x != boxes[idMainFp].x || boxes[id].w != boxes[idMainFp].w {
+			t.Errorf("%d is at %+v, the fingerprint at %+v", id, boxes[id], boxes[idMainFp])
+		}
+	}
+}

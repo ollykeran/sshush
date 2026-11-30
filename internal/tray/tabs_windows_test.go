@@ -2,6 +2,7 @@ package tray
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,6 +114,22 @@ func TestAccNames(t *testing.T) {
 	_, done := openTabs(t)
 	if n := len(activeMain.names.named); n != 2 {
 		t.Errorf("%d controls were named", n)
+	}
+	done()
+}
+
+// A page does not say what the one before it did.
+func TestTabsChangeTheStatus(t *testing.T) {
+	d, done := openTabs(t)
+	d.click(idMainTabHosts)
+	checkedTab(d)
+	if got := d.text(idMainStatus); !strings.Contains(got, "known_hosts") {
+		t.Errorf("Known hosts says %q", got)
+	}
+	d.click(idMainTabKeys)
+	checkedTab(d)
+	if got := d.text(idMainStatus); strings.Contains(got, "known_hosts") {
+		t.Errorf("Keys says %q", got)
 	}
 	done()
 }

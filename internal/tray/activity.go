@@ -59,6 +59,24 @@ func activityRow(e agent.Event) []string {
 	return []string{e.Time.Local().Format("02 Jan 15:04:05"), audit.App(e), requestLabel(e), audit.Key(e), audit.Host(e), result}
 }
 
+// extensionLabels name sshush's own requests.
+var extensionLabels = map[string]string{
+	"vault-locked":        "Ask if locked",
+	"set-autoload":        "Change autoload",
+	"set-comment":         "Rename key",
+	"list-identities":     "List vault keys",
+	"change-passphrase":   "Change passphrase",
+	"set-recovery":        "Change recovery phrase",
+	"pending-keys":        "List waiting keys",
+	"rescan-pending":      "Look for key files",
+	"wrap-master-key":     "Set up quick unlock",
+	"set-certificate":     "Attach certificate",
+	"persist-constraints": "Keep constraints",
+	"set-key-hosts":       "Change key's hosts",
+	"edit-key-meta":       "Edit key details",
+	"merge-vault":         "Merge vault",
+}
+
 // requestLabel names what was asked for.
 func requestLabel(e agent.Event) string {
 	switch e.Op {
@@ -93,6 +111,11 @@ func requestLabel(e agent.Event) string {
 		return "Connect"
 	case agent.EventClose:
 		return "Disconnect"
+	case agent.EventCertExpired:
+		return "Certificate expired"
+	}
+	if label, ok := extensionLabels[e.Detail]; ok && e.Op == agent.EventExtension {
+		return label
 	}
 	if e.Detail != "" {
 		return audit.Clean(e.Detail)
@@ -103,7 +126,7 @@ func requestLabel(e agent.Event) string {
 // activityMatches reports whether e has every word of filter somewhere in
 // what its row says, or in its program's path, its fingerprint or its way in.
 func activityMatches(e agent.Event, filter string) bool {
-	text := strings.ToLower(strings.Join(append(activityRow(e), e.Exe, e.KeyFP, e.Via), "\n"))
+	text := strings.ToLower(strings.Join(append(activityRow(e), e.Exe, e.KeyFP, e.Via, e.Op, e.Detail), "\n"))
 	for _, word := range strings.Fields(strings.ToLower(filter)) {
 		if !strings.Contains(text, word) {
 			return false

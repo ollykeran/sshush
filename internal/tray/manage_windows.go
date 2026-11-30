@@ -393,9 +393,9 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			}
 		case control(hwnd, idMainSource), control(hwnd, idMainDetailSub), control(hwnd, idMainFpLabel),
 			control(hwnd, idMainPubLabel), control(hwnd, idMainFromLabel), control(hwnd, idMainVersion),
-			control(hwnd, idVaultSub):
+			control(hwnd, idVaultSub), control(hwnd, idMainCertLabel):
 			return ctlColorText(msg, wParam, themeColor(secondaryText, colorBtnText))
-		case control(hwnd, idMainFp), control(hwnd, idMainPub):
+		case control(hwnd, idMainFp), control(hwnd, idMainPub), control(hwnd, idMainCert):
 			return fieldCtlColor(wParam)
 		case control(hwnd, idMainStatus):
 			return themedCtlColor(msg, wParam, w.statusErr)
@@ -839,10 +839,7 @@ func (w *mainWindow) finish() {
 	if !w.state.Reachable {
 		w.restartPending = false // it starts with the settings as they are
 	}
-	text, isErr := mainStatus(w.state)
-	if reason := restartReason(w.state, w.restartPending); reason != "" && !isErr {
-		text = reason
-	}
+	text, isErr := w.status()
 	switch {
 	case res.background && !isErr && !w.statusErr && before == agentLine(w.state.Reachable, w.state.Managed, w.state.Backend):
 		text = windowText(control(w.hwnd, idMainStatus))
@@ -975,6 +972,7 @@ func (w *mainWindow) updateButtons() {
 	enable(idMainProfile, !w.busy)
 	w.show(idMainProfileLabel, w.state.Managed && len(w.state.Profiles) > 0)
 	onKeys(idMainAdd, !needsVault)
+	enable(idMainLogPanel, true)
 	enable(idMainRemove, a.Remove)
 	enable(idMainAutoload, a.Autoload)
 	enable(idMainRename, a.Rename)
@@ -1135,6 +1133,7 @@ func (w *mainWindow) selectPage(page int) {
 	if page == w.page || w.leaving {
 		return
 	}
+	asked := w.page == pageSettings && w.settings.dirty()
 	if w.page == pageSettings {
 		w.leaving = true // the question moves the focus, which clicks a tab
 		left := w.leaveSettings()
@@ -1146,6 +1145,9 @@ func (w *mainWindow) selectPage(page int) {
 		}
 	}
 	w.page = page
+	if !w.busy && !asked { // what came of asking stays
+		w.setStatus(w.status())
+	}
 	w.checkTab()
 	w.updateButtons()
 	switch {
@@ -1161,6 +1163,15 @@ func (w *mainWindow) selectPage(page int) {
 			w.run("", nil)
 		}
 	}
+}
+
+// status is what the status line says when nothing has just been done.
+func (w *mainWindow) status() (text string, isErr bool) {
+	text, isErr = mainStatus(w.state)
+	if reason := restartReason(w.state, w.restartPending); reason != "" && !isErr {
+		text = reason
+	}
+	return text, isErr
 }
 
 // checkTab draws the page tabs again, the one for the page shown selected.

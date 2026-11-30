@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/ollykeran/sshush/internal/hw"
@@ -37,6 +39,10 @@ var opNames = map[byte]string{
 	OpEditKeyMeta:        "edit-key-meta",
 	OpMergeVault:         "merge-vault",
 }
+
+// ExtensionNames are the names an event of [EventExtension] can have of an
+// operation, as its Detail.
+func ExtensionNames() []string { return slices.Sorted(maps.Values(opNames)) }
 
 // loggingAgent records every request made of the agent inside it. There is
 // one for each connection; [sshagent.ServeAgent] makes its calls one at a

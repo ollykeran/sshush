@@ -162,8 +162,8 @@ func TestMainStatus(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{"one identity", withIDs(vaultUp(), 1), "1 identity in the vault.", false},
-		{"several", withIDs(vaultUp(), 3), "3 identities in the vault.", false},
+		{"one identity", withIDs(vaultUp(), 1), "1 key in the vault.", false},
+		{"several", withIDs(vaultUp(), 3), "3 keys in the vault.", false},
 		{"agent down, vault file read", withIDs(down, 2), "Start the agent", false},
 		{"agent down, no vault", MainState{Managed: true}, "not running", false},
 		{"external agent down", MainState{}, "not reachable", true},
