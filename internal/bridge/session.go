@@ -318,7 +318,7 @@ func SkewAdvice(here, windows, updateHere string) []string {
 	return []string{
 		fmt.Sprintf("sshush here is %s and on Windows %s", strings.TrimSpace(here), strings.TrimSpace(windows)),
 		"update here: " + updateHere,
-		"update Windows: from the Microsoft Store, or unpack the zip from " + ReleasesURL,
+		"update Windows: from where you installed it, or from " + ReleasesURL,
 	}
 }
 

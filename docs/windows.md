@@ -23,7 +23,7 @@ The SSH server gives whoever signs in a shell on a pseudo-terminal, with process
 
 ## Quick start
 
-Unpack the release zip into a folder on your `PATH` (see [Installing](#installing); a Microsoft Store package is coming soon). Then in PowerShell:
+Install the [MSI](#with-the-msi) or one of [the others](#installing). Then, in a new PowerShell window:
 
 ```powershell
 sshush start --shell powershell | Invoke-Expression
@@ -390,6 +390,34 @@ Everything in the list above then works the same way, except that `sshush start`
 
 ## Installing
 
+Every install has the same programs. They are not signed yet, so Windows' SmartScreen warns about those from the internet, and Smart App Control or your company may block them; the Store's will be the exception. Your config, keys and vault are in your profile, and uninstalling leaves them there.
+
+### With the MSI
+
+Download `sshush-<version>-windows-amd64.msi`, or `-arm64.msi` for Windows on ARM, from the [release](https://github.com/ollykeran/sshush/releases/latest) and open it. It installs for you alone, into `%LOCALAPPDATA%\Programs\sshush`, and needs no administrator. It adds that folder to your `PATH`, puts the tray in the Start menu, and starts the tray when you sign in, which "Start at sign-in" in the tray turns off.
+
+An upgrade stops sshush while it replaces it, and starts it again if it starts at sign-in. A vault has to be unlocked again.
+
+To install it for everyone, with Intune or SCCM, say, or to have it disable Windows' ssh-agent as well, see [packaging/msi/README.md](../packaging/msi/README.md).
+
+### With winget (coming soon)
+
+Once Microsoft's repository has it:
+
+```powershell
+winget install ollykeran.sshush
+```
+
+It installs the MSI, for you alone. `--scope machine` is for everyone on the PC.
+
+### With Scoop
+
+```powershell
+scoop install https://github.com/ollykeran/sshush/releases/latest/download/sshush.json
+```
+
+Scoop does not update a program that runs, so stop sshush first with `sshush-tray --quit`.
+
 ### From the Microsoft Store (coming soon)
 
 sshush is on its way to the Microsoft Store as **sshush agent**; this section describes it for when it is listed. The Store installs and updates it, and it runs where Windows blocks an unsigned program downloaded from the internet. It puts the tray in the Start menu, starts it at sign-in, and makes `sshush` a command in PowerShell, cmd and WSL.
@@ -398,13 +426,15 @@ To stop the tray starting at sign-in, untick "Start at sign-in" in it, or turn i
 
 Your config, keys and vault are kept in your profile as usual, not in the package, so uninstalling the app leaves them where they are.
 
-### From a release
+### From the zip
 
-Releases include `sshush-<version>-windows-amd64.zip`, holding `sshush.exe`, `sshushd.exe`, `sshush-sign.exe`, `sshush-tray.exe` and the two `sshush-wsl-relay-linux-*` programs that [`sshush wsl setup`](#setting-a-distro-up-from-windows) copies into a distro. Unpack them into one folder and add it to your `PATH`. The release's `checksums.txt` lists the SHA-256 of the zip and of each binary in it (as `sshush-windows-amd64`, `sshushd-windows-amd64`, `sshush-sign-windows-amd64` and `sshush-tray-windows-amd64`); `sshush selftest` checks its own for you.
+Releases include `sshush-<version>-windows-amd64.zip`, and `-arm64.zip` for Windows on ARM, holding `sshush.exe`, `sshushd.exe`, `sshush-sign.exe`, `sshush-tray.exe` and the two `sshush-wsl-relay-linux-*` programs that [`sshush wsl setup`](#setting-a-distro-up-from-windows) copies into a distro. Unpack them into one folder and add it to your `PATH`. The release's `checksums.txt` lists the SHA-256 of the zips and MSIs and of each binary in them (as `sshush-windows-amd64`, `sshushd-windows-amd64`, `sshush-sign-windows-amd64` and `sshush-tray-windows-amd64`, and the same with `arm64`); `sshush selftest` checks its own for you.
 
 Run `sshush-tray.exe` for the tray; its "Start at sign-in" adds it to your user's `Run` key.
 
-If both are installed, the Store's `sshush` comes first on `PATH`, ahead of the one from the zip.
+If several are installed, the Store's `sshush` comes first on `PATH`, and the MSI's last. The tray and the agent are one each whichever they are started from, so keep one.
+
+`sshush-tray --quit` stops the tray, the agents and the WSL relays that run from its own folder, for replacing the files in it.
 
 ## Building
 
@@ -414,4 +444,4 @@ Cross-compile from any platform:
 just build windows
 ```
 
-which writes `build/windows-amd64/sshush.exe`, `sshushd.exe`, `sshush-sign.exe`, `sshush-tray.exe` and the two WSL relays; `just pkg zip-windows` zips them as a release does. The Store package is built by `scripts/msix.sh`; [packaging/msix/README.md](../packaging/msix/README.md) has how to build and try it locally.
+which writes `build/windows-amd64/sshush.exe`, `sshushd.exe`, `sshush-sign.exe`, `sshush-tray.exe` and the two WSL relays; `just build windows-arm64` does the same for ARM64, and `just pkg zip-windows` zips both as a release does. The MSI is built by `scripts/msi.sh`; see [packaging/msi/README.md](../packaging/msi/README.md). The Store package is built by `scripts/msix.sh`; [packaging/msix/README.md](../packaging/msix/README.md) has how to build and try it locally.

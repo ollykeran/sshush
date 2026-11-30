@@ -271,7 +271,7 @@ func connectWindowsAgent(cfg *config.Config) (session *agent.Session, backend ag
 	if said := windows.Diagnose(ctx); said != "" {
 		out.Info("'" + utils.DisplayPath(windows.Path) + " relay' says: " + said)
 	}
-	out.Info("If it is an older version, update it: from the Microsoft Store, or unpack the zip from " + bridge.ReleasesURL)
+	out.Info("If it is an older version, update it: from where you installed it, or from " + bridge.ReleasesURL)
 	return nil, agent.Backend{}, true, out.AsError()
 }
 

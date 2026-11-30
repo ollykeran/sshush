@@ -12,6 +12,33 @@ Stock agent is minimal: good for some workflows, easy to make invisible. sshush 
 
 **Tradeoff:** more surface area than a stock agent, so keep an eye on [issues](https://github.com/ollykeran/sshush/issues) if something surprises you on your OS or shell.
 
+## Compared to other Windows agents
+
+| | sshush | Windows ssh-agent | Pageant | 1Password | KeeAgent |
+|---|---|---|---|---|---|
+| `ssh.exe` and Git with no setup (OpenSSH pipe) | yes | yes | no: `IdentityAgent` [^1] | yes | yes |
+| PuTTY, WinSCP (Pageant) | yes | no | yes | no | yes |
+| Git Bash's own `ssh` | yes | no | no | no: use `ssh.exe` | yes |
+| WSL | yes, built in | needs a relay | needs a relay | through `ssh.exe` | needs a relay |
+| Vault that locks | yes | no | no [^2] | yes | yes (KeePass) |
+| Keys encrypted at rest | yes, in a vault | yes, for your account | as your `.ppk` files are | yes | yes |
+| Asks before a key is used | yes | no | no | yes | yes |
+| Log of which program used which key | yes | no | no | partly | no |
+| Unlock with Windows Hello | yes | no | no | yes | with a plugin |
+| Certificates | yes | yes | yes | no | partly |
+| FIDO2 (`-sk`) keys | no | yes | no | no | no |
+| TPM-held keys | no | no | no | no | no |
+| PPK import | yes | no | reads them | no | reads them |
+| Command line | yes | `ssh-add` | no | `op` | no |
+| Terminal UI | yes | no | no | no | no |
+| Signed by its publisher | not yet | yes | yes | yes | no |
+| Open source | yes | yes | yes | no | yes |
+
+As far as we know in November 2026: the other columns come from those programs' documentation, not from tests of ours. [Corrections are welcome](https://github.com/ollykeran/sshush/issues). Moving from one of them? See the guides for [Windows' ssh-agent](docs/migrate-from-windows-ssh-agent.md), [Pageant](docs/migrate-from-pageant.md) and [1Password](docs/migrate-from-1password.md).
+
+[^1]: Pageant can write a config file for it (`--openssh-config`).
+[^2]: It can forget a key's decrypted form until its passphrase is given again.
+
 ## Demo
 
 **CLI:** `eval $(sshush)`, then list/add/selftest
@@ -91,14 +118,14 @@ For every subcommand and flag, `sshush --help` and `sshush <subcommand> --help`.
 
 ### Releases
 
-[GitHub Releases](https://github.com/ollykeran/sshush/releases): `.deb`, `.rpm`, Arch `.pkg.tar.zst`, `tar.gz` (Linux and macOS arm/amd on the release page), and a `.zip` for Windows. Release archives ship both binaries and `sshush-sign`, and the Windows zip the tray as well; install or unpack as usual.
+[GitHub Releases](https://github.com/ollykeran/sshush/releases): `.deb`, `.rpm`, Arch `.pkg.tar.zst`, `tar.gz` (Linux and macOS arm/amd on the release page), and an `.msi` and a `.zip` for Windows, on x64 and ARM64. Release archives ship both binaries and `sshush-sign`, and the Windows zip the tray as well; install or unpack as usual.
 
 | Package | |
 | --- | --- |
 | **Debian/Ubuntu** | `sudo dpkg -i sshush-*-amd64.deb` |
 | **RHEL/Fedora** | `sudo rpm -i sshush-*-amd64.rpm` |
 | **Arch** | `sudo pacman -U sshush-*-amd64.pkg.tar.zst` |
-| **Windows** | unzip `sshush-*-windows-amd64.zip` into a folder on your `PATH`; see [Windows](docs/windows.md#installing). A Microsoft Store package is coming soon. |
+| **Windows** | `sshush-*-windows-amd64.msi`, or `-arm64.msi` on ARM, which needs no administrator; or the `.zip`, into a folder on your `PATH`. See [Windows](docs/windows.md#installing) for Scoop, and for winget and the Microsoft Store, which are coming soon. |
 
 On Linux the packages suggest, but do not install, `wl-clipboard` and `xclip` for copying keys to the clipboard; install the one your session uses, or set `SSHUSH_COPY_CMD` (see [Setup: Clipboard](docs/setup.md#clipboard)).
 
@@ -121,7 +148,7 @@ Clone (optional): `git clone https://github.com/ollykeran/sshush.git`
 ## Docs
 
 - [Setup](docs/setup.md) – shell, eval, config path, clipboard
-- [Windows](docs/windows.md) – Store and zip installs, the tray, named pipe, PowerShell, sharing one agent with WSL, what is not supported yet
+- [Windows](docs/windows.md) – MSI, Scoop and zip installs, the tray, named pipe, PowerShell, sharing one agent with WSL, what is not supported yet
 - [Config](docs/config.md) – options, reload, flat TOML migration
 - [Key files](docs/key-files.md) – formats, keys with a passphrase, PPK, importing from the Windows ssh-agent and Pageant
 - [Vault](docs/vault.md) – optional vault
@@ -141,4 +168,4 @@ Go 1.27+, [`just`](https://github.com/casey/just) optional but recommended.
 just build
 ```
 
-Builds `sshush`, `sshushd` and `sshush-sign` for the machine you are on, into `build/<os>-<arch>/` (e.g. `build/darwin-arm64/`). From the repo, run e.g. `./build/darwin-arm64/sshush` or install the artifacts the same way you do other static binaries. Other targets: `just build linux` (linux/amd64), `just build darwin` (darwin/arm64), `just build windows` (windows/amd64), `just build all`. Packaging: `just pkg all` (see [justfile](justfile)).
+Builds `sshush`, `sshushd` and `sshush-sign` for the machine you are on, into `build/<os>-<arch>/` (e.g. `build/darwin-arm64/`). From the repo, run e.g. `./build/darwin-arm64/sshush` or install the artifacts the same way you do other static binaries. Other targets: `just build linux` (linux/amd64), `just build darwin` (darwin/arm64), `just build windows` (windows/amd64), `just build windows-arm64`, `just build all`. Packaging: `just pkg all` (see [justfile](justfile)).

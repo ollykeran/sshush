@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: ollykeran.sshush
+PackageVersion: @VERSION@
+MinimumOSVersion: 10.0.19041.0
+InstallerType: wix
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+Commands:
+- sshush
+# Windows Installer's version is not the release's; see scripts/msi.sh.
+AppsAndFeaturesEntries:
+- DisplayName: sshush
+  Publisher: ollykeran
+  DisplayVersion: @MSI_VERSION@
+  UpgradeCode: '{6B0C5F0E-2B7C-4E39-9B57-0D3B6E5C7A41}'
+Installers:
+- Architecture: x64
+  Scope: user
+  InstallerUrl: @BASE_URL@/sshush-@VERSION@-windows-amd64.msi
+  InstallerSha256: @MSI_SHA256_X64@
+  ProductCode: '@PRODUCT_CODE_X64@'
+- Architecture: x64
+  Scope: machine
+  InstallerUrl: @BASE_URL@/sshush-@VERSION@-windows-amd64.msi
+  InstallerSha256: @MSI_SHA256_X64@
+  ProductCode: '@PRODUCT_CODE_X64@'
+  InstallerSwitches:
+    Custom: ALLUSERS=1
+  ElevationRequirement: elevatesSelf
+- Architecture: arm64
+  Scope: user
+  InstallerUrl: @BASE_URL@/sshush-@VERSION@-windows-arm64.msi
+  InstallerSha256: @MSI_SHA256_ARM64@
+  ProductCode: '@PRODUCT_CODE_ARM64@'
+- Architecture: arm64
+  Scope: machine
+  InstallerUrl: @BASE_URL@/sshush-@VERSION@-windows-arm64.msi
+  InstallerSha256: @MSI_SHA256_ARM64@
+  ProductCode: '@PRODUCT_CODE_ARM64@'
+  InstallerSwitches:
+    Custom: ALLUSERS=1
+  ElevationRequirement: elevatesSelf
+ManifestType: installer
+ManifestVersion: 1.6.0

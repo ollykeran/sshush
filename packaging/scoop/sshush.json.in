@@ -1,0 +1,39 @@
+{
+    "version": "@VERSION@",
+    "description": "SSH agent for OpenSSH, PuTTY, Git Bash and WSL, with a tray, a TUI and an optional encrypted key vault",
+    "homepage": "https://github.com/ollykeran/sshush",
+    "license": "GPL-3.0-only",
+    "architecture": {
+        "64bit": {
+            "url": "@BASE_URL@/sshush-@VERSION@-windows-amd64.zip",
+            "hash": "@ZIP_SHA256_X64@"
+        },
+        "arm64": {
+            "url": "@BASE_URL@/sshush-@VERSION@-windows-arm64.zip",
+            "hash": "@ZIP_SHA256_ARM64@"
+        }
+    },
+    "env_add_path": ".",
+    "shortcuts": [
+        ["sshush-tray.exe", "sshush"]
+    ],
+    "pre_uninstall": "Start-Process \"$dir\\sshush-tray.exe\" -ArgumentList '--quit' -Wait",
+    "notes": [
+        "Before an update, close sshush with: sshush-tray --quit",
+        "Your config and vault are in ~\\.config\\sshush, and stay there when this is uninstalled."
+    ],
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/ollykeran/sshush/releases/download/v$version/sshush-$version-windows-amd64.zip"
+            },
+            "arm64": {
+                "url": "https://github.com/ollykeran/sshush/releases/download/v$version/sshush-$version-windows-arm64.zip"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/checksums.txt"
+        }
+    }
+}
