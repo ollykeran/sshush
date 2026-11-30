@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/ollykeran/sshush/internal/vaultops"
 )
@@ -145,5 +146,69 @@ func TestVaultLeadsToApproval(t *testing.T) {
 	if got := checkedTab(d); got != idMainTabActivity || d.focus() != idActAsk {
 		t.Errorf("tab %d, focus on %d", got, d.focus())
 	}
+	done()
+}
+
+// The log panel opens beside the main window, goes with it, and stays where
+// the user puts it.
+func TestPanelBesideMain(t *testing.T) {
+	setPanelWanted(false)
+	t.Cleanup(func() { setPanelWanted(false) })
+	d, done := openTabs(t)
+	var p *logPanel
+	show := func(on bool) {
+		t.Helper()
+		if (activeMain.panel != nil) != on {
+			d.click(idMainLogPanel)
+		}
+		if p = activeMain.panel; (p != nil) != on {
+			t.Fatal("the panel does not do as it is told")
+		}
+	}
+	beside := func(when string) {
+		t.Helper()
+		m, f := frameOf(d.hwnd), frameOf(p.hwnd)
+		if f.left != m.right || f.top != m.top || f.bottom != m.bottom {
+			t.Errorf("%s: the panel is at %+v, the window at %+v", when, f, m)
+		}
+	}
+	var work [4]int32
+	user32.NewProc("SystemParametersInfoW").Call(0x30, 0, uintptr(unsafe.Pointer(&work)), 0) // SPI_GETWORKAREA
+	show(true)
+	beside("at first")
+	show(false)
+	// Against the screen's right edge, and maximized, there is no room.
+	m := frameOf(d.hwnd)
+	placeFrame(d.hwnd, rect{int(work[2]) - (m.right - m.left), m.top, int(work[2]), m.bottom})
+	show(true)
+	beside("at the edge")
+	show(false)
+	procShowWindow.Call(d.hwnd, swMaximize)
+	show(true)
+	beside("maximized")
+	if f := frameOf(p.hwnd); f.right > int(work[2]) {
+		t.Errorf("off the screen, whose right is %d: %+v", work[2], f)
+	}
+
+	m = frameOf(d.hwnd)
+	placeFrame(d.hwnd, rect{m.left, m.top + 5, m.right, m.bottom + 5})
+	beside("after the window moved")
+
+	d.send(p.hwnd, wmExitSizeMove, 0, 0)
+	if p.free {
+		t.Error("a click on its title bar lets go of it")
+	}
+	f := frameOf(p.hwnd)
+	put := rect{f.left - 60, f.top + 20, f.right - 40, f.bottom - 30}
+	placeFrame(p.hwnd, put)
+	d.send(p.hwnd, wmExitSizeMove, 0, 0)
+	placeFrame(d.hwnd, m)
+	if got := frameOf(p.hwnd); got != put {
+		t.Errorf("put at %+v, it is at %+v", put, got)
+	}
+	show(false)
+	show(true)
+	beside("shown again")
+	show(false)
 	done()
 }

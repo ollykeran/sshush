@@ -672,6 +672,29 @@ func (w *mainWindow) command(id uint16) bool {
 	return true
 }
 
+// windowIcons are the program's icon at the sizes a window shows, loaded once
+// and kept: a window that closes does not free its own.
+var windowIcons = sync.OnceValue(func() map[uintptr]uintptr {
+	icons := map[uintptr]uintptr{}
+	var module windows.Handle
+	_ = windows.GetModuleHandleEx(0, nil, &module)
+	for _, size := range []struct{ which, metric uintptr }{{iconBig, smCxIcon}, {iconSmall, smCxSmIcon}} {
+		px, _, _ := procGetSystemMetrics.Call(size.metric)
+		// go-winres embeds the program's icon as resource 1.
+		if icon, _, _ := procLoadImageW.Call(uintptr(module), 1, imageIcon, px, px, 0); icon != 0 {
+			icons[size.which] = icon
+		}
+	}
+	return icons
+})
+
+// setWindowIcons gives a window the program's icon.
+func setWindowIcons(hwnd uintptr) {
+	for which, icon := range windowIcons() {
+		procSendMessageW.Call(hwnd, wmSetIcon, which, icon)
+	}
+}
+
 // init sets the window's icon, fonts, the list's columns, the settings, and
 // its size: where it was last closed, else a comfortable default.
 func (w *mainWindow) init() {
@@ -685,15 +708,7 @@ func (w *mainWindow) init() {
 	procSendMessageW.Call(control(w.hwnd, idMainFp), wmSetFont, w.ui.monoFont(), 0)
 	procSendMessageW.Call(control(w.hwnd, idMainPub), wmSetFont, w.ui.monoFont(), 0)
 
-	var module windows.Handle
-	_ = windows.GetModuleHandleEx(0, nil, &module)
-	for _, size := range []struct{ which, metric uintptr }{{iconBig, smCxIcon}, {iconSmall, smCxSmIcon}} {
-		px, _, _ := procGetSystemMetrics.Call(size.metric)
-		// go-winres embeds the program's icon as resource 1.
-		if icon, _, _ := procLoadImageW.Call(uintptr(module), 1, imageIcon, px, px, 0); icon != 0 {
-			procSendMessageW.Call(w.hwnd, wmSetIcon, size.which, icon)
-		}
-	}
+	setWindowIcons(w.hwnd)
 
 	list := control(w.hwnd, idMainList)
 	style := uintptr(lvsExFullRowSelect | lvsExDoubleBuffer)

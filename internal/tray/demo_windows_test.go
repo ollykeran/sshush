@@ -264,6 +264,15 @@ func (d *demo) extra(t *testing.T, out string) {
 	shoot(t, w.hwnd, file("keys-error"))
 	done()
 
+	// The log panel, and the main window with it.
+	w, done = d.openMain(t, d.tray(), 0, 0)
+	w.click(idMainLogPanel)
+	time.Sleep(700 * time.Millisecond)
+	shoot(t, w.hwnd, file("log-main"))
+	shoot(t, activeMain.panel.hwnd, file("log-panel"))
+	w.click(idMainLogPanel)
+	done()
+
 	// A key that is not loaded, then that key selected. Loaded keys come first.
 	s, err := agent.Open(d.pipe)
 	if err != nil {

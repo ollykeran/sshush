@@ -116,22 +116,31 @@ func panelText(events []agent.Event, cleared time.Time) (text string, last int) 
 // rect is a rectangle on the screen.
 type rect struct{ left, top, right, bottom int }
 
-// panelPlace docks a panel width wide to main, on a screen whose usable part
-// is work: at its right, else its left, else over its right edge, as beside a
-// maximized window there is no room. It never leaves the screen.
-func panelPlace(main, work rect, width int) rect {
-	width = min(width, work.right-work.left)
-	r := rect{top: max(main.top, work.top), bottom: min(main.bottom, work.bottom)}
-	switch {
-	case main.right >= work.left && main.right+width <= work.right:
-		r.left = main.right
-	case main.left <= work.right && main.left-width >= work.left:
-		r.left = main.left - width
-	default:
-		r.left = max(min(main.right, work.right)-width, work.left)
+// panelBeside is a panel width wide at main's right, as high as it.
+func panelBeside(main rect, width int) rect {
+	return rect{main.right, main.top, main.right + width, main.bottom}
+}
+
+// panelRoom makes room at main's right for a panel width wide, on a screen
+// whose usable part is work, and returns where main goes and the panel's
+// width. Main moves left; when that is not enough the panel narrows, down to
+// minPanel, and then main does, down to minMain. Where both fit already, main
+// stays as it is.
+func panelRoom(main, work rect, width, minMain, minPanel int) (rect, int) {
+	across := work.right - work.left
+	mw, h := main.right-main.left, main.bottom-main.top
+	width = min(width, max(across-mw, min(width, minPanel)))
+	mw = min(mw, max(across-width, min(mw, minMain)))
+	if main.left < work.left || main.left+mw+width > work.right {
+		main.left = max(min(main.left, work.right-width-mw), work.left)
 	}
-	r.right = r.left + width
-	return r
+	main.right = main.left + mw
+	if main.top < work.top || main.bottom > work.bottom {
+		h = min(h, work.bottom-work.top)
+		main.top = max(min(main.top, work.bottom-h), work.top)
+	}
+	main.bottom = main.top + h
+	return main, width
 }
 
 // panelLayout places the panel's controls in a cw by ch client area.
