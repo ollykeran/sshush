@@ -127,7 +127,7 @@ const (
 	tpmRightButton      = 0x0002
 	tpmReturnCmd        = 0x0100
 	swpNoZOrderActivate = 0x0004 | 0x0010 // NOZORDER, NOACTIVATE
-	defaultClientW      = 900             // the first open, at 96 DPI
+	defaultClientW      = 940             // the first open, at 96 DPI: a fingerprint fits
 	defaultClientH      = 600
 	placementValue      = "MainWindow"
 	windowPlacementSize = 44 // sizeof(WINDOWPLACEMENT)
@@ -643,6 +643,9 @@ func (w *mainWindow) command(id uint16) bool {
 		w.toggleConfirm()
 	case idMenuNotify:
 		w.toggleNotify()
+	case idVaultAsk:
+		w.selectPage(pageActivity)
+		procSendMessageW.Call(w.hwnd, wmNextDlgCtl, control(w.hwnd, idActAsk), 1)
 	case idVaultOpenFolder:
 		w.showVaultInExplorer()
 	case idMainOpenFrom:
@@ -1159,6 +1162,7 @@ func (w *mainWindow) selectPage(page int) {
 		w.loadHosts() // ssh may have added to it since
 	case page == pageVault:
 		w.showAutoLock() // the file may have changed since
+		w.showApproval()
 		if !w.busy {
 			w.run("", nil)
 		}
@@ -1234,7 +1238,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainAudit, idMainRefresh,
 		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idSetWSL, idSetMore,
 		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsRefresh, idHostsRemove, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
-		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
+		idMainRestart, idVaultPasswd, idVaultRecovery, idVaultAsk, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
 		content := textWidth(w.hwnd, windowText(control(w.hwnd, int(id))))
 		if id == idMainLock {

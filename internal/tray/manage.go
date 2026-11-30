@@ -100,6 +100,10 @@ const (
 	idVaultHello
 	idVaultSignIn
 	idVaultHelloCaption
+	// Approval, in the Security group: where its settings are.
+	idVaultAskTitle
+	idVaultAskCaption
+	idVaultAsk
 	// The Vault page's facts take two IDs each, from here on; see
 	// vaultRowLabel. Nothing may follow this in the list.
 	idVaultRows
@@ -300,6 +304,9 @@ func mainTemplate() []uint16 {
 		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idVaultHello, class: classButton, text: helloLabel},
 		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idVaultSignIn, class: classButton, text: "Unlock automatically when I sign in"},
 		hiddenLabel(idVaultHelloCaption, ssEndEllipsis, ""),
+		hiddenLabel(idVaultAskTitle, ssEndEllipsis, "Approval"),
+		hiddenLabel(idVaultAskCaption, ssEndEllipsis, ""),
+		hiddenBtn(idVaultAsk, "Open Activity"),
 		// Auto-lock.
 		hiddenLabel(idAutoLockTitle, ssEndEllipsis, "Auto-lock"),
 		hiddenLabel(idAutoLockCaption, ssEndEllipsis, ""),

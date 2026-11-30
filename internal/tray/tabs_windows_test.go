@@ -133,3 +133,17 @@ func TestTabsChangeTheStatus(t *testing.T) {
 	}
 	done()
 }
+
+func TestVaultLeadsToApproval(t *testing.T) {
+	d, done := openTabs(t)
+	d.click(idMainTabVault)
+	checkedTab(d)
+	if got := d.text(idVaultAskCaption); got != approvalCaption("") {
+		t.Errorf("says %q", got)
+	}
+	d.click(idVaultAsk)
+	if got := checkedTab(d); got != idMainTabActivity || d.focus() != idActAsk {
+		t.Errorf("tab %d, focus on %d", got, d.focus())
+	}
+	done()
+}

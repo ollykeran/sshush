@@ -105,17 +105,17 @@ func vaultOf(s MainState) VaultView {
 // vaultCaptions is the secondary line of each of the Vault page's cards.
 func vaultCaptions(s MainState) map[uint16]string {
 	c := map[uint16]string{
-		idVaultPasswdCaption:   "Change the passphrase that unlocks the vault.",
-		idVaultRecoveryCaption: "Replace the 24 words that unlock the vault if you forget the passphrase.",
+		idVaultPasswdCaption:   "What unlocks the vault.",
+		idVaultRecoveryCaption: "24 words that unlock it too.",
 		idVaultFileCaption:     "Save a copy of the vault, or use one from another PC.",
 		idAutoLockCaption:      "When the agent takes the vault's keys out of memory by itself.",
 	}
 	if s.hasVault() {
 		switch s.Listed.Recovery {
 		case vaultops.RecoveryOn:
-			c[idVaultRecoveryCaption] = "Set up. A new phrase replaces the old one."
+			c[idVaultRecoveryCaption] = "Set up. A new one replaces it."
 		case vaultops.RecoveryOff:
-			c[idVaultRecoveryCaption] = "Not set up: only the passphrase unlocks the vault."
+			c[idVaultRecoveryCaption] = "Not set up: passphrase only."
 		}
 	} else {
 		c[idVaultPasswdCaption] = "Create the vault first."
@@ -204,11 +204,11 @@ func keysLabel(l vaultops.ListResult) string {
 func recoveryLabel(r vaultops.RecoveryState) string {
 	switch r {
 	case vaultops.RecoveryOn:
-		return "Set up: the phrase can unlock the vault"
+		return "Set up"
 	case vaultops.RecoveryOff:
-		return "Not set up: only the passphrase unlocks the vault"
+		return "Not set up"
 	}
-	return "Unknown: the agent does not say"
+	return "Unknown"
 }
 
 // byteSize is n bytes as Explorer would put it.

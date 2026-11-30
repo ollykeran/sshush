@@ -40,7 +40,7 @@ func TestVaultOf(t *testing.T) {
 		"Last changed":    "1 Mar 2026, 09:30",
 		"Created":         "1 Mar 2026, 09:30",
 		"Keys":            "2 keys, 1 loaded",
-		"Recovery phrase": "Set up: the phrase can unlock the vault",
+		"Recovery phrase": "Set up",
 	}
 	for label, value := range want {
 		if got, ok := rowValue(v, label); !ok || got != value {

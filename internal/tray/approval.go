@@ -266,6 +266,17 @@ var approvalModes = []struct{ mode, label string }{
 	{approval.ModeEveryUse, "Every time"},
 }
 
+// approvalCaption says what the mode means, on the Vault page.
+func approvalCaption(mode string) string {
+	switch mode {
+	case approval.ModeNewApp:
+		return "Asks about each new program."
+	case approval.ModeEveryUse:
+		return "Asks every time a key is used."
+	}
+	return "Never asks before a key is used."
+}
+
 func approvalModeIndex(mode string) int {
 	for i, m := range approvalModes {
 		if m.mode == mode {

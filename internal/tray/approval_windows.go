@@ -261,6 +261,7 @@ func (w *mainWindow) showApproval() {
 	}
 	procSendMessageW.Call(control(w.hwnd, idActAsk), cbSetCurSel, uintptr(approvalModeIndex(s.ApprovalMode)), 0)
 	procSendMessageW.Call(control(w.hwnd, idActAskHello), bmSetCheck, boolArg(s.ApprovalHello), 0)
+	setText(control(w.hwnd, idVaultAskCaption), approvalCaption(s.ApprovalMode))
 }
 
 // approvalChanged saves what the controls say. The agent reads it as it starts.

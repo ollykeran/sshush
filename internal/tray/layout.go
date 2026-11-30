@@ -57,8 +57,9 @@ const (
 	lyCertMaxLine = 8
 	lyProfileW    = 150
 	lyComboW      = 132
-	lyBodyMinH    = 426
-	lyRowH        = 24 // one of the Vault page's facts
+	lyBodyMinH    = 440
+	lyPathListH   = 160 // the tallest of the Settings page's lists
+	lyRowH        = 24  // one of the Vault page's facts
 	lyRowLabelW   = 120
 	lyHeaderH     = 20  // a section's header on a card page
 	lyCardH       = 38  // a card: a title over a secondary line
@@ -68,7 +69,7 @@ const (
 )
 
 // vaultCardButtons are the Vault page's card buttons, which share one width.
-var vaultCardButtons = []uint16{idVaultPasswd, idVaultRecovery, idVaultBackup, idVaultImport}
+var vaultCardButtons = []uint16{idVaultPasswd, idVaultRecovery, idVaultBackup, idVaultImport, idVaultAsk}
 
 // autoLockControls are the Vault page's Auto-lock settings.
 var autoLockControls = []uint16{idAutoLockTitle, idAutoLockCaption, idAutoLockSession, idAutoLockSleep, idAutoLockIdleLabel, idAutoLockIdle}
@@ -78,7 +79,8 @@ var helloControls = []uint16{idVaultHello, idVaultSignIn, idVaultHelloCaption}
 
 // vaultPage holds every control on the Vault page.
 var vaultPage = func() map[uint16]bool {
-	m := map[uint16]bool{idVaultTitle: true, idVaultSub: true, idMainCreateVault: true, idVaultOpenFolder: true, idVaultCopyPath: true}
+	m := map[uint16]bool{idVaultTitle: true, idVaultSub: true, idMainCreateVault: true, idVaultOpenFolder: true, idVaultCopyPath: true,
+		idVaultAskTitle: true, idVaultAskCaption: true, idVaultAsk: true}
 	for _, id := range helloControls {
 		m[id] = true
 	}
@@ -118,7 +120,7 @@ var sectionHeaders = []uint16{idVaultSecHeader, idAutoLockTitle, idVaultFileHead
 // explanations.
 var secondaryLabels = map[uint16]bool{
 	idVaultPasswdCaption: true, idVaultRecoveryCaption: true, idVaultFileCaption: true,
-	idVaultHelloCaption: true, idAutoLockCaption: true, idSetTypeCaption: true, idSetSocketCaption: true, idSetVaultCaption: true,
+	idVaultHelloCaption: true, idVaultAskCaption: true, idAutoLockCaption: true, idSetTypeCaption: true, idSetSocketCaption: true, idSetVaultCaption: true,
 	idSetKeysCaption: true, idSetDirsCaption: true, idSetPageantCaption: true,
 	idSetCygwinCaption: true, idSetCardsCaption: true, idHostsCaption: true,
 }
@@ -427,6 +429,7 @@ func vaultLayout(out map[uint16]box, body box, m layoutMetrics) {
 		k.y += s(24)
 	}
 	k.line(idVaultHelloCaption)
+	k.card(idVaultAskTitle, idVaultAskCaption, bw, idVaultAsk)
 
 	k.header(idAutoLockTitle, false)
 	k.line(idAutoLockCaption)
@@ -443,6 +446,10 @@ func vaultLayout(out map[uint16]box, body box, m layoutMetrics) {
 
 	k.header(idVaultFileHeader, false)
 	k.card(idVaultFileTitle, idVaultFileCaption, bw, idVaultBackup, idVaultImport)
+	// Beside two buttons there is no room for what they do: it goes under them.
+	t := out[idVaultFileTitle]
+	out[idVaultFileTitle] = box{t.x, out[idVaultBackup].y + (btnH-t.h)/2, t.w, t.h}
+	k.line(idVaultFileCaption)
 }
 
 // settingsLayout places the Settings page in body: the agent, the vault and
@@ -485,11 +492,11 @@ func settingsLayout(out map[uint16]box, body box, m layoutMetrics) {
 	out[idMainTheme] = box{k.x + k.w - comboW, k.y + s(3), comboW, s(160)}
 	out[idMainThemeLabel] = box{k.x, k.y + s(3) + (s(lyFieldH)-s(lyLabelH))/2, max(k.w-comboW-gap, 0), s(lyLabelH)}
 	k.y += btnH
-	ww := min(k.nat(idSetWizard, 130), k.w)
-	out[idSetWizard] = box{k.x + k.w - ww, k.y, ww, s(24)}
-	lw2 := min(k.nat(idSetWSL, 60), max(k.w-ww-gap, 0))
-	out[idSetWSL] = box{max(k.x+k.w-ww-gap-lw2, k.x), k.y, lw2, s(24)}
-	out[idMainStartup] = box{k.x, k.y, max(k.w-ww-lw2-2*gap, 0), s(24)}
+	out[idMainStartup] = box{k.x, k.y, k.w, s(24)}
+	k.y += s(24) + s(4)
+	lw2 := min(k.nat(idSetWSL, 60), k.w/3)
+	out[idSetWSL] = box{k.x, k.y, lw2, s(24)}
+	out[idSetWizard] = box{k.x + lw2 + gap, k.y, min(k.nat(idSetWizard, 130), max(k.w-lw2-gap, 0)), s(24)}
 
 	// The right: two lists that share what height there is, and Save last.
 	rx := body.x + lw + s(lyMargin)
@@ -501,7 +508,7 @@ func settingsLayout(out map[uint16]box, body box, m layoutMetrics) {
 	out[idSetDiscard] = box{out[idSetSave].x - gap - dw, bottom - btnH, dw, btnH}
 	each := s(lyHeaderH) + s(lyLabelH) + s(4) + gap + btnH
 	logging := s(lySectionGap) + s(lyHeaderH) + s(lyFieldH) + s(4) + s(24)
-	listH := max((bottom-btnH-s(lyMargin)-body.y-s(lySectionGap)-logging-2*each)/2, s(40))
+	listH := min(max((bottom-btnH-s(lyMargin)-body.y-s(lySectionGap)-logging-2*each)/2, s(40)), s(lyPathListH))
 	r := &cardKit{out: out, m: m, x: rx, w: rw, y: body.y}
 	list := func(header, caption, lst, add, remove uint16, first bool) {
 		r.header(header, first)
