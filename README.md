@@ -57,6 +57,10 @@ More on [the tray](docs/windows.md#the-tray).
 
 ![TUI demo](demos/tui-basics.gif)
 
+**Vault:** keys encrypted in one file, locked and unlocked with one passphrase
+
+![Vault demo](demos/vault.gif)
+
 ## Quick Start
 
 ```sh

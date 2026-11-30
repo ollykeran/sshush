@@ -1,11 +1,27 @@
 Output demos/tui-basics.gif
 Source demos/common.tape
+# About 150 columns, for every tab and the buttons beside them.
+Set Width 1920
+Set Height 1080
 
 Require sshush
+
+Hide
+Type "cd; clear"
+Enter
+Sleep 500ms
+Show
 
 Type "eval $(sshush)"
 Enter
 Sleep 1500ms
+
+# Uses a key, so that the Activity tab has something to show.
+Hide
+Type "sshush selftest; clear"
+Enter
+Sleep 3s
+Show
 
 Type "sshush tui"
 Enter

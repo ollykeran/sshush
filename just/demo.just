@@ -9,13 +9,17 @@ demo tape="all": (build "dev")
     fi
     host_os="$(go env GOOS)"
     host_arch="$(go env GOARCH)"
-    export PATH="$(pwd)/{{ build_dir }}/${host_os}-${host_arch}:$PATH"
+    bin="$(pwd)/{{ build_dir }}/${host_os}-${host_arch}"
     record() {
         # Capture before eval: eval "$(demos/fixture.sh)" takes eval's status, so a
         # fixture that failed would go unnoticed and vhs would record without it.
         local fixture
         fixture="$(demos/fixture.sh)"
         eval "$fixture"
+        # The log names the program that asked: not by a path on this machine.
+        mkdir -p "$HOME/.local/bin"
+        cp "$bin/sshush" "$bin/sshushd" "$HOME/.local/bin/"
+        export PATH="$HOME/.local/bin:$PATH"
         vhs "demos/$1.tape"
     }
     case "{{ tape }}" in

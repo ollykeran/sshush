@@ -5,7 +5,7 @@ Require sshush
 
 # The fixture's other config: an agent that serves a vault.
 Hide
-Type "cp ~/.config/sshush/vault-config.toml ~/.config/sshush/config.toml; clear"
+Type "cp ~/.config/sshush/vault-config.toml ~/.config/sshush/config.toml; cd; clear"
 Enter
 Sleep 500ms
 Show
@@ -56,7 +56,7 @@ Type "correct-horse-battery"
 Enter
 Sleep 2s
 
-Type "sshush vault list"
+Type "sshush list -v"
 Enter
 Sleep 2s
 

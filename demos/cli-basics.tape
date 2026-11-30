@@ -3,6 +3,12 @@ Source demos/common.tape
 
 Require sshush
 
+Hide
+Type "cd; clear"
+Enter
+Sleep 500ms
+Show
+
 Type "eval $(sshush)"
 Enter
 Sleep 1500ms
