@@ -212,15 +212,23 @@ var mainWindowOpen atomic.Bool
 // mainWindow is the open window's state. Fields other than mu and result
 // belong to the window's thread.
 type mainWindow struct {
-	names     *accNames
-	wanted    int  // the page of the tab last clicked
-	leaving   bool // whether to leave the Settings page is being asked
-	t         *tray
-	hwnd      uintptr
-	state     MainState
-	rows      []vaultops.IdentityView // what the list shows, in list order
-	detail    DetailView
-	busy      bool
+	names   *accNames
+	wanted  int  // the page of the tab last clicked
+	leaving bool // whether to leave the Settings page is being asked
+	t       *tray
+	hwnd    uintptr
+	state   MainState
+	rows    []vaultops.IdentityView // what the list shows, in list order
+	detail  DetailView
+	// busy is set while something the user asked for runs: nothing else can
+	// be asked for. A refresh nobody asked for sets only probing, so that it
+	// takes nothing from under the user's hands.
+	busy, probing bool
+	// next is what was asked for while probing, and stale a refresh asked for
+	// while one could not be had. Either starts when the window is free.
+	next      *asked
+	stale     bool
+	filling   bool // the list's rows are being replaced, by us
 	statusErr bool
 	tone      Tone // the header's colour
 	// restartPending is set when settings the agent reads at start were
@@ -271,6 +279,13 @@ type opResult struct {
 	// background marks a refresh nobody asked for, after the agent changed:
 	// it leaves the last action's message unless the agent's state moved on.
 	background bool
+}
+
+// asked is an operation the user asked for, and what they were looking at.
+type asked struct {
+	op    func() opResult
+	key   string // the key then selected
+	agent string // what the agent then was
 }
 
 // The main window's pages.
@@ -451,7 +466,7 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		case nmCustomDraw:
 			return w.customDraw(hwnd, lParam)
 		case lvnItemChanged:
-			if !w.busy {
+			if !w.busy && !w.filling {
 				w.updateButtons()
 			}
 		case lvnKeyDown:
@@ -525,9 +540,7 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return 1
 
 	case wmMainRefresh:
-		if !w.busy {
-			w.run("", nil)
-		}
+		w.run("", nil)
 		return 1
 
 	case wmMainActivity:
@@ -791,8 +804,17 @@ func (w *mainWindow) restorePlacement() bool {
 
 // run marks the window busy, shows working, and runs op, then probes the
 // agent, on another goroutine. A nil op only probes. finish takes the result.
+// With neither it is a refresh nobody asked for, which leaves the window free;
+// what is asked for meanwhile runs after it.
 func (w *mainWindow) run(working string, op func() opResult) {
-	if w.busy {
+	background := op == nil && working == ""
+	if w.busy || background && w.probing {
+		w.stale = w.stale || background
+		return
+	}
+	if background {
+		w.probing = true
+		w.start(nil, true)
 		return
 	}
 	w.busy = true
@@ -800,13 +822,23 @@ func (w *mainWindow) run(working string, op func() opResult) {
 		w.setStatus(working, false)
 	}
 	w.updateButtons()
+	if w.probing {
+		w.next = &asked{op: op, key: w.selectedFp(), agent: w.agentLine()}
+		return
+	}
+	w.start(op, false)
+}
+
+// start runs op and then probes the agent, on another goroutine.
+func (w *mainWindow) start(op func() opResult, background bool) {
 	hwnd, t := w.hwnd, w.t
 	go func() {
-		res := opResult{background: op == nil && working == ""}
+		res := opResult{}
 		if op != nil {
 			res = op()
 			t.refresh() // the tray shows the change too
 		}
+		res.background = background
 		// Read now, not before op: switching what the agent serves changes it.
 		res.state = ProbeMain(t.environment())
 		w.mu.Lock()
@@ -814,6 +846,32 @@ func (w *mainWindow) run(working string, op func() opResult) {
 		w.mu.Unlock()
 		procPostMessageW.Call(hwnd, wmMainDone, 0, 0)
 	}()
+}
+
+// startNext runs what was asked for while the agent was being looked at,
+// unless what it was asked of is not there any more.
+func (w *mainWindow) startNext() {
+	n := w.next
+	w.next = nil
+	if n.op != nil && (n.key != w.selectedFp() || n.agent != w.agentLine()) {
+		w.start(func() opResult {
+			return opResult{err: errors.New("the agent or its keys changed just then, so nothing was done; try again")}
+		}, false)
+		return
+	}
+	w.start(n.op, false)
+}
+
+// selectedFp is the selected key's fingerprint, or "".
+func (w *mainWindow) selectedFp() string {
+	if sel := w.selected(); sel != nil {
+		return sel.Fingerprint
+	}
+	return ""
+}
+
+func (w *mainWindow) agentLine() string {
+	return agentLine(w.state.Reachable, w.state.Managed, w.state.Backend)
 }
 
 // done is the opResult of an operation that did what it says, or failed.
@@ -833,22 +891,22 @@ func (w *mainWindow) finish() {
 	if res == nil {
 		return
 	}
-	keep := ""
-	if sel := w.selected(); sel != nil {
-		keep = sel.Fingerprint
-	}
-	before := agentLine(w.state.Reachable, w.state.Managed, w.state.Backend)
+	keep, before := w.selectedFp(), w.agentLine()
 	w.state = res.state
 	if w.state.Meta != nil {
 		w.t.setMarks(w.state.Meta)
 	}
 	w.fillProfiles()
 	w.fill(keep)
-	w.busy = false
+	if res.background {
+		w.probing = false
+	} else {
+		w.busy = false
+	}
 	tone, icon := headerOf(w.state)
 	w.tone = tone
 	procSendMessageW.Call(control(w.hwnd, idMainStateIcon), stmSetIcon, w.ui.stateIcon(icon), 0)
-	setText(control(w.hwnd, idMainAgent), agentLine(w.state.Reachable, w.state.Managed, w.state.Backend))
+	setText(control(w.hwnd, idMainAgent), w.agentLine())
 	setText(control(w.hwnd, idMainSource), sourceLine(w.state))
 
 	if w.t.lockNeedsRestart.Swap(false) {
@@ -857,9 +915,14 @@ func (w *mainWindow) finish() {
 	if !w.state.Reachable {
 		w.restartPending = false // it starts with the settings as they are
 	}
+	if w.next != nil {
+		w.updateButtons()
+		w.startNext() // its status stays
+		return
+	}
 	text, isErr := w.status()
 	switch {
-	case res.background && !isErr && !w.statusErr && before == agentLine(w.state.Reachable, w.state.Managed, w.state.Backend):
+	case res.background && !isErr && !w.statusErr && before == w.agentLine():
 		text = windowText(control(w.hwnd, idMainStatus))
 	case res.err != nil:
 		text, isErr = oneLine(describeLine(res.err)), true
@@ -882,6 +945,10 @@ func (w *mainWindow) finish() {
 	if res.after != nil {
 		res.after()
 	}
+	if w.stale && !w.busy && !w.probing {
+		w.stale = false
+		w.run("", nil)
+	}
 	w.offerMerge()
 	if w.wizardDue {
 		w.wizardDue = false
@@ -892,6 +959,8 @@ func (w *mainWindow) finish() {
 // fill replaces the list's rows, selecting the key with fingerprint keep when
 // it is still there, else the first.
 func (w *mainWindow) fill(keep string) {
+	w.filling = true
+	defer func() { w.filling = false }()
 	list := control(w.hwnd, idMainList)
 	procSendMessageW.Call(list, lvmDeleteAllItems, 0, 0)
 	w.rows = filterRows(w.state, w.state.Rows(), w.filter())
