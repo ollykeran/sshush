@@ -108,9 +108,9 @@ func TestMainLayoutWrapsNarrowDetails(t *testing.T) {
 }
 
 func TestPublicKeyFieldGrowsWithTheKey(t *testing.T) {
-	short := mainLayout(1000, 700, layoutMetrics{dpi: 96, pubLines: 1})
-	long := mainLayout(1000, 700, layoutMetrics{dpi: 96, pubLines: 5})
-	huge := mainLayout(1000, 700, layoutMetrics{dpi: 96, pubLines: 50})
+	short := mainLayout(1000, 800, layoutMetrics{dpi: 96, pubLines: 1})
+	long := mainLayout(1000, 800, layoutMetrics{dpi: 96, pubLines: 5})
+	huge := mainLayout(1000, 800, layoutMetrics{dpi: 96, pubLines: 50})
 	if long[idMainPub].h <= short[idMainPub].h {
 		t.Error("a key that wraps to more lines does not get a taller field")
 	}

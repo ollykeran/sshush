@@ -129,7 +129,7 @@ var secondaryLabels = map[uint16]bool{
 
 // detailButtons are the selected key's actions, in reading order. Remove is
 // apart from the rest, at the far end, so it is not pressed for its neighbour.
-var detailButtons = []uint16{idKeyCopy, idMainLoad, idMainRename}
+var detailButtons = []uint16{idKeyCopy, idMainLoad, idMainRename, idKeyShare, idKeyMore}
 
 // scale converts px at 96 DPI to dpi, rounding to the nearest pixel.
 func scale(px, dpi int) int { return (px*dpi + 48) / 96 }

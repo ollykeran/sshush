@@ -667,14 +667,10 @@ func (w *mainWindow) command(id uint16) bool {
 		w.addSSHHost()
 	case idMainLogPanel, idLogShow:
 		w.setPanel(w.panel == nil)
-	case idMenuConfirm:
-		if sel := w.selected(); sel != nil {
-			w.setConfirm(!w.state.Policies[sel.Fingerprint].Confirm)
-		}
-	case idMenuNotify:
-		if sel := w.selected(); sel != nil {
-			w.setNotify(!w.t.notifyPolicy().Marked[sel.Fingerprint])
-		}
+	case idKeyShare:
+		w.fromMenu(func(k keyMenus) uint16 { return w.dropMenu(idKeyShare, k.share()) })
+	case idKeyMore:
+		w.fromMenu(func(k keyMenus) uint16 { return w.dropMenu(idKeyMore, k.more()) })
 	case idVaultAsk:
 		w.selectPage(pageActivity)
 		procSendMessageW.Call(w.hwnd, wmNextDlgCtl, control(w.hwnd, idActAsk), 1)
@@ -775,6 +771,8 @@ func (w *mainWindow) init() {
 	w.names.set(control(w.hwnd, idMainCopyFp), "Copy fingerprint")
 	w.names.set(control(w.hwnd, idMainCopyPub), "Copy public key")
 	w.names.set(control(w.hwnd, idKeyCopy), "Copy public key")
+	w.names.set(control(w.hwnd, idKeyShare), "Share key")
+	w.names.set(control(w.hwnd, idKeyMore), "More about the key")
 	w.initDetails()
 	w.wizardDue = wizardDue()
 	procDragAcceptFiles.Call(w.hwnd, 1)
@@ -1085,6 +1083,8 @@ func (w *mainWindow) updateButtons() {
 	enable(idMainCopyFp, a.Copy)
 	enable(idMainCopyPub, a.Copy)
 	enable(idKeyCopy, a.Copy)
+	enable(idKeyShare, canGive(w.state, w.selected()) && !w.busy)
+	enable(idKeyMore, w.selected() != nil)
 	enable(idMainAttachCert, a.AttachCert)
 	if a.UnlockKey {
 		setText(control(w.hwnd, idMainLoad), "Un&lock…")
@@ -1342,7 +1342,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	pad, iconW, minW := scale(buttonPad, w.ui.dpi), scale(glyphPixels+glyphGap, w.ui.dpi), scale(buttonMinWidth, w.ui.dpi)
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainAudit, idMainRefresh,
-		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idKeyCopy, idKeySave, idKeyTabDetails, idKeyTabData, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idSetWSL, idSetMore,
+		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idKeyCopy, idKeyShare, idKeyMore, idKeySave, idKeyTabDetails, idKeyTabData, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idSetWSL, idSetMore,
 		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsRefresh, idHostsRemove, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idVaultAsk, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
@@ -1455,92 +1455,6 @@ func (w *mainWindow) listKey(vk uint16) {
 		w.run("Asking the agent…", nil)
 	case vk == 'C' && int16(ctrl) < 0:
 		w.copyPublicKey()
-	}
-}
-
-// contextMenu shows the selected key's actions at the pointer, or for the
-// keyboard (pos -1) by the selected row.
-func (w *mainWindow) contextMenu(pos uintptr) {
-	sel := w.selected()
-	if sel == nil {
-		return
-	}
-	a := w.actions()
-	list := control(w.hwnd, idMainList)
-	var pt [2]int32
-	if int32(pos) == -1 {
-		r := [4]int32{lvirSelectBounds}
-		i, _, _ := procSendMessageW.Call(list, lvmGetNextItem, ^uintptr(0), lvniSelected)
-		procSendMessageW.Call(list, lvmGetItemRect, i, uintptr(unsafe.Pointer(&r)))
-		pt = [2]int32{r[0] + int32(scale(24, w.ui.dpi)), r[3]}
-		procClientToScreen.Call(list, uintptr(unsafe.Pointer(&pt)))
-	} else {
-		pt = [2]int32{int32(int16(pos)), int32(int16(pos >> 16))}
-	}
-
-	menu, _, _ := procCreatePopupMenu.Call()
-	if menu == 0 {
-		return
-	}
-	defer procDestroyMenu.Call(menu)
-	item := func(id uint16, text string, on bool) {
-		flags := uintptr(mfString)
-		if !on {
-			flags |= mfGrayed
-		}
-		p, _ := windows.UTF16PtrFromString(text)
-		procAppendMenuW.Call(menu, flags, uintptr(id), uintptr(unsafe.Pointer(p)))
-	}
-	sep := func() { procAppendMenuW.Call(menu, mfSeparator, 0, 0) }
-	item(idMainCopyPub, "Copy public key\tCtrl+C", a.Copy)
-	item(idMainCopyFp, "Copy fingerprint", a.Copy)
-	sep()
-	switch {
-	case a.UnlockKey:
-		item(idMainLoad, "Unlock with its passphrase…\tEnter", true)
-	case a.Unload:
-		item(idMainLoad, "Unload from the agent\tEnter", true)
-	default:
-		item(idMainLoad, "Load into the agent\tEnter", a.Load)
-	}
-	item(idMainAttachCert, "Attach certificate…", a.AttachCert)
-	item(idMainRename, "Rename…\tF2", a.Rename)
-	notify := "Notify when used"
-	if w.t.notifyPolicy().Marked[sel.Fingerprint] {
-		notify = "Stop notifying when used"
-	}
-	item(idMenuNotify, notify, sel.Fingerprint != "")
-	confirm := "Require approval for each use"
-	if w.state.Policies[sel.Fingerprint].Confirm {
-		confirm = "Stop requiring approval for each use"
-	}
-	item(idMenuConfirm, confirm, w.state.Policies != nil && sel.Fingerprint != "" && !w.busy)
-	sep()
-	give := canGive(w.state, sel) && !w.busy
-	item(idMenuDeploy, "Deploy to server…", give)
-	item(idMenuGitHub, "Add to GitHub…", give)
-	item(idMenuGitLab, "Add to GitLab…", give)
-	item(idMenuSigning, "Use for git signing…", give)
-	item(idMenuHosts, "Hosts…", give)
-	item(idMenuSSHHost, "Add to ssh config…", give)
-	sep()
-	work := keyWork(w.state, sel)
-	if w.state.showsVault() {
-		if work.Finish {
-			item(idMenuRotateFinish, "Remove the replaced key…", !w.busy)
-		} else {
-			item(idMenuRotate, "Replace with a new key…", work.Rotate && !w.busy)
-		}
-	}
-	sep()
-	item(idMenuExportPPK, "Export as PPK…", a.ExportPPK)
-	if w.state.showsVault() {
-		sep()
-		item(idMainRemove, "Remove from the vault…\tDel", a.Remove)
-	}
-	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmRightButton|tpmReturnCmd, uintptr(pt[0]), uintptr(pt[1]), 0, w.hwnd, 0)
-	if cmd != 0 {
-		w.command(uint16(cmd))
 	}
 }
 
