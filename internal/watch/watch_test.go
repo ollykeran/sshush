@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,11 +15,15 @@ import (
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
+// served numbers the pipes: Windows' clock is too coarse to, and two with one
+// name are one pipe.
+var served atomic.Int64
+
 // serve serves a keyring until ctx is done, with h unless it is nil, and
 // returns where.
 func serve(t *testing.T, ctx context.Context, h *agent.Hub) string {
 	t.Helper()
-	path := fmt.Sprintf(`\\.\pipe\sshush-watch-test-%d-%d`, os.Getpid(), time.Now().UnixNano())
+	path := fmt.Sprintf(`\\.\pipe\sshush-watch-test-%d-%d`, os.Getpid(), served.Add(1))
 	if goruntime.GOOS != "windows" {
 		dir, err := os.MkdirTemp("/tmp", "sshush-watch-") // t.TempDir's can be too long
 		if err != nil {
@@ -31,14 +36,18 @@ func serve(t *testing.T, ctx context.Context, h *agent.Hub) string {
 	if h != nil {
 		opts = append(opts, agent.WithHub(h))
 	}
-	ready := make(chan struct{})
+	ready, failed := make(chan struct{}), make(chan error, 1)
 	go func() {
 		kr := sshagent.NewKeyring().(sshagent.ExtendedAgent)
-		_ = agent.ListenAndHandle(ctx, path, func(conn net.Conn) {
+		failed <- agent.ListenAndHandle(ctx, path, func(conn net.Conn) {
 			agent.ServeClient(kr, conn, agent.ClientOf(conn), nil, opts...)
 		}, agent.WithReady(func() { close(ready) }))
 	}()
-	<-ready
+	select {
+	case <-ready:
+	case err := <-failed:
+		t.Fatalf("serve %s: %v", path, err)
+	}
 	return path
 }
 
