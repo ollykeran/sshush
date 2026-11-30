@@ -6,11 +6,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const (
-	mfChecked = 0x0008
-	mfPopup   = 0x0010
-)
-
 // osTrackMenu shows a menu and returns the command chosen, or 0. A variable
 // for tests: the menu takes over the thread until it closes.
 var osTrackMenu = func(menu uintptr, flags uint32, x, y int32, hwnd uintptr) uint16 {
@@ -18,7 +13,7 @@ var osTrackMenu = func(menu uintptr, flags uint32, x, y int32, hwnd uintptr) uin
 	return uint16(cmd)
 }
 
-// buildMenu makes a popup menu of items. Destroying it destroys its submenus.
+// buildMenu makes a popup menu of items.
 func buildMenu(items []menuItem) uintptr {
 	menu, _, _ := procCreatePopupMenu.Call()
 	if menu == 0 {
@@ -29,22 +24,12 @@ func buildMenu(items []menuItem) uintptr {
 			procAppendMenuW.Call(menu, mfSeparator, 0, 0)
 			continue
 		}
-		flags, id := uintptr(mfString), uintptr(it.id)
+		flags := uintptr(mfString)
 		if it.off {
 			flags |= mfGrayed
 		}
-		if it.checked {
-			flags |= mfChecked
-		}
-		if it.children != nil {
-			sub := buildMenu(it.children)
-			if sub == 0 {
-				continue
-			}
-			flags, id = flags|mfPopup, sub
-		}
 		p, _ := windows.UTF16PtrFromString(it.text)
-		procAppendMenuW.Call(menu, flags, id, uintptr(unsafe.Pointer(p)))
+		procAppendMenuW.Call(menu, flags, uintptr(it.id), uintptr(unsafe.Pointer(p)))
 	}
 	return menu
 }
@@ -67,31 +52,21 @@ func (w *mainWindow) dropMenu(id int, items []menuItem) uint16 {
 	return w.popUp(items, 0, r[0], r[3])
 }
 
-func (w *mainWindow) keyMenus() keyMenus {
-	k := keyMenus{state: w.state, sel: w.selected(), actions: w.actions(), busy: w.busy}
-	k.notify = k.sel != nil && w.t.notifyPolicy().Marked[k.sel.Fingerprint]
-	return k
-}
-
-// fromMenu has the user choose from a menu about the selected key, and does
-// it. The agent may be looked at while the menu is open: what was chosen is
-// then not done to another key, nor a check mark flipped that has changed.
-func (w *mainWindow) fromMenu(show func(keyMenus) uint16) {
-	k, fp := w.keyMenus(), w.selectedFp()
-	switch cmd := show(k); {
+// fromMenu has the user choose from the selected key's menu, and does it. The
+// agent may be looked at while the menu is open: what was chosen is then not
+// done to another key.
+func (w *mainWindow) fromMenu(show func([]menuItem) uint16) {
+	fp := w.selectedFp()
+	switch cmd := show(keyMenu(w.state, w.selected(), w.actions(), w.busy)); {
 	case cmd == 0:
 	case fp != w.selectedFp():
 		w.setStatus("The keys changed while the menu was open, so nothing was done. Try again.", true)
-	case cmd == idMenuConfirm:
-		w.setConfirm(!k.state.Policies[fp].Confirm)
-	case cmd == idMenuNotify:
-		w.setNotify(!k.notify)
 	default:
 		w.command(cmd)
 	}
 }
 
-// contextMenu shows the selected key's actions at the pointer, or for the
+// contextMenu shows the selected key's menu at the pointer, or for the
 // keyboard (pos -1) by the selected row.
 func (w *mainWindow) contextMenu(pos uintptr) {
 	if w.selected() == nil {
@@ -108,5 +83,5 @@ func (w *mainWindow) contextMenu(pos uintptr) {
 	} else {
 		pt = [2]int32{int32(int16(pos)), int32(int16(pos >> 16))}
 	}
-	w.fromMenu(func(k keyMenus) uint16 { return w.popUp(k.context(), tpmRightButton, pt[0], pt[1]) })
+	w.fromMenu(func(items []menuItem) uint16 { return w.popUp(items, tpmRightButton, pt[0], pt[1]) })
 }

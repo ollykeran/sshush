@@ -58,7 +58,6 @@ const (
 	idSetDiscard
 	// Not settings, so they are after them: see settingsCommand.
 	idSetWizard
-	idSetWSL
 )
 
 // agentTypeChoice is one of the Settings page's choices for [agent].type.

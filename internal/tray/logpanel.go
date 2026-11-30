@@ -18,15 +18,12 @@ import (
 
 // The panel's own item IDs, and those of its controls on the main window.
 const (
-	idPanelLevelLabel = 600 + iota
-	idPanelLevel
-	idPanelPause
+	idPanelPause = 600 + iota
 	idPanelClear
 	idPanelText
 
 	idLogLevelLabel
 	idLogLevel
-	idLogShow
 	idMainLogPanel
 )
 
@@ -144,9 +141,6 @@ func panelLayout(cw, ch, dpi int) map[uint16]box {
 	s := func(v int) int { return scale(v, dpi) }
 	m, gap, h := s(8), s(lyGap), s(lyFieldH)
 	out := map[uint16]box{}
-	label := func(y, h int) int { return y + (h-s(lyLabelH))/2 }
-	out[idPanelLevelLabel] = box{m, label(m, h), s(36), s(lyLabelH)}
-	out[idPanelLevel] = box{m + s(40), m, s(102), s(180)} // open, its list
 	x := cw - m - s(56)
 	out[idPanelClear] = box{x, m, s(56), h}
 	out[idPanelPause] = box{x - gap - s(58), m, s(58), h}
@@ -159,8 +153,6 @@ func panelLayout(cw, ch, dpi int) map[uint16]box {
 func panelTemplate() []uint16 {
 	const stop = wsChild | wsVisible | wsTabStop
 	items := []dlgItem{
-		{style: wsChild | wsVisible, id: idPanelLevelLabel, class: classStatic, text: "&Level"},
-		{style: stop | wsVScroll | cbsDropDownList, id: idPanelLevel, class: classComboBox},
 		{style: stop | bsAutoCheckbox, id: idPanelPause, class: classButton, text: "&Pause"},
 		{style: stop, id: idPanelClear, class: classButton, text: "&Clear"},
 		{style: stop | esReadOnly | esMultiline | esAutoVScroll | esAutoHScroll | wsVScroll | wsHScroll, exStyle: wsExClientEdge, id: idPanelText, class: classEdit},

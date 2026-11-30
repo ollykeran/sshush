@@ -50,7 +50,7 @@ sshush rotate --finish work
 
 offers to take it out of `authorized_keys` on each host, and asks before it takes it out of the vault. It signs in to the hosts with another key, or your password, so it cannot shut you out. Delete the key from your GitHub account yourself.
 
-Only a vault's keys can be replaced so. In the tray, under **More** for the key: **Replace with a new key…**, and later **Remove the replaced key…**.
+Only a vault's keys can be replaced so. In the tray, under **More…** for the key: **Replace with a new key…**, and later **Remove the replaced key…**.
 
 ## Profiles
 

@@ -97,7 +97,7 @@ func vaultOf(s MainState) VaultView {
 	if !s.Listed.Created.IsZero() {
 		v.Rows = append(v.Rows, VaultRow{"Created", whenLabel(s.Listed.Created)})
 	}
-	v.Rows = append(v.Rows, VaultRow{"Keys", keysLabel(s.Listed)}, VaultRow{"Recovery phrase", recoveryLabel(s.Listed.Recovery)})
+	v.Rows = append(v.Rows, VaultRow{"Keys", keysLabel(s.Listed)})
 	v.Rows = append(v.Rows, syncRows(s)...)
 	return v
 }
@@ -116,6 +116,8 @@ func vaultCaptions(s MainState) map[uint16]string {
 			c[idVaultRecoveryCaption] = "Set up. A new one replaces it."
 		case vaultops.RecoveryOff:
 			c[idVaultRecoveryCaption] = "Not set up: passphrase only."
+		default:
+			c[idVaultRecoveryCaption] = "Not known whether it is set up."
 		}
 	} else {
 		c[idVaultPasswdCaption] = "Create the vault first."
@@ -199,16 +201,6 @@ func keysLabel(l vaultops.ListResult) string {
 		}
 	}
 	return fmt.Sprintf("%s, %d loaded", text, loaded)
-}
-
-func recoveryLabel(r vaultops.RecoveryState) string {
-	switch r {
-	case vaultops.RecoveryOn:
-		return "Set up"
-	case vaultops.RecoveryOff:
-		return "Not set up"
-	}
-	return "Unknown"
 }
 
 // byteSize is n bytes as Explorer would put it.

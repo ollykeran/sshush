@@ -100,10 +100,6 @@ const (
 	idVaultHello
 	idVaultSignIn
 	idVaultHelloCaption
-	// Approval, in the Security group: where its settings are.
-	idVaultAskTitle
-	idVaultAskCaption
-	idVaultAsk
 	// The Vault page's facts take two IDs each, from here on; see
 	// vaultRowLabel. Nothing may follow this in the list.
 	idVaultRows
@@ -166,7 +162,6 @@ var buttonGlyphs = map[uint16]rune{
 	idMainCopyFp:      0xE8C8, // Copy
 	idMainCopyPub:     0xE8C8, // Copy
 	idKeyCopy:         0xE8C8, // Copy
-	idKeyShare:        0xE72D, // Share
 	idKeyMore:         0xE712, // More
 	idMainAttachCert:  0xEB95, // Certificate
 	idMainSelftest:    0xE9D9, // Diagnostic
@@ -267,7 +262,6 @@ func mainTemplate() []uint16 {
 		btn(idKeyCopy, "Copy key"),
 		btn(idMainLoad, "L&oad"),
 		btn(idMainRename, "Rena&me…"),
-		btn(idKeyShare, "Share…"),
 		btn(idKeyMore, "More…"),
 		btn(idMainRemove, "&Remove…"),
 		// Two views of the key, chosen as the pages are.
@@ -325,9 +319,6 @@ func mainTemplate() []uint16 {
 		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idVaultHello, class: classButton, text: helloLabel},
 		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idVaultSignIn, class: classButton, text: "Unlock automatically when I sign in"},
 		hiddenLabel(idVaultHelloCaption, ssEndEllipsis, ""),
-		hiddenLabel(idVaultAskTitle, ssEndEllipsis, "Approval"),
-		hiddenLabel(idVaultAskCaption, ssEndEllipsis, ""),
-		hiddenBtn(idVaultAsk, "Open Settings"),
 		// Auto-lock.
 		hiddenLabel(idAutoLockTitle, ssEndEllipsis, "Auto-lock"),
 		hiddenLabel(idAutoLockCaption, ssEndEllipsis, ""),
@@ -842,13 +833,6 @@ func detailOf(s MainState, sel *vaultops.IdentityView) DetailView {
 		parts = append(parts, "loaded in the agent")
 	case vaultops.LoadNo:
 		parts = append(parts, "not loaded")
-	}
-	if inVault {
-		if sel.Autoload {
-			parts = append(parts, "loads when the vault is unlocked")
-		} else {
-			parts = append(parts, "loads only when you ask")
-		}
 	}
 	if on := metaOf(s, sel).RetireOn; on != "" { // first, not to be cut off
 		parts = slices.Insert(parts, 0, "to be removed on "+on)

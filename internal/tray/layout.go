@@ -69,7 +69,7 @@ const (
 )
 
 // vaultCardButtons are the Vault page's card buttons, which share one width.
-var vaultCardButtons = []uint16{idVaultPasswd, idVaultRecovery, idVaultBackup, idVaultImport, idVaultAsk}
+var vaultCardButtons = []uint16{idVaultPasswd, idVaultRecovery, idVaultBackup, idVaultImport}
 
 // autoLockControls are the Vault page's Auto-lock settings.
 var autoLockControls = []uint16{idAutoLockTitle, idAutoLockCaption, idAutoLockSession, idAutoLockSleep, idAutoLockIdleLabel, idAutoLockIdle}
@@ -79,8 +79,7 @@ var helloControls = []uint16{idVaultHello, idVaultSignIn, idVaultHelloCaption}
 
 // vaultPage holds every control on the Vault page.
 var vaultPage = func() map[uint16]bool {
-	m := map[uint16]bool{idVaultTitle: true, idVaultSub: true, idMainCreateVault: true, idVaultOpenFolder: true, idVaultCopyPath: true,
-		idVaultAskTitle: true, idVaultAskCaption: true, idVaultAsk: true}
+	m := map[uint16]bool{idVaultTitle: true, idVaultSub: true, idMainCreateVault: true, idVaultOpenFolder: true, idVaultCopyPath: true}
 	for _, id := range helloControls {
 		m[id] = true
 	}
@@ -106,12 +105,12 @@ var sectionHeaders = []uint16{idVaultSecHeader, idAutoLockTitle, idVaultFileHead
 // explanations. The Settings page's are in settingsCaptionIDs.
 var secondaryLabels = map[uint16]bool{
 	idVaultPasswdCaption: true, idVaultRecoveryCaption: true, idVaultFileCaption: true,
-	idVaultHelloCaption: true, idVaultAskCaption: true, idAutoLockCaption: true, idKeyAskCaption: true, idHostsCaption: true,
+	idVaultHelloCaption: true, idAutoLockCaption: true, idKeyAskCaption: true, idHostsCaption: true,
 }
 
 // detailButtons are the selected key's actions, in reading order. Remove is
 // apart from the rest, at the far end, so it is not pressed for its neighbour.
-var detailButtons = []uint16{idKeyCopy, idMainLoad, idMainRename, idKeyShare, idKeyMore}
+var detailButtons = []uint16{idKeyCopy, idMainLoad, idMainRename, idKeyMore}
 
 // scale converts px at 96 DPI to dpi, rounding to the nearest pixel.
 func scale(px, dpi int) int { return (px*dpi + 48) / 96 }
@@ -444,7 +443,6 @@ func vaultLayout(out map[uint16]box, body box, m layoutMetrics) {
 		k.y += s(24)
 	}
 	k.line(idVaultHelloCaption)
-	k.card(idVaultAskTitle, idVaultAskCaption, bw, idVaultAsk)
 
 	k.header(idAutoLockTitle, false)
 	k.line(idAutoLockCaption)

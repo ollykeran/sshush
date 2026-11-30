@@ -42,16 +42,10 @@ func TestPanelLayout(t *testing.T) {
 	for _, dpi := range []int{96, 144, 192} {
 		boxes := panelLayout(scale(panelMinW-16, dpi), scale(300, dpi), dpi)
 		for a, x := range boxes {
-			if a == idPanelLevel {
-				x.h = scale(lyFieldH, dpi)
-			}
 			if x.x < 0 || x.x+x.w > scale(panelMinW-16, dpi) || x.y+x.h > scale(300, dpi) || x.w <= 0 || x.h <= 0 {
 				t.Errorf("dpi %d: %d at %+v is outside", dpi, a, x)
 			}
 			for b, y := range boxes {
-				if b == idPanelLevel {
-					y.h = scale(lyFieldH, dpi)
-				}
 				if a != b && overlaps(x, y) {
 					t.Errorf("dpi %d: %d and %d overlap", dpi, a, b)
 				}

@@ -41,7 +41,7 @@ const (
 
 // Controls the details pane has in both views, and in each.
 var (
-	paneControls    = []uint16{idKeyTabDetails, idKeyTabData, idKeyCopy, idMainLoad, idMainRename, idKeyShare, idKeyMore, idMainRemove}
+	paneControls    = []uint16{idKeyTabDetails, idKeyTabData, idKeyCopy, idMainLoad, idMainRename, idKeyMore, idMainRemove}
 	detailsControls = []uint16{idKeyAsk, idKeyAskCaption, idKeyNotify, idKeyAutoload, idKeyTagsLabel, idKeyTags,
 		idKeyExpiresLabel, idKeyExpires, idKeyError, idKeyNotesLabel, idKeyNotes, idKeySave}
 	dataControls = []uint16{idMainFpLabel, idMainFp, idMainCopyFp, idMainPubLabel, idMainPub, idMainCopyPub,

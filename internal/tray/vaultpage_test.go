@@ -36,11 +36,10 @@ func TestVaultOf(t *testing.T) {
 		t.Errorf("title %q path %q", v.Title, v.Path)
 	}
 	want := map[string]string{
-		"Size":            "2.0 KB",
-		"Last changed":    "1 Mar 2026, 09:30",
-		"Created":         "1 Mar 2026, 09:30",
-		"Keys":            "2 keys, 1 loaded",
-		"Recovery phrase": "Set up",
+		"Size":         "2.0 KB",
+		"Last changed": "1 Mar 2026, 09:30",
+		"Created":      "1 Mar 2026, 09:30",
+		"Keys":         "2 keys, 1 loaded",
 	}
 	for label, value := range want {
 		if got, ok := rowValue(v, label); !ok || got != value {
@@ -59,7 +58,7 @@ func TestVaultOf(t *testing.T) {
 			t.Errorf("sparse: unexpected %s row", label)
 		}
 	}
-	if got, _ := rowValue(v, "Recovery phrase"); !strings.HasPrefix(got, "Unknown") {
+	if got := v.Captions[idVaultRecoveryCaption]; got != "Not known whether it is set up." {
 		t.Errorf("sparse recovery: got %q", got)
 	}
 }

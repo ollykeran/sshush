@@ -87,7 +87,7 @@ sshush export FILE --format ppk -o NEW.ppk          # the private key, PuTTY .pp
 
 The private-key formats ask for a passphrase to protect the new file. Leave it empty, or pass `--no-passphrase`, to write it unencrypted. They need `-o` and never overwrite an existing file. A `.ppk` is written the way PuTTYgen writes it: AES-256-CBC with an Argon2id-derived key and an HMAC-SHA-256 MAC.
 
-In the tray, choose **Export as PPK…** under **More** for a key that has a file.
+In the tray, choose **Export as PPK…** under **More…** for a key that has a file.
 
 ## Importing from other agents
 

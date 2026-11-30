@@ -119,7 +119,6 @@ func (w *mainWindow) syncPanel() {
 		label = "Hide log"
 	}
 	setText(control(w.hwnd, idMainLogPanel), label)
-	procSendMessageW.Call(control(w.hwnd, idLogShow), bmSetCheck, boolArg(w.panel != nil), 0)
 }
 
 // openPanel makes the panel, owned by the main window, so that it stays above
@@ -177,13 +176,11 @@ func panelProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	switch msg {
 	case wmInitDialog:
 		p.hwnd = hwnd
-		fillLevels(control(hwnd, idPanelLevel))
 		text := control(hwnd, idPanelText)
 		procSendMessageW.Call(text, emSetLimitText, 0x7FFFFFFE, 0)
 		procSendMessageW.Call(text, wmSetFont, p.w.ui.monoFont(), 0)
 		setWindowIcons(hwnd)
 		themeWindow(hwnd)
-		p.w.showLevel()
 		return 0 // no focus taken
 
 	case wmSize:
@@ -228,8 +225,6 @@ func panelProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 	case wmCommand:
 		switch id, code := wParam&0xFFFF, (wParam>>16)&0xFFFF; {
-		case id == idPanelLevel && code == cbnSelChange:
-			p.w.levelSelected(control(hwnd, idPanelLevel))
 		case id == idPanelPause && code == bnClicked:
 			p.fill()
 		case id == idPanelClear && code == bnClicked:
@@ -382,17 +377,11 @@ func (w *mainWindow) logLevel() string {
 	return configLogLevel(cfg.Log)
 }
 
-// showLevel selects the log level in both drop-downs.
+// showLevel selects the log level in its drop-down.
 func (w *mainWindow) showLevel() {
-	combos := []uintptr{control(w.hwnd, idLogLevel)}
-	if w.panel != nil {
-		combos = append(combos, control(w.panel.hwnd, idPanelLevel))
-	}
-	i := logLevelIndex(w.logLevel())
-	for _, h := range combos {
-		procSendMessageW.Call(h, cbSetCurSel, uintptr(i), 0)
-		procEnableWindow.Call(h, boolArg(!w.busy))
-	}
+	h := control(w.hwnd, idLogLevel)
+	procSendMessageW.Call(h, cbSetCurSel, uintptr(logLevelIndex(w.logLevel())), 0)
+	procEnableWindow.Call(h, boolArg(!w.busy))
 }
 
 // levelSelected sets the level chosen in combo: in config, for the next time

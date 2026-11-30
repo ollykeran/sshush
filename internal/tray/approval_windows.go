@@ -265,7 +265,6 @@ func (w *mainWindow) showApproval() {
 	}
 	procSendMessageW.Call(control(w.hwnd, idAskMode), cbSetCurSel, uintptr(approvalModeIndex(s.ApprovalMode)), 0)
 	procSendMessageW.Call(control(w.hwnd, idAskHello), bmSetCheck, boolArg(s.ApprovalHello), 0)
-	setText(control(w.hwnd, idVaultAskCaption), approvalCaption(s.ApprovalMode))
 	w.askMode = s.ApprovalMode
 	w.setCaption(idAskModeCaption, askModeCaption(w.askMode, w.restartPending))
 }

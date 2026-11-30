@@ -230,7 +230,7 @@ func TestDetailOf(t *testing.T) {
 	if !strings.HasPrefix(d.PublicKey, "ssh-ed25519 AAAA") || !strings.HasSuffix(d.PublicKey, " work") {
 		t.Errorf("public key line: got %q", d.PublicKey)
 	}
-	if d.Sub != "ED25519 · not loaded · loads only when you ask" {
+	if d.Sub != "ED25519 · not loaded" {
 		t.Errorf("sub: got %q", d.Sub)
 	}
 	if !strings.HasSuffix(d.From, "id_work") {

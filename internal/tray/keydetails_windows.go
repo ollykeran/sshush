@@ -295,7 +295,7 @@ func (w *mainWindow) giveFocusBack(background bool) {
 	on, _, _ := procIsWindowEnabled.Call(h)
 	focus, _, _ := procGetFocus.Call()
 	at, _, _ := procGetDlgCtrlID.Call(focus)
-	if on != 0 && !w.hidden[uint16(id)] && (int(at) == idMainList || tabPage(uint16(at)) >= 0) {
+	if on != 0 && !w.hidden[uint16(id)] && (int(at) == idMainList || int(at) == idWSLList || tabPage(uint16(at)) >= 0) {
 		procSendMessageW.Call(w.hwnd, wmNextDlgCtl, h, 1)
 	}
 }

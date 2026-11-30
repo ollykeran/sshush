@@ -1,6 +1,7 @@
 package tray
 
 import (
+	"context"
 	"image"
 	"image/color"
 	"image/png"
@@ -14,8 +15,10 @@ import (
 	"unsafe"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/doctor"
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/vaultops"
+	"github.com/ollykeran/sshush/internal/version"
 	"golang.org/x/sys/windows"
 )
 
@@ -145,6 +148,10 @@ vault_path = "~/.config/sshush/vault.json"
 	d.venv = vaultops.Env{VaultPath: vaultFile, AgentVaultPath: vaultFile, SocketPath: d.pipe, HelloFile: filepath.Join(conf, "hello.bin")}
 	saveSetting(wizardValue, []byte{1}) // not due
 	stub(t, &osHelloAvailable, func() error { return nil })
+	stub(t, &osAskDistros, func(context.Context, doctor.System) []wslDistro {
+		return []wslDistro{{doctor.Distro{Name: "Ubuntu", Relay: version.Version, Answers: true, Transport: "vsock"}, true},
+			{doctor.Distro{Name: "Debian"}, true}, {doctor.Distro{Name: "Arch"}, false}}
+	})
 	stub(t, &osToast, func(string) {})
 	return d
 }
@@ -403,8 +410,8 @@ func (d *demo) categories(t *testing.T, file func(string) string) {
 		w, done := d.openMain(t, d.tray(), size.w, size.h)
 		w.click(idMainTabSettings)
 		time.Sleep(700 * time.Millisecond)
-		for i, name := range []string{"general", "agent", "keys", "approval", "notifications", "logging", "connect"} {
-			onWindow(w, func() { activeMain.selectCategory(i); activeMain.updateButtons() })
+		for i, name := range []string{"general", "agent", "keys", "wsl", "approval", "notifications", "connect"} {
+			onWindow(w, func() { activeMain.selectCategory(i); activeMain.updateButtons(); activeMain.categoryShown() })
 			time.Sleep(300 * time.Millisecond)
 			shoot(t, w.hwnd, file(size.name+"settings-"+name))
 		}

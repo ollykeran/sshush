@@ -262,6 +262,7 @@ type mainWindow struct {
 	catLabels [catConnect + 1]string
 	app       appState
 	askMode   string
+	wsl       *wslState
 	// probe finds the WSL distro of keys recorded without one.
 	probe distroProbe
 	// The Activity page: how many events its list shows, and the icons of
@@ -427,7 +428,7 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			control(hwnd, idMainPubLabel), control(hwnd, idMainFromLabel), control(hwnd, idMainVersion),
 			control(hwnd, idVaultSub), control(hwnd, idMainCertLabel):
 			return ctlColorText(msg, wParam, themeColor(secondaryText, colorBtnText))
-		case control(hwnd, idMainFp), control(hwnd, idMainPub), control(hwnd, idMainCert):
+		case control(hwnd, idMainFp), control(hwnd, idMainPub), control(hwnd, idMainCert), control(hwnd, idWSLDetail):
 			return fieldCtlColor(wParam)
 		case control(hwnd, idKeyError):
 			return themedCtlColor(msg, wParam, w.draftErr)
@@ -544,6 +545,9 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if w.activityCommand(uint16(id), uint16(code)) {
 			return 1
 		}
+		if w.wslCommand(uint16(id), uint16(code)) {
+			return 1
+		}
 		if w.nowCommand(uint16(id), uint16(code)) {
 			return 1
 		}
@@ -592,6 +596,10 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			w.wanted = -1 // for the second click's message
 			w.selectPage(page)
 		}
+		return 1
+
+	case wmWSLDone:
+		w.wslDone()
 		return 1
 
 	case wmMainKey:
@@ -657,8 +665,6 @@ func (w *mainWindow) command(id uint16) bool {
 		w.doctorWindow()
 	case idSetWizard:
 		w.wizard()
-	case idSetWSL:
-		w.wslWindow()
 	case idMainRefresh:
 		w.run("Asking the agent…", nil)
 	case idMainStartup:
@@ -680,15 +686,10 @@ func (w *mainWindow) command(id uint16) bool {
 		w.editHosts()
 	case idMenuSSHHost:
 		w.addSSHHost()
-	case idMainLogPanel, idLogShow:
+	case idMainLogPanel:
 		w.setPanel(w.panel == nil)
-	case idKeyShare:
-		w.fromMenu(func(k keyMenus) uint16 { return w.dropMenu(idKeyShare, k.share()) })
 	case idKeyMore:
-		w.fromMenu(func(k keyMenus) uint16 { return w.dropMenu(idKeyMore, k.more()) })
-	case idVaultAsk:
-		w.selectPage(pageSettings)
-		w.openSetting(idAskMode)
+		w.fromMenu(func(items []menuItem) uint16 { return w.dropMenu(idKeyMore, items) })
 	case idVaultOpenFolder:
 		w.showVaultInExplorer()
 	case idMainOpenFrom:
@@ -773,6 +774,7 @@ func (w *mainWindow) init() {
 	procSendMessageW.Call(control(w.hwnd, idMainStartup), bmSetCheck, boolArg(startupEnabled()), 0)
 	w.initAutoLock()
 	w.initActivity()
+	w.wsl = &wslState{}
 	w.initSettings()
 	w.initHosts()
 	fillLevels(control(w.hwnd, idLogLevel))
@@ -787,7 +789,6 @@ func (w *mainWindow) init() {
 	w.names.set(control(w.hwnd, idMainCopyFp), "Copy fingerprint")
 	w.names.set(control(w.hwnd, idMainCopyPub), "Copy public key")
 	w.names.set(control(w.hwnd, idKeyCopy), "Copy public key")
-	w.names.set(control(w.hwnd, idKeyShare), "Share key")
 	w.names.set(control(w.hwnd, idKeyMore), "More about the key")
 	w.initDetails()
 	w.wizardDue = wizardDue()
@@ -1099,7 +1100,6 @@ func (w *mainWindow) updateButtons() {
 	enable(idMainCopyFp, a.Copy)
 	enable(idMainCopyPub, a.Copy)
 	enable(idKeyCopy, a.Copy)
-	enable(idKeyShare, canGive(w.state, w.selected()) && !w.busy)
 	enable(idKeyMore, w.selected() != nil)
 	enable(idMainAttachCert, a.AttachCert)
 	if a.UnlockKey {
@@ -1133,7 +1133,6 @@ func (w *mainWindow) updateButtons() {
 	enable(idMainSelftest, !w.busy)
 	enable(idMainDoctor, !w.busy)
 	enable(idSetWizard, !w.busy)
-	enable(idSetWSL, !w.busy)
 	enable(idMainInfo, !w.busy)
 	onKeys(idMainFilterLabel, w.filtered())
 	onKeys(idMainFilter, w.filtered())
@@ -1285,13 +1284,13 @@ func (w *mainWindow) selectPage(page int) {
 		w.loadSettings() // the file may have changed since
 		w.updateSettings()
 		w.updateNow()
+		w.categoryShown()
 	case page == pageActivity:
 		w.fillActivity()
 	case page == pageHosts:
 		w.loadHosts() // ssh may have added to it since
 	case page == pageVault:
 		w.showAutoLock() // the file may have changed since
-		w.showApproval()
 		if !w.busy {
 			w.run("", nil)
 		}
@@ -1366,9 +1365,9 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	pad, iconW, minW := scale(buttonPad, w.ui.dpi), scale(glyphPixels+glyphGap, w.ui.dpi), scale(buttonMinWidth, w.ui.dpi)
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainAudit, idMainRefresh,
-		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idKeyCopy, idKeyShare, idKeyMore, idKeySave, idKeyTabDetails, idKeyTabData, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idSetWSL, idCygwinCopy,
+		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idKeyCopy, idKeyMore, idKeySave, idKeyTabDetails, idKeyTabData, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idWSLAgain, idWSLSetUp, idWSLRemove, idCygwinCopy,
 		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsRefresh, idHostsRemove, idActOpenLog, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
-		idMainRestart, idVaultPasswd, idVaultRecovery, idVaultAsk, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
+		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
 		content := textWidth(w.hwnd, windowText(control(w.hwnd, int(id))))
 		if id == idMainLock {

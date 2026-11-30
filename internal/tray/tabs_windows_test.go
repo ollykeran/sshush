@@ -1,12 +1,14 @@
 package tray
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 	"unsafe"
 
+	"github.com/ollykeran/sshush/internal/doctor"
 	"github.com/ollykeran/sshush/internal/vaultops"
 )
 
@@ -31,6 +33,7 @@ func openTabsOn(t *testing.T, env vaultops.Env) (*testDialog, func()) {
 	saveSetting(wizardValue, []byte{1}) // not due
 	saveSetting(pageValue, []byte{pageKeys})
 	stub(t, &osHelloAvailable, func() error { return nil })
+	stub(t, &osAskDistros, func(context.Context, doctor.System) []wslDistro { return nil })
 	tr := &tray{env: env, kick: make(chan struct{}, 1), recheck: make(chan struct{}, 1), redraw: make(chan struct{}, 1),
 		approvalKick: make(chan struct{}, 1)}
 	u := onDesktop(t, func() { _ = showMainWindow(tr) })
@@ -120,7 +123,7 @@ func TestTabsStayWithUnsavedSettings(t *testing.T) {
 
 func TestAccNames(t *testing.T) {
 	_, done := openTabs(t)
-	if n := len(activeMain.names.named); n != 5 {
+	if n := len(activeMain.names.named); n != 4 {
 		t.Errorf("%d controls were named", n)
 	}
 	done()
@@ -138,20 +141,6 @@ func TestTabsChangeTheStatus(t *testing.T) {
 	checkedTab(d)
 	if got := d.text(idMainStatus); strings.Contains(got, "known_hosts") {
 		t.Errorf("Keys says %q", got)
-	}
-	done()
-}
-
-func TestVaultLeadsToApproval(t *testing.T) {
-	d, done := openTabs(t)
-	d.click(idMainTabVault)
-	checkedTab(d)
-	if got := d.text(idVaultAskCaption); got != approvalCaption("") {
-		t.Errorf("says %q", got)
-	}
-	d.click(idVaultAsk)
-	if got := checkedTab(d); got != idMainTabSettings || activeMain.category != catApproval || d.focus() != idAskMode {
-		t.Errorf("tab %d, focus on %d", got, d.focus())
 	}
 	done()
 }

@@ -20,7 +20,8 @@ const (
 	idUpdatesCaption
 	idFlashCaption
 	idWSLTitle
-	idWSLCaption
+	idWSLDetailLabel
+	idWSLStatus
 	idWizardTitle
 	idWizardCaption
 	idCygwinCopy
@@ -39,10 +40,6 @@ const (
 	idNoteCert
 	idNoteCertCaption
 	idLogLevelCaption
-	idLogShowCaption
-	idLogFileTitle
-	idLogFile
-	idLogFileCaption
 	idAppLockCaption
 	idAppUnlockCaption
 	idAppTerminalCaption
@@ -58,7 +55,8 @@ const (
 	rowCombo                 // the same, with a drop-down
 	rowCheck                 // a check box over its caption, and a button at the right if it has one
 	rowField                 // title over a field with a button, if it has one, over the caption
-	rowList                  // title over a list over its two buttons, over the caption
+	rowList                  // title over its caption, a list and its two buttons
+	rowPane                  // title over a list beside a field for what is chosen, the caption and three buttons
 )
 
 // settingRow is a row, by the IDs of its parts; 0 for one it does not have.
@@ -67,6 +65,8 @@ type settingRow struct {
 	kind                    rowKind
 	title, control, caption uint16
 	button, button2         uint16
+	button3                 uint16
+	detailTitle, detail     uint16
 }
 
 // category is one of the Settings page's.
@@ -81,9 +81,9 @@ const (
 	catGeneral = iota
 	catAgent
 	catKeys
+	catWSL
 	catApproval
 	catNotify
-	catLog
 	catConnect
 )
 
@@ -93,7 +93,7 @@ var categories = []category{
 		{kind: rowCheck, title: idMainStartup, caption: idStartupCaption},
 		{kind: rowCheck, title: idAppUpdates, caption: idUpdatesCaption},
 		{kind: rowCheck, title: idAppFlash, caption: idFlashCaption},
-		{kind: rowButton, title: idWSLTitle, control: idSetWSL, caption: idWSLCaption},
+		{kind: rowCombo, title: idLogLevelLabel, control: idLogLevel, caption: idLogLevelCaption},
 		{kind: rowButton, title: idWizardTitle, control: idSetWizard, caption: idWizardCaption},
 	}},
 	catAgent: {"Agent", true, []settingRow{
@@ -108,6 +108,10 @@ var categories = []category{
 		{kind: rowList, title: idSetKeysHeader, control: idSetKeysList, caption: idSetKeysCaption, button: idSetKeysAdd, button2: idSetKeysRemove},
 		{kind: rowList, title: idSetDirsHeader, control: idSetDirsList, caption: idSetDirsCaption, button: idSetDirsAdd, button2: idSetDirsRemove},
 	}},
+	catWSL: {"WSL", false, []settingRow{
+		{kind: rowPane, title: idWSLTitle, control: idWSLList, detailTitle: idWSLDetailLabel, detail: idWSLDetail, caption: idWSLStatus,
+			button: idWSLAgain, button2: idWSLSetUp, button3: idWSLRemove},
+	}},
 	catApproval: {"Approval", false, []settingRow{
 		{kind: rowCombo, title: idAskTitle, control: idAskMode, caption: idAskModeCaption},
 		{kind: rowCheck, title: idAskHello, caption: idAskHelloCaption},
@@ -117,11 +121,6 @@ var categories = []category{
 		{kind: rowCheck, title: idNoteOn, caption: idNoteOnCaption},
 		{kind: rowCheck, title: idNoteMarked, caption: idNoteMarkedCaption},
 		{kind: rowCheck, title: idNoteCert, caption: idNoteCertCaption},
-	}},
-	catLog: {"Logging", false, []settingRow{
-		{kind: rowCombo, title: idLogLevelLabel, control: idLogLevel, caption: idLogLevelCaption},
-		{kind: rowCheck, title: idLogShow, caption: idLogShowCaption},
-		{kind: rowButton, title: idLogFileTitle, control: idLogFile, caption: idLogFileCaption},
 	}},
 	catConnect: {"Shortcuts and Connect", false, []settingRow{
 		{kind: rowCombo, title: idAppLockLabel, control: idAppLock, caption: idAppLockCaption},
@@ -134,7 +133,7 @@ var categories = []category{
 
 // parts is the row's controls.
 func (r settingRow) parts() []uint16 {
-	return slices.DeleteFunc([]uint16{r.title, r.control, r.caption, r.button, r.button2}, func(id uint16) bool { return id == 0 })
+	return slices.DeleteFunc([]uint16{r.title, r.control, r.caption, r.button, r.button2, r.button3, r.detailTitle, r.detail}, func(id uint16) bool { return id == 0 })
 }
 
 // categoryControls is the controls of category i, Save's buttons included.
@@ -203,16 +202,13 @@ var atOnceCaptions = map[uint16]string{
 	idStartupCaption:     "Starts the tray when you sign in, without opening this window.",
 	idUpdatesCaption:     "Asks github.com once a day.",
 	idFlashCaption:       "The icon in the notification area.",
-	idWSLCaption:         "Share this agent with your Linux distros.",
 	idWizardCaption:      "Find your keys, and make sshush the agent your programs use.",
 	idAskHelloCaption:    "Windows verifies that it is you before a program is allowed.",
 	idAskGrantsCaption:   "What may use keys without asking, for now.",
 	idNoteOnCaption:      "Names the key and the program that used it.",
 	idNoteMarkedCaption:  "Those with Notify when used ticked on the Keys page.",
 	idNoteCertCaption:    "For keys that are loaded.",
-	idLogLevelCaption:    "Takes effect at once.",
-	idLogShowCaption:     "The log, line by line as it is written.",
-	idLogFileCaption:     "All of it, in the program for .log files.",
+	idLogLevelCaption:    "What Activity and Show log have to show. Takes effect at once.",
 	idAppLockCaption:     "Locks the vault from any program.",
 	idAppUnlockCaption:   "Asks for the passphrase from any program.",
 	idAppTerminalCaption: "Where Connect, in the icon's menu, runs ssh.",
@@ -227,7 +223,7 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 	texts := map[uint16]string{
 		// The label's mnemonic moves the focus to the drop-down after it.
 		idMainThemeLabel: "T&heme", idMainStartup: "Start at sign-&in", idAppUpdates: "Check for new versions",
-		idAppFlash: "Flash the icon when a key is used", idWSLTitle: "WSL", idSetWSL: "WSL…", idWizardTitle: "Setup", idSetWizard: "Run setup again…",
+		idAppFlash: "Flash the icon when a key is used", idWSLTitle: "Distros", idWSLDetailLabel: "How it reaches this agent", idWSLAgain: "Ask again", idWSLSetUp: "Set up…", idWSLRemove: "Remove…", idWizardTitle: "Setup", idSetWizard: "Run setup again…",
 		idSetTypeTitle: "The agent serves", idSetSocketTitle: "Agent pipe", idSetSocketDefault: "Use default",
 		idSetVaultTitle: "Vault file", idSetVaultBrowse: "Browse…", idSetPageant: "Also answer as Pageant",
 		idSetCygwin: "Also answer Git Bash (Cygwin socket)", idCygwinCopy: "Copy line", idSetCards: "Show smartcard certificates",
@@ -235,8 +231,8 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		idSetDirsHeader: "Search folders", idSetDirsAdd: "Add folder…", idSetDirsRemove: "Remove",
 		idAskTitle: "Ask before a key is used", idAskHello: "Verify with Windows Hello", idAskGrantsTitle: "Remembered approvals", idAskGrants: "View…",
 		idNoteOn: "Notify when a key is used", idNoteMarked: "Only for the keys I choose", idNoteCert: "Notify 15 minutes before a certificate expires",
-		idLogLevelLabel: "Record what the agent does", idLogShow: "Show the log beside this window", idLogFileTitle: "Log file", idLogFile: "Open",
-		idAppLockLabel: "Hotkey to lock", idAppUnlockLabel: "Hotkey to unlock", idAppTerminalLabel: "Connect opens",
+		idLogLevelLabel: "Record what the agent does",
+		idAppLockLabel:  "Hotkey to lock", idAppUnlockLabel: "Hotkey to unlock", idAppTerminalLabel: "Connect opens",
 		idAppCommandLabel: "Command", idAppPuTTY: "List PuTTY's saved sessions under Connect",
 	}
 	list := func(id uint16) dlgItem {
@@ -262,8 +258,11 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 				items = append(items, dlgItem{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: r.control, class: classEdit})
 			case rowList:
 				items = append(items, list(r.control))
+			case rowPane:
+				items = append(items, list(r.control), label(r.detailTitle, ssEndEllipsis, texts[r.detailTitle]), dlgItem{style: wsChild | wsTabStop | esReadOnly | esMultiline | esAutoVScroll | wsVScroll,
+					exStyle: wsExClientEdge, id: r.detail, class: classEdit, text: ""})
 			}
-			for _, b := range []uint16{r.button, r.button2} {
+			for _, b := range []uint16{r.button, r.button2, r.button3} {
 				if b != 0 {
 					items = append(items, btn(b, texts[b]))
 				}
@@ -361,6 +360,21 @@ func settingsLayout(out map[uint16]box, body box, m layoutMetrics) {
 				out[r.button] = box{x, top + h + gap, bw, btnH}
 				out[r.button2] = box{x + bw + gap, top + h + gap, bw, btnH}
 				y = top + h + gap + btnH
+			case rowPane:
+				top := y + s(lyLabelH) + s(4)
+				by := bottom - btnH
+				out[r.caption] = box{x, by - gap - 2*s(lyLabelH), w, 2 * s(lyLabelH)}
+				h := max(out[r.caption].y-gap-top, s(40))
+				lw := min(s(160), w/2)
+				out[r.title] = box{x, y, lw, s(lyLabelH)}
+				out[r.detailTitle] = box{x + lw + gap, y, w - lw - gap, s(lyLabelH)}
+				out[r.control] = box{x, top, lw, h}
+				out[r.detail] = box{x + lw + gap, top, w - lw - gap, h}
+				bw, bx := k.widest(r.button, r.button2, r.button3), x
+				for _, b := range []uint16{r.button, r.button2, r.button3} {
+					out[b] = box{bx, by, bw, btnH}
+					bx += bw + gap
+				}
 			}
 			y += s(lySetRowG)
 		}

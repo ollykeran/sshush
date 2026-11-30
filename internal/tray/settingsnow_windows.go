@@ -62,6 +62,14 @@ func (w *mainWindow) categoryChanged() {
 	if i := int(int32(r)); i >= 0 && i < len(categories) && i != w.category {
 		w.category = i
 		w.updateButtons()
+		w.categoryShown()
+	}
+}
+
+// categoryShown does what a category does when it comes up.
+func (w *mainWindow) categoryShown() {
+	if w.page == pageSettings && w.category == catWSL {
+		w.askWSL()
 	}
 }
 
@@ -70,6 +78,7 @@ func (w *mainWindow) openSetting(id uint16) {
 	cat, focus := categoryOf(id)
 	w.selectCategory(cat)
 	w.updateButtons()
+	w.categoryShown()
 	procSendMessageW.Call(w.hwnd, wmNextDlgCtl, control(w.hwnd, int(focus)), 1)
 }
 
@@ -211,7 +220,7 @@ func (w *mainWindow) nowCommand(id, code uint16) bool {
 		if code != enKillFocus || !w.commandEdited() || w.leaving {
 			return true
 		}
-	case idAskHello, idAskGrants, idNoteOn, idNoteMarked, idNoteCert, idLogFile, idCygwinCopy, idAppPuTTY, idAppUpdates, idAppFlash:
+	case idAskHello, idAskGrants, idNoteOn, idNoteMarked, idNoteCert, idCygwinCopy, idAppPuTTY, idAppUpdates, idAppFlash:
 		if code != bnClicked {
 			return true
 		}
@@ -223,8 +232,6 @@ func (w *mainWindow) nowCommand(id, code uint16) bool {
 		w.approvalChanged()
 	case idAskGrants:
 		w.showGrants()
-	case idLogFile:
-		w.openLogFile()
 	case idCygwinCopy:
 		if err := osCopy(cygwinLine(w.settings.edit)); err != nil {
 			w.setStatus("Could not copy the line: "+err.Error(), true)
@@ -259,6 +266,7 @@ func (w *mainWindow) updateNow() {
 	enable(idAppUpdates, a.loaded && !packaged()) // the Store does that
 	enable(idAppCommand, a.loaded && comboIndex(w.hwnd, idAppTerminal) == len(terminalChoices)-1)
 	enable(idAskGrants, !w.busy)
+	w.updateWSL()
 	enable(idCygwinCopy, w.settings.loaded && w.settings.edit.CygwinSocket)
 	for _, c := range []struct {
 		id     uint16

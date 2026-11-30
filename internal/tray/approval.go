@@ -266,7 +266,7 @@ var approvalModes = []struct{ mode, label string }{
 	{approval.ModeEveryUse, "Every time"},
 }
 
-// approvalCaption says what the mode means, on the Vault page. Whatever the
+// approvalCaption says what the mode means. Whatever the
 // mode, a key can say that it must be asked about.
 func approvalCaption(mode string) string {
 	switch mode {
