@@ -97,7 +97,7 @@ func vaultOf(s MainState) VaultView {
 	if !s.Listed.Created.IsZero() {
 		v.Rows = append(v.Rows, VaultRow{"Created", whenLabel(s.Listed.Created)})
 	}
-	v.Rows = append(v.Rows, VaultRow{"Keys", keysLabel(s.Listed)}, VaultRow{"Recovery phrase", recoveryLabel(s.Listed.Recovery)})
+	v.Rows = append(v.Rows, VaultRow{"Keys", keysLabel(s.Listed)})
 	v.Rows = append(v.Rows, syncRows(s)...)
 	return v
 }
@@ -105,17 +105,19 @@ func vaultOf(s MainState) VaultView {
 // vaultCaptions is the secondary line of each of the Vault page's cards.
 func vaultCaptions(s MainState) map[uint16]string {
 	c := map[uint16]string{
-		idVaultPasswdCaption:   "Change the passphrase that unlocks the vault.",
-		idVaultRecoveryCaption: "Replace the 24 words that unlock the vault if you forget the passphrase.",
+		idVaultPasswdCaption:   "What unlocks the vault.",
+		idVaultRecoveryCaption: "24 words that unlock it too.",
 		idVaultFileCaption:     "Save a copy of the vault, or use one from another PC.",
 		idAutoLockCaption:      "When the agent takes the vault's keys out of memory by itself.",
 	}
 	if s.hasVault() {
 		switch s.Listed.Recovery {
 		case vaultops.RecoveryOn:
-			c[idVaultRecoveryCaption] = "Set up. A new phrase replaces the old one."
+			c[idVaultRecoveryCaption] = "Set up. A new one replaces it."
 		case vaultops.RecoveryOff:
-			c[idVaultRecoveryCaption] = "Not set up: only the passphrase unlocks the vault."
+			c[idVaultRecoveryCaption] = "Not set up: passphrase only."
+		default:
+			c[idVaultRecoveryCaption] = "Not known whether it is set up."
 		}
 	} else {
 		c[idVaultPasswdCaption] = "Create the vault first."
@@ -172,7 +174,7 @@ func headerLock(s MainState) HeaderLock {
 // label names the lock button by what pressing it does.
 func (h HeaderLock) label() string {
 	if h.Locked {
-		return "Unlo&ck vault…"
+		return "Un&lock vault…"
 	}
 	return "&Lock vault"
 }
@@ -199,16 +201,6 @@ func keysLabel(l vaultops.ListResult) string {
 		}
 	}
 	return fmt.Sprintf("%s, %d loaded", text, loaded)
-}
-
-func recoveryLabel(r vaultops.RecoveryState) string {
-	switch r {
-	case vaultops.RecoveryOn:
-		return "Set up: the phrase can unlock the vault"
-	case vaultops.RecoveryOff:
-		return "Not set up: only the passphrase unlocks the vault"
-	}
-	return "Unknown: the agent does not say"
 }
 
 // byteSize is n bytes as Explorer would put it.

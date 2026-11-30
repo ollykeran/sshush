@@ -6,11 +6,11 @@ import (
 	"github.com/ollykeran/sshush/internal/doctor"
 )
 
-// The WSL window lists the distros and how each reaches the agent, and sets
-// them up. What it says is worked out here, so it is tested on every OS;
+// The Settings page's WSL category lists the distros and how each reaches the
+// agent, and sets them up. It asks those that run when it comes up. What it says is worked out here, so it is tested on every OS;
 // wsl_windows.go draws it and does the work.
 
-// WSL window item IDs.
+// The category's item IDs; its labels are in settingslayout.go.
 const (
 	idWSLList = 800 + iota
 	idWSLDetail
@@ -18,22 +18,6 @@ const (
 	idWSLRemove
 	idWSLAgain
 )
-
-// wslTemplate lays out the WSL window.
-func wslTemplate() []uint16 {
-	const stop = wsChild | wsVisible | wsTabStop
-	items := []dlgItem{
-		{style: stop | wsVScroll | wsBorder | lbsNotify | lbsNoIntegral, x: 10, y: 10, cx: 120, cy: 110, id: idWSLList, class: classListBox},
-		{style: stop | esReadOnly | esMultiline | esAutoVScroll | wsVScroll, exStyle: wsExClientEdge, x: 138, y: 10, cx: 232, cy: 110, id: idWSLDetail, class: classEdit},
-		{style: wsChild | wsVisible | ssNoPrefix | ssEndEllipsis, x: 10, y: 126, cx: 360, cy: 10, id: idMessage, class: classStatic},
-		{style: stop, x: 10, y: 142, cx: 80, cy: 15, id: idWSLAgain, class: classButton, text: "&Ask again"},
-		{style: stop, x: 122, y: 142, cx: 80, cy: 15, id: idWSLSetUp, class: classButton, text: "&Set up…"},
-		{style: stop, x: 206, y: 142, cx: 80, cy: 15, id: idWSLRemove, class: classButton, text: "&Remove…"},
-		{style: stop | bsDefPush, x: 290, y: 142, cx: 80, cy: 15, id: idCancel, class: classButton, text: "Close"},
-	}
-	style := uint32(wsPopup | wsCaption | wsSysMenu | dsSetFont | dsModalFrame | dsSetForeground | dsCenter)
-	return buildTemplate(style, 380, 166, "sshush in WSL", "Segoe UI", 9, items)
-}
 
 // wslDistro is a distro in the list. One that does not run is not asked until
 // the user sets it up, as asking starts it.

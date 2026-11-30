@@ -102,6 +102,9 @@ func registerHotkeys(lock, unlock string) (failed []string) {
 
 // setHotkeys changes the hotkeys to c's, and returns those that cannot be had.
 func (t *tray) setHotkeys(c config.TrayConfig) []string {
+	if t.hotkeys.requests == nil {
+		return nil // nothing takes them
+	}
 	req := hotkeyRequest{c.HotkeyLock, c.HotkeyUnlock, make(chan []string, 1)}
 	t.hotkeys.requests <- req
 	procPostThreadMessageW.Call(uintptr(t.hotkeys.thread), wmHotkeysChange, 0, 0)

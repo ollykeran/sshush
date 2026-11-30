@@ -1,6 +1,9 @@
 package tray
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func overlaps(a, b box) bool {
 	return a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h
@@ -40,12 +43,11 @@ func TestMainLayoutFitsAtEverySize(t *testing.T) {
 			for id := range buttonGlyphs {
 				buttons = append(buttons, id)
 			}
-			buttons = append(buttons, idMainLock, idMainAgentToggle, idMainLoad, idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabSettings,
-				idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove, idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard)
+			buttons = append(buttons, idMainLock, idMainAgentToggle, idMainLoad, idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabSettings)
 			for i, a := range buttons {
 				for _, b := range buttons[i+1:] {
 					// The pages share the body; only one is shown.
-					if pageOfControl(a) != pageOfControl(b) {
+					if pageOfControl(a) != pageOfControl(b) || viewOfControl(a)*viewOfControl(b) == 2 {
 						continue
 					}
 					if overlaps(boxes[a], boxes[b]) {
@@ -105,9 +107,9 @@ func TestMainLayoutWrapsNarrowDetails(t *testing.T) {
 }
 
 func TestPublicKeyFieldGrowsWithTheKey(t *testing.T) {
-	short := mainLayout(1000, 700, layoutMetrics{dpi: 96, pubLines: 1})
-	long := mainLayout(1000, 700, layoutMetrics{dpi: 96, pubLines: 5})
-	huge := mainLayout(1000, 700, layoutMetrics{dpi: 96, pubLines: 50})
+	short := mainLayout(1000, 800, layoutMetrics{dpi: 96, pubLines: 1})
+	long := mainLayout(1000, 800, layoutMetrics{dpi: 96, pubLines: 5})
+	huge := mainLayout(1000, 800, layoutMetrics{dpi: 96, pubLines: 50})
 	if long[idMainPub].h <= short[idMainPub].h {
 		t.Error("a key that wraps to more lines does not get a taller field")
 	}
@@ -132,8 +134,20 @@ func pageOfControl(id uint16) int {
 	return 0
 }
 
+// viewOfControl is the view of the details pane a control is in: 0 for what
+// is in both, or elsewhere.
+func viewOfControl(id uint16) int {
+	switch {
+	case slices.Contains(detailsControls, id):
+		return 1
+	case slices.Contains(dataControls, id):
+		return 2
+	}
+	return 0
+}
+
 func isDropDown(id uint16) bool {
-	return id == idMainTheme || id == idAutoLockIdle || id == idSetType || id == idActAsk || id == idLogLevel || id == idMainProfile
+	return id == idMainTheme || id == idAutoLockIdle || id == idSetType || id == idAskMode || id == idAppLock || id == idAppUnlock || id == idAppTerminal || id == idLogLevel || id == idMainProfile
 }
 
 func TestFooterGivesWayToSelftest(t *testing.T) {
@@ -145,11 +159,11 @@ func TestFooterGivesWayToSelftest(t *testing.T) {
 	}
 }
 
-// TestCardPagesFitAtEverySize checks the Vault and Settings pages: inside the
+// TestCardPagesFitAtEverySize checks the pages of one view: inside the
 // window, between the tabs and the status line, and nothing on a page over
 // anything else on it.
 func TestCardPagesFitAtEverySize(t *testing.T) {
-	for _, page := range []map[uint16]bool{vaultPage, settingsPage, activityPage, hostsPage} {
+	for _, page := range []map[uint16]bool{vaultPage, activityPage, hostsPage} {
 		for _, dpi := range []int{96, 144, 192} {
 			m := layoutMetrics{dpi: dpi}
 			mw, mh := mainMinSize(m)
@@ -249,16 +263,43 @@ func TestCreateVaultInTheCorner(t *testing.T) {
 	}
 }
 
-func TestSettingsListsShareTheHeight(t *testing.T) {
-	small := mainLayout(900, 640, layoutMetrics{dpi: 96})
-	big := mainLayout(900, 900, layoutMetrics{dpi: 96})
-	if big[idSetKeysList].h <= small[idSetKeysList].h {
-		t.Error("a taller window does not make the lists taller")
+func TestDetailFieldsEndTogether(t *testing.T) {
+	boxes := mainLayout(1000, 700, layoutMetrics{dpi: 96, natural: map[uint16]int{idMainCopyFp: 74, idMainCopyPub: 74, idMainAttachCert: 90}})
+	for _, id := range []uint16{idMainPub, idMainCert} {
+		if boxes[id].x != boxes[idMainFp].x || boxes[id].w != boxes[idMainFp].w {
+			t.Errorf("%d is at %+v, the fingerprint at %+v", id, boxes[id], boxes[idMainFp])
+		}
 	}
-	if big[idSetKeysList].h != big[idSetDirsList].h {
-		t.Error("the two lists are not the same height")
-	}
-	if s := big[idSetSave]; s.y+s.h < big[idSetDirsRemove].y+big[idSetDirsRemove].h {
-		t.Error("Save is not below the lists")
+}
+
+// TestKeyViewsFit checks the details pane's two views: beside the list, above
+// the status line, and nothing in a view over anything else in it.
+func TestKeyViewsFit(t *testing.T) {
+	for _, dpi := range []int{96, 144, 192} {
+		for _, hidden := range []map[uint16]bool{nil, {idKeyAutoload: true, idMainRemove: true}} {
+			m := layoutMetrics{dpi: dpi, pubLines: 3, certLines: 6, hidden: hidden, natural: map[uint16]int{
+				idKeyCopy: scale(104, dpi), idMainLoad: scale(96, dpi), idMainRename: scale(108, dpi), idMainRemove: scale(104, dpi)}}
+			mw, mh := mainMinSize(m)
+			for _, size := range [][2]int{{mw, mh}, {mw + 300, mh + 200}, {3 * mw, 2 * mh}} {
+				boxes := mainLayout(size[0], size[1], m)
+				for name, view := range map[string][]uint16{"details": detailsControls, "data": dataControls} {
+					ids := append(slices.Clone(paneControls), view...)
+					for i, a := range ids {
+						b := boxes[a]
+						if hidden[a] {
+							continue
+						}
+						if b.w <= 0 || b.h <= 0 || b.x+b.w > size[0]-scale(lyMargin, dpi) || b.y+b.h > boxes[idMainStatus].y || overlaps(b, boxes[idMainList]) {
+							t.Errorf("%s at dpi %d, %v: %d is at %+v", name, dpi, size, a, b)
+						}
+						for _, c := range ids[i+1:] {
+							if !hidden[c] && overlaps(b, boxes[c]) {
+								t.Errorf("%s at dpi %d, %v: %d and %d overlap", name, dpi, size, a, c)
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 }

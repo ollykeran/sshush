@@ -1,6 +1,9 @@
 package tray
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestParseThemeChoice(t *testing.T) {
 	for in, want := range map[string]ThemeChoice{
@@ -76,6 +79,57 @@ func TestGlyphColor(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		if got := glyphColor(idMainRemove, buttonGlyphs[idMainRemove], false, dark); got != pick(glyphDisabled, dark) {
 			t.Errorf("disabled remove, dark %v: got %#x, want grey", dark, got)
+		}
+	}
+}
+
+func TestSchemeColor(t *testing.T) {
+	pair := [2]colorRef{1, 2}
+	for _, tc := range []struct {
+		dark, contrast bool
+		want           colorRef
+	}{{false, false, 1}, {true, false, 2}, {false, true, 3}, {true, true, 3}} {
+		if got := schemeColor(pair, 3, tc.dark, tc.contrast); got != tc.want {
+			t.Errorf("dark %v, high contrast %v: %d, want %d", tc.dark, tc.contrast, got, tc.want)
+		}
+	}
+}
+
+// luminance and contrast are WCAG's.
+func luminance(c colorRef) float64 {
+	part := func(v colorRef) float64 {
+		f := float64(v&0xFF) / 255
+		if f <= 0.04045 {
+			return f / 12.92
+		}
+		return math.Pow((f+0.055)/1.055, 2.4)
+	}
+	return 0.2126*part(c) + 0.7152*part(c>>8) + 0.0722*part(c>>16)
+}
+
+func contrast(a, b colorRef) float64 {
+	la, lb := luminance(a), luminance(b)
+	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+}
+
+func TestTextCanBeRead(t *testing.T) {
+	window := [2]colorRef{rgb(0xF0, 0xF0, 0xF0), darkWindow}
+	list := [2]colorRef{rgb(0xFF, 0xFF, 0xFF), darkField}
+	for name, tc := range map[string]struct{ text, on [2]colorRef }{
+		"good":           {toneColors[ToneGood], window},
+		"warn":           {toneColors[ToneWarn], window},
+		"bad":            {toneColors[ToneBad], window},
+		"secondary":      {secondaryText, window},
+		"warning":        {warnText, window},
+		"error":          {errorText, window},
+		"dimmed row":     {dimText, list},
+		"unfocused row":  {[2]colorRef{0, darkText}, [2]colorRef{rgb(0xD9, 0xD9, 0xD9), darkSelected}},
+		"dimmed, chosen": {[2]colorRef{0, darkText}, [2]colorRef{rgb(0xD9, 0xD9, 0xD9), darkSelected}},
+	} {
+		for i, theme := range []string{"light", "dark"} {
+			if c := contrast(tc.text[i], tc.on[i]); c < 4.5 {
+				t.Errorf("%s, %s: %.2f to 1", name, theme, c)
+			}
 		}
 	}
 }

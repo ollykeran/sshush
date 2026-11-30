@@ -23,9 +23,6 @@ import (
 const (
 	idMainProfile = 1250 + iota
 	idMainAudit
-	idMenuTags
-	idMenuNotes
-	idMenuExpires
 	idMenuRotate
 	idMenuRotateFinish
 )
@@ -57,7 +54,7 @@ func auditReport(found []hygiene.Finding) string {
 		}
 		b.WriteString("\n" + marks[f.Severity] + "  " + audit.Clean(f.Subject) + " " + audit.Clean(f.Detail) + ".")
 	}
-	b.WriteString("\n\nRight-click a key to replace it. 'sshush audit' says what else can be done.")
+	b.WriteString("\n\nMore, beside a key, replaces it. 'sshush audit' says what else can be done.")
 	return b.String()
 }
 

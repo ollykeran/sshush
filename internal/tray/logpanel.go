@@ -18,21 +18,14 @@ import (
 
 // The panel's own item IDs, and those of its controls on the main window.
 const (
-	idPanelLevelLabel = 600 + iota
-	idPanelLevel
-	idPanelPause
+	idPanelPause = 600 + iota
 	idPanelClear
 	idPanelText
 
-	idLogHeader
 	idLogLevelLabel
 	idLogLevel
-	idLogShow
 	idMainLogPanel
 )
-
-// logControls are the Settings page's Logging section.
-var logControls = []uint16{idLogHeader, idLogLevelLabel, idLogLevel, idLogShow}
 
 // Sizes at 96 DPI.
 const (
@@ -116,22 +109,31 @@ func panelText(events []agent.Event, cleared time.Time) (text string, last int) 
 // rect is a rectangle on the screen.
 type rect struct{ left, top, right, bottom int }
 
-// panelPlace docks a panel width wide to main, on a screen whose usable part
-// is work: at its right, else its left, else over its right edge, as beside a
-// maximized window there is no room. It never leaves the screen.
-func panelPlace(main, work rect, width int) rect {
-	width = min(width, work.right-work.left)
-	r := rect{top: max(main.top, work.top), bottom: min(main.bottom, work.bottom)}
-	switch {
-	case main.right >= work.left && main.right+width <= work.right:
-		r.left = main.right
-	case main.left <= work.right && main.left-width >= work.left:
-		r.left = main.left - width
-	default:
-		r.left = max(min(main.right, work.right)-width, work.left)
+// panelBeside is a panel width wide at main's right, as high as it.
+func panelBeside(main rect, width int) rect {
+	return rect{main.right, main.top, main.right + width, main.bottom}
+}
+
+// panelRoom makes room at main's right for a panel width wide, on a screen
+// whose usable part is work, and returns where main goes and the panel's
+// width. Main moves left; when that is not enough the panel narrows, down to
+// minPanel, and then main does, down to minMain. Where both fit already, main
+// stays as it is.
+func panelRoom(main, work rect, width, minMain, minPanel int) (rect, int) {
+	across := work.right - work.left
+	mw, h := main.right-main.left, main.bottom-main.top
+	width = min(width, max(across-mw, min(width, minPanel)))
+	mw = min(mw, max(across-width, min(mw, minMain)))
+	if main.left < work.left || main.left+mw+width > work.right {
+		main.left = max(min(main.left, work.right-width-mw), work.left)
 	}
-	r.right = r.left + width
-	return r
+	main.right = main.left + mw
+	if main.top < work.top || main.bottom > work.bottom {
+		h = min(h, work.bottom-work.top)
+		main.top = max(min(main.top, work.bottom-h), work.top)
+	}
+	main.bottom = main.top + h
+	return main, width
 }
 
 // panelLayout places the panel's controls in a cw by ch client area.
@@ -139,9 +141,6 @@ func panelLayout(cw, ch, dpi int) map[uint16]box {
 	s := func(v int) int { return scale(v, dpi) }
 	m, gap, h := s(8), s(lyGap), s(lyFieldH)
 	out := map[uint16]box{}
-	label := func(y, h int) int { return y + (h-s(lyLabelH))/2 }
-	out[idPanelLevelLabel] = box{m, label(m, h), s(36), s(lyLabelH)}
-	out[idPanelLevel] = box{m + s(40), m, s(102), s(180)} // open, its list
 	x := cw - m - s(56)
 	out[idPanelClear] = box{x, m, s(56), h}
 	out[idPanelPause] = box{x - gap - s(58), m, s(58), h}
@@ -154,8 +153,6 @@ func panelLayout(cw, ch, dpi int) map[uint16]box {
 func panelTemplate() []uint16 {
 	const stop = wsChild | wsVisible | wsTabStop
 	items := []dlgItem{
-		{style: wsChild | wsVisible, id: idPanelLevelLabel, class: classStatic, text: "&Level"},
-		{style: stop | wsVScroll | cbsDropDownList, id: idPanelLevel, class: classComboBox},
 		{style: stop | bsAutoCheckbox, id: idPanelPause, class: classButton, text: "&Pause"},
 		{style: stop, id: idPanelClear, class: classButton, text: "&Clear"},
 		{style: stop | esReadOnly | esMultiline | esAutoVScroll | esAutoHScroll | wsVScroll | wsHScroll, exStyle: wsExClientEdge, id: idPanelText, class: classEdit},

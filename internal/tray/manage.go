@@ -124,19 +124,22 @@ const (
 	lvsSingleSel    = 0x0004
 	lvsShowSelAlway = 0x0008
 	lvsNoSortHeader = 0x8000
+	lvsNoHeader     = 0x4000
 	ssIcon          = 0x0003
 	ssCenterImage   = 0x0200
 	ssNotify        = 0x0100
+	ssEditControl   = 0x2000 // breaks a long word as an edit control does
 	ssEndEllipsis   = 0x4000
 	ssPathEllipsis  = 0x8000
 	cbsDropDownList = 0x0003
 	esMultiline     = 0x0004
 	esAutoVScroll   = 0x0040
 	esReadOnly      = 0x0800
+	esWantReturn    = 0x1000 // Enter is a new line, not the default button
 	bsAutoCheckbox  = 0x0003
 	classListView   = "SysListView32"
 	wsGroup         = 0x00020000
-	bsOwnerDraw     = 0x000B
+	bsPushLike      = 0x1000
 	classComboBox   = 0x85
 	classListBox    = 0x83
 	lbsNotify       = 0x0001
@@ -145,7 +148,7 @@ const (
 
 // mainColumns heads the key list; keyRow fills it in this order. The
 // fingerprint, public key and file are in the details pane.
-var mainColumns = []string{"Name", "Type", "Status"}
+var mainColumns = []string{"Name", "Status", "Ask"}
 
 // buttonGlyphs gives each button its icon: a code point in Windows' icon font,
 // Segoe Fluent Icons or, before Windows 11, Segoe MDL2 Assets, which share
@@ -155,10 +158,11 @@ var buttonGlyphs = map[uint16]rune{
 	idMainAdd:         0xE710, // Add
 	idMainCreateKey:   0xE8D7, // Permissions: a key
 	idMainRemove:      0xE74D, // Delete
-	idMainAutoload:    0xE945, // LightningBolt
 	idMainRename:      0xE8AC, // Rename
 	idMainCopyFp:      0xE8C8, // Copy
 	idMainCopyPub:     0xE8C8, // Copy
+	idKeyCopy:         0xE8C8, // Copy
+	idKeyMore:         0xE712, // More
 	idMainAttachCert:  0xEB95, // Certificate
 	idMainSelftest:    0xE9D9, // Diagnostic
 	idMainDoctor:      0xE95E, // Health
@@ -212,6 +216,7 @@ func loadGlyph(a MainActions) rune {
 // footer.
 func mainTemplate() []uint16 {
 	const stop = wsChild | wsVisible | wsTabStop
+	const tab = bsAutoRadio | bsPushLike
 	btn := func(id uint16, text string) dlgItem {
 		return dlgItem{style: stop, id: id, class: classButton, text: text}
 	}
@@ -231,15 +236,16 @@ func mainTemplate() []uint16 {
 		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idMainProfile, class: classComboBox},
 		btn(idMainLock, "&Lock vault"),
 		btn(idMainRestart, "Restart agent"),
-		btn(idMainAgentToggle, "S&top agent"),
-		// The page tabs: owner-drawn buttons, drawn as Windows 11's top
-		// navigation is, which take the window's theme, dark included, as a
-		// tab control does not. A line runs under them.
-		{style: stop | wsGroup | bsOwnerDraw, id: idMainTabKeys, class: classButton, text: "&Keys"},
-		{style: stop | bsOwnerDraw, id: idMainTabVault, class: classButton, text: "&Vault"},
-		{style: stop | bsOwnerDraw, id: idMainTabActivity, class: classButton, text: "Activity"},
-		{style: stop | bsOwnerDraw, id: idMainTabHosts, class: classButton, text: "Known hosts"},
-		{style: stop | bsOwnerDraw, id: idMainTabSettings, class: classButton, text: "Settin&gs"},
+		btn(idMainAgentToggle, "&Stop agent"),
+		// The page tabs: radio buttons, so that a screen reader says which is
+		// chosen and the arrow keys go between them, drawn as Windows 11's top
+		// navigation is. A tab control takes no dark theme. A line runs under
+		// them.
+		{style: stop | wsGroup | tab, id: idMainTabKeys, class: classButton, text: "&Keys"},
+		{style: stop | tab, id: idMainTabVault, class: classButton, text: "&Vault"},
+		{style: stop | tab, id: idMainTabActivity, class: classButton, text: "A&ctivity"},
+		{style: stop | tab, id: idMainTabHosts, class: classButton, text: "Known hos&ts"},
+		{style: stop | tab, id: idMainTabSettings, class: classButton, text: "Settin&gs"},
 		label(idMainTabLine, 0, ""),
 		// The Keys page's command bar. Add ends the tabs' group.
 		{style: stop | wsGroup, id: idMainAdd, class: classButton, text: "&Add keys…"},
@@ -253,22 +259,38 @@ func mainTemplate() []uint16 {
 		// Details.
 		label(idMainDetailTitle, ssEndEllipsis, ""),
 		label(idMainDetailSub, ssEndEllipsis, ""),
+		btn(idKeyCopy, "Copy key"),
+		btn(idMainLoad, "L&oad"),
+		btn(idMainRename, "Rena&me…"),
+		btn(idKeyMore, "More…"),
+		btn(idMainRemove, "&Remove…"),
+		// Two views of the key, chosen as the pages are.
+		{style: stop | wsGroup | tab, id: idKeyTabDetails, class: classButton, text: "&Details"},
+		{style: stop | tab, id: idKeyTabData, class: classButton, text: "Key data"},
+		{style: stop | wsGroup | bsAutoCheckbox, id: idKeyAsk, class: classButton, text: "Ask before each use"},
+		label(idKeyAskCaption, ssEndEllipsis, ""),
+		{style: stop | bsAutoCheckbox, id: idKeyNotify, class: classButton, text: "Noti&fy when used"},
+		{style: stop | bsAutoCheckbox, id: idKeyAutoload, class: classButton, text: "Load when the vault is u&nlocked"},
+		label(idKeyTagsLabel, 0, "Tags"),
+		{style: stop | esAutoHScroll, exStyle: wsExClientEdge, id: idKeyTags, class: classEdit},
+		label(idKeyExpiresLabel, 0, "Replace on"),
+		{style: stop | esAutoHScroll, exStyle: wsExClientEdge, id: idKeyExpires, class: classEdit},
+		label(idKeyError, ssEndEllipsis, ""),
+		label(idKeyNotesLabel, ssEndEllipsis, "Notes (kept unencrypted)"),
+		{style: stop | wsBorder | wsVScroll | esMultiline | esAutoVScroll | esWantReturn, id: idKeyNotes, class: classEdit},
+		btn(idKeySave, "Save"),
 		label(idMainFpLabel, 0, "Fingerprint"),
 		field(idMainFp, esAutoHScroll),
 		btn(idMainCopyFp, "Copy"),
 		label(idMainPubLabel, 0, "Public key"),
 		field(idMainPub, esMultiline|esAutoVScroll),
 		btn(idMainCopyPub, "Co&py"),
-		label(idMainCertLabel, 0, "Certificate and details"),
+		label(idMainCertLabel, 0, "Certificate and use"),
 		field(idMainCert, esMultiline|esAutoVScroll),
 		btn(idMainAttachCert, "Attach…"),
 		label(idMainFromLabel, 0, "Added from"),
 		label(idMainFrom, ssPathEllipsis, ""),
 		btn(idMainOpenFrom, "Show in E&xplorer"),
-		btn(idMainLoad, "L&oad"),
-		btn(idMainAutoload, autoloadLabel(false)),
-		btn(idMainRename, "Rena&me…"),
-		btn(idMainRemove, "&Remove…"),
 	}
 	// The Vault page, hidden until its tab is chosen.
 	hiddenBtn := func(id uint16, text string) dlgItem {
@@ -325,62 +347,6 @@ func mainTemplate() []uint16 {
 	style := uint32(wsPopup | wsCaption | wsSysMenu | wsMinimizeBox | wsMaximizeBox | wsThickFrame | wsClipChildren |
 		dsSetFont | dsSetForeground | dsCenter)
 	return buildTemplate(style, 520, 320, "sshush", "Segoe UI", 9, items)
-}
-
-// settingsTemplate is the Settings page's controls, hidden until its tab is
-// chosen, in reading order: the left column, then the right.
-func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint32, string) dlgItem) []dlgItem {
-	edit := func(id uint16) dlgItem {
-		return dlgItem{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: id, class: classEdit}
-	}
-	list := func(id uint16) dlgItem {
-		return dlgItem{style: wsChild | wsTabStop | wsVScroll | wsBorder | lbsNotify | lbsNoIntegral, id: id, class: classListBox}
-	}
-	return []dlgItem{
-		label(idSetAgentHeader, ssEndEllipsis, "Agent"),
-		label(idSetTypeTitle, ssEndEllipsis, "The agent serves"),
-		label(idSetTypeCaption, ssEndEllipsis, ""),
-		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idSetType, class: classComboBox},
-		label(idSetSocketTitle, ssEndEllipsis, "Agent pipe"),
-		edit(idSetSocket),
-		btn(idSetSocketDefault, "Use default"),
-		label(idSetSocketCaption, ssEndEllipsis, ""),
-		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idSetPageant, class: classButton, text: "Also answer as Pageant"},
-		label(idSetPageantCaption, ssEndEllipsis, ""),
-		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idSetCygwin, class: classButton, text: "Also answer Git Bash (Cygwin socket)"},
-		label(idSetCygwinCaption, ssEndEllipsis, ""),
-		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idSetCards, class: classButton, text: "Show smartcard certificates"},
-		label(idSetCardsCaption, ssEndEllipsis, ""),
-		label(idSetVaultHeader, ssEndEllipsis, "Vault"),
-		label(idSetVaultTitle, ssEndEllipsis, "Vault file"),
-		edit(idSetVaultPath),
-		btn(idSetVaultBrowse, "Browse…"),
-		label(idSetVaultCaption, ssEndEllipsis, ""),
-		label(idSetTrayHeader, ssEndEllipsis, "This app"),
-		btn(idSetMore, "More settings…"),
-		// The label's mnemonic moves the focus to the drop-down after it.
-		{style: wsChild, id: idMainThemeLabel, class: classStatic, text: "T&heme"},
-		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idMainTheme, class: classComboBox},
-		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idMainStartup, class: classButton, text: "Start at sign-&in"},
-		btn(idSetWSL, "WSL…"),
-		btn(idSetWizard, "Run setup again…"),
-		label(idSetKeysHeader, ssEndEllipsis, "Key files"),
-		label(idSetKeysCaption, ssEndEllipsis, ""),
-		list(idSetKeysList),
-		btn(idSetKeysAdd, "Add files…"),
-		btn(idSetKeysRemove, "Remove"),
-		label(idSetDirsHeader, ssEndEllipsis, "Search folders"),
-		label(idSetDirsCaption, ssEndEllipsis, ""),
-		list(idSetDirsList),
-		btn(idSetDirsAdd, "Add folder…"),
-		btn(idSetDirsRemove, "Remove"),
-		label(idLogHeader, ssEndEllipsis, "Logging"),
-		label(idLogLevelLabel, ssEndEllipsis, "Record what the agent does"),
-		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idLogLevel, class: classComboBox},
-		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idLogShow, class: classButton, text: "Show the log beside this window"},
-		btn(idSetDiscard, "Discard changes"),
-		btn(idSetSave, "Save"),
-	}
 }
 
 // Tone colours the agent's state in the header.
@@ -674,8 +640,6 @@ type MainActions struct {
 	// ExportPPK writes the selected key's file as a PuTTY .ppk.
 	ExportPPK   bool
 	Start, Stop bool
-	// AutoloadOn is what the autoload button would set: the opposite of sel's.
-	AutoloadOn bool
 }
 
 // mainActions works out MainActions for a state and the selected row, sel,
@@ -710,7 +674,6 @@ func mainActions(s MainState, sel *vaultops.IdentityView) MainActions {
 		a.Remove = true
 		a.Load = sel.Loaded == vaultops.LoadNo
 		a.Autoload = true
-		a.AutoloadOn = !sel.Autoload
 		a.Rename = true
 	} else {
 		// Renaming a key the agent holds rewrites its file, which only an
@@ -718,14 +681,6 @@ func mainActions(s MainState, sel *vaultops.IdentityView) MainActions {
 		a.Rename = s.Backend.SpeaksOps
 	}
 	return a
-}
-
-// autoloadLabel names the autoload button by what pressing it does.
-func autoloadLabel(on bool) string {
-	if on {
-		return "Turn autoload o&n"
-	}
-	return "Turn autoload o&ff"
 }
 
 // restartReason says why the agent should restart to do what config says
@@ -754,13 +709,12 @@ func agentToggleLabel(a MainActions) string {
 	if a.Start {
 		return "&Start agent"
 	}
-	return "S&top agent"
+	return "&Stop agent"
 }
 
-// keyRow renders one row in mainColumns order. inVault says whether
-// autoload means anything for it.
-func keyRow(id vaultops.IdentityView, inVault bool) []string {
-	return []string{identityName(id), keyTypeLabel(id), statusLabel(id, inVault)}
+// keyRow renders one row in mainColumns order.
+func keyRow(s MainState, id vaultops.IdentityView) []string {
+	return []string{identityName(id), statusLabel(id), askLabel(s.Policies, id.Fingerprint)}
 }
 
 // identityName names a key by its comment, else its type.
@@ -806,25 +760,18 @@ func keyTypeLabel(id vaultops.IdentityView) string {
 	}
 }
 
-// statusLabel says whether ssh can use the key now and, in a vault, whether
-// it will be loaded when the vault is unlocked.
-func statusLabel(id vaultops.IdentityView, inVault bool) string {
+// statusLabel says whether the agent serves a key.
+func statusLabel(id vaultops.IdentityView) string {
 	if id.NeedsPassphrase {
 		return "Needs passphrase"
 	}
-	var s string
 	switch id.Loaded {
 	case vaultops.LoadYes:
-		s = "Loaded"
+		return "Loaded"
 	case vaultops.LoadNo:
-		s = "Not loaded"
-	default:
-		s = "Unknown"
+		return "Not loaded"
 	}
-	if inVault && id.Autoload {
-		s += " · autoload"
-	}
-	return s
+	return "Unknown"
 }
 
 // DetailView is what the details pane shows for the selected key.
@@ -887,19 +834,15 @@ func detailOf(s MainState, sel *vaultops.IdentityView) DetailView {
 	case vaultops.LoadNo:
 		parts = append(parts, "not loaded")
 	}
-	if inVault {
-		if sel.Autoload {
-			parts = append(parts, "loads when the vault is unlocked")
-		} else {
-			parts = append(parts, "loads only when you ask")
-		}
+	if on := metaOf(s, sel).RetireOn; on != "" { // first, not to be cut off
+		parts = slices.Insert(parts, 0, "to be removed on "+on)
 	}
 	d.Sub = strings.Join(parts, " · ")
 	d.Certificate = certificateLines(*sel, s.Constraints[sel.Fingerprint], time.Now())
 	if line := hostsLine(s.Hosts[sel.Fingerprint]); line != "" {
 		d.Certificate = append(d.Certificate, line)
 	}
-	for _, line := range hygiene.MetaLines(metaOf(s, sel), time.Now()) {
+	for _, line := range hygiene.MetaLines(dataMeta(metaOf(s, sel)), time.Now()) {
 		d.Certificate = append(d.Certificate, audit.Clean(line))
 	}
 	switch {
@@ -982,9 +925,9 @@ func mainStatus(s MainState) (text string, isErr bool) {
 	}
 	n := len(s.Listed.Identities)
 	if n == 1 {
-		text = "1 identity in the vault"
+		text = "1 key in the vault"
 	} else {
-		text = fmt.Sprintf("%d identities in the vault", n)
+		text = fmt.Sprintf("%d keys in the vault", n)
 	}
 	switch {
 	case !s.Reachable:

@@ -6,21 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unsafe"
 
 	"github.com/ollykeran/sshush/internal/utils"
 	"golang.org/x/sys/windows"
-)
-
-// Items of the Add button's menu, and the list's Export item. They are
-// commands, not controls, so they sit apart from the window's item IDs.
-const (
-	idMenuAddFile = 900 + iota
-	idMenuImportWindows
-	idMenuImportPageant
-	idMenuExportPPK
-	idMenuNotify
-	idMenuConfirm
 )
 
 // addMenu drops the Add button's menu: a key file, or keys from another agent.
@@ -28,24 +16,14 @@ func (w *mainWindow) addMenu() {
 	if !w.actions().Add {
 		return
 	}
-	menu, _, _ := procCreatePopupMenu.Call()
-	if menu == 0 {
-		return
-	}
-	defer procDestroyMenu.Call(menu)
-	item := func(id uint16, text string) {
-		p, _ := windows.UTF16PtrFromString(text)
-		procAppendMenuW.Call(menu, mfString, uintptr(id), uintptr(unsafe.Pointer(p)))
-	}
-	item(idMenuAddFile, "Key &file…")
-	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
-	item(idMenuImportWindows, "Import from the &Windows ssh-agent…")
-	item(idMenuImportPageant, "Import from &PuTTY / Pageant…")
-	var r [4]int32
-	procGetWindowRect.Call(control(w.hwnd, idMainAdd), uintptr(unsafe.Pointer(&r)))
-	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmReturnCmd, uintptr(r[0]), uintptr(r[3]), 0, w.hwnd, 0)
+	cmd := w.dropMenu(idMainAdd, []menuItem{
+		{id: idMenuAddFile, text: "Key &file…"},
+		{},
+		{id: idMenuImportWindows, text: "Import from the &Windows ssh-agent…"},
+		{id: idMenuImportPageant, text: "Import from &PuTTY / Pageant…"},
+	})
 	if cmd != 0 {
-		w.command(uint16(cmd))
+		w.command(cmd)
 	}
 }
 

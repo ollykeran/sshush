@@ -3,8 +3,6 @@ package tray
 import (
 	"context"
 	"errors"
-	"fmt"
-	goruntime "runtime"
 	"slices"
 	"sync"
 
@@ -16,12 +14,12 @@ import (
 
 const wmWSLDone = wmApp + 10 // the distros were asked, or one was changed
 
-// wslDialog is the open WSL window's state. distros and busy belong to its
-// thread; next, under mu, is what a goroutine hands it.
-var wslDialog struct {
-	sync.Mutex
+// wslState is the WSL category's. distros, busy and status belong to the
+// window's thread; next, under mu, is what a goroutine hands it.
+type wslState struct {
 	distros []wslDistro
 	busy    bool
+	status  string
 
 	mu   sync.Mutex
 	next struct {
@@ -30,25 +28,8 @@ var wslDialog struct {
 	}
 }
 
-var wslDialogProc uintptr
-
-// Not where it is declared: the procedure leads back to what uses it.
-func init() { wslDialogProc = windows.NewCallback(wslProc) }
-
-// wslWindow shows the WSL window over the main one until it is closed.
-func (w *mainWindow) wslWindow() {
-	w.run("WSL…", func() opResult {
-		wslDialog.Lock()
-		defer wslDialog.Unlock()
-		goruntime.LockOSThread()
-		defer goruntime.UnlockOSThread()
-		if r, e := runTemplate(w.hwnd, wslTemplate(), wslDialogProc); r == -1 {
-			return opResult{err: fmt.Errorf("could not open the WSL window: %w", e)}
-		}
-		w.t.recheckSoon()
-		return opResult{}
-	})
-}
+// osAskDistros asks the distros. A variable for tests: it runs wsl.exe.
+var osAskDistros = askDistros
 
 // userDistros are the installed distros, less those of Docker Desktop and
 // Podman.
@@ -74,27 +55,98 @@ func askDistros(ctx context.Context, sys doctor.System) []wslDistro {
 	return out
 }
 
-// wslStart does work, if there is any, and then asks the distros.
-func wslStart(hwnd uintptr, working string, work func(sys doctor.System) string) {
-	d := &wslDialog
-	d.busy = true
-	setText(control(hwnd, idMessage), working)
-	for _, id := range []int{idWSLSetUp, idWSLRemove, idWSLAgain} {
-		procEnableWindow.Call(control(hwnd, id), 0)
+// askWSL asks the distros that run, unless they are being asked already.
+func (w *mainWindow) askWSL() { w.startWSL("Asking the distros that run…", nil) }
+
+// startWSL does work, if there is any, and then asks the distros, on another
+// goroutine: the rest of the window can be used meanwhile.
+func (w *mainWindow) startWSL(working string, work func(sys doctor.System) string) {
+	d, hwnd, t := w.wsl, w.hwnd, w.t
+	if d.busy {
+		return
 	}
+	d.busy, d.status = true, working
+	w.updateWSL()
 	go func() {
 		sys, note := doctor.Local(runtime.ConfigPathDefault()), ""
 		if work != nil {
 			note = work(sys)
+			t.recheckSoon()
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), distroTimeout)
 		defer cancel()
-		distros := askDistros(ctx, sys)
+		distros := osAskDistros(ctx, sys)
 		d.mu.Lock()
 		d.next.distros, d.next.note = distros, note
 		d.mu.Unlock()
 		procPostMessageW.Call(hwnd, wmWSLDone, 0, 0)
 	}()
+}
+
+// wslDone shows what the distros said.
+func (w *mainWindow) wslDone() {
+	d, list := w.wsl, control(w.hwnd, idWSLList)
+	name := ""
+	if i := listSelection(list); i >= 0 && i < len(d.distros) {
+		name = d.distros[i].Name
+	}
+	d.mu.Lock()
+	d.distros, d.busy, d.status = d.next.distros, false, d.next.note
+	d.mu.Unlock()
+	fillList(list, wslRows(d.distros))
+	keep := max(slices.IndexFunc(d.distros, func(x wslDistro) bool { return x.Name == name }), 0)
+	if len(d.distros) > 0 {
+		procSendMessageW.Call(list, lbSetCurSel, uintptr(keep), 0)
+	} else if d.status == "" {
+		d.status = "There are no WSL distros on this PC."
+	}
+	w.updateWSL()
+	w.giveFocusBack(false)
+}
+
+// updateWSL shows the selected distro, and what can be done with it.
+func (w *mainWindow) updateWSL() {
+	d, list := w.wsl, control(w.hwnd, idWSLList)
+	had, _, _ := procGetFocus.Call()
+	text, setUp, remove := "", false, false
+	if i := listSelection(list); i >= 0 && i < len(d.distros) {
+		text, setUp, remove = wslDetail(d.distros[i]), wslCanSetUp(d.distros[i]), wslCanRemove(d.distros[i])
+	}
+	setText(control(w.hwnd, idWSLDetail), text)
+	setText(control(w.hwnd, idWSLStatus), d.status)
+	for id, on := range map[int]bool{idWSLAgain: true, idWSLSetUp: setUp, idWSLRemove: remove} {
+		h := control(w.hwnd, id)
+		on = on && !d.busy
+		procEnableWindow.Call(h, boolArg(on))
+		if had == h && !on { // what was pressed has the focus no more
+			w.lostFocus = id
+			procSendMessageW.Call(w.hwnd, wmNextDlgCtl, list, 1)
+		}
+	}
+}
+
+// wslCommand handles a notification from one of the category's controls,
+// reporting whether it was one.
+func (w *mainWindow) wslCommand(id, code uint16) bool {
+	if id < idWSLList || id > idWSLAgain {
+		return false
+	}
+	d, hwnd, i := w.wsl, w.hwnd, listSelection(control(w.hwnd, idWSLList))
+	there := i >= 0 && i < len(d.distros)
+	switch {
+	case id == idWSLList && code == lbnSelChange:
+		w.updateWSL()
+	case code != bnClicked || d.busy:
+	case id == idWSLAgain:
+		w.askWSL()
+	case id == idWSLSetUp && there:
+		name := d.distros[i].Name
+		w.startWSL("Looking into "+name+"…", func(sys doctor.System) string { return setUpDistro(hwnd, sys, name) })
+	case id == idWSLRemove && there:
+		name := d.distros[i].Name
+		w.startWSL("Looking into "+name+"…", func(sys doctor.System) string { return removeRelay(hwnd, sys, name) })
+	}
+	return true
 }
 
 // setUpDistro has the distro name use this agent, showing the user what
@@ -156,88 +208,4 @@ func removeRelay(hwnd uintptr, sys doctor.System, name string) string {
 		return oneLine(err.Error())
 	}
 	return name + " no longer uses this agent."
-}
-
-func wslProc(hwnd, msg, wParam, lParam uintptr) uintptr {
-	d := &wslDialog
-	switch msg {
-	case wmInitDialog:
-		d.distros = nil
-		themeWindow(hwnd)
-		procSetForegroundWindow.Call(hwnd)
-		procSetFocus.Call(control(hwnd, idWSLList))
-		wslStart(hwnd, "Asking the distros that run…", nil)
-		return 0
-
-	case wmWSLDone:
-		keep := max(listSelection(control(hwnd, idWSLList)), 0)
-		d.mu.Lock()
-		d.distros, d.busy = d.next.distros, false
-		note := d.next.note
-		d.mu.Unlock()
-		fillList(control(hwnd, idWSLList), wslRows(d.distros))
-		procSendMessageW.Call(control(hwnd, idWSLList), lbSetCurSel, uintptr(min(keep, len(d.distros)-1)), 0)
-		procEnableWindow.Call(control(hwnd, idWSLAgain), 1)
-		if note == "" && len(d.distros) == 0 {
-			note = "There are no WSL distros on this PC."
-		}
-		setText(control(hwnd, idMessage), note)
-		wslSelected(hwnd)
-		return 1
-
-	case wmCtlColorStatic:
-		if lParam == control(hwnd, idWSLDetail) {
-			return fieldCtlColor(wParam)
-		}
-		return themedCtlColor(msg, wParam, false)
-
-	case wmCtlColorDlg, wmCtlColorBtn, wmCtlColorEdit, wmCtlColorListBox:
-		return themedCtlColor(msg, wParam, false)
-
-	case wmThemeChanged:
-		applyWindowTheme(hwnd)
-		return 1
-
-	case wmDestroy:
-		unthemeWindow(hwnd)
-		return 0
-
-	case wmCommand:
-		id, code := wParam&0xFFFF, (wParam>>16)&0xFFFF
-		i := listSelection(control(hwnd, idWSLList))
-		there := i >= 0 && i < len(d.distros)
-		switch {
-		case id == idWSLList && code == lbnSelChange:
-			wslSelected(hwnd)
-		case code != bnClicked:
-		case id == idCancel: // also Esc and the close button
-			if !d.busy {
-				procEndDialog.Call(hwnd, idCancel)
-			}
-		case d.busy:
-		case id == idWSLAgain:
-			wslStart(hwnd, "Asking the distros that run…", nil)
-		case id == idWSLSetUp && there:
-			name := d.distros[i].Name
-			wslStart(hwnd, "Looking into "+name+"…", func(sys doctor.System) string { return setUpDistro(hwnd, sys, name) })
-		case id == idWSLRemove && there:
-			name := d.distros[i].Name
-			wslStart(hwnd, "Looking into "+name+"…", func(sys doctor.System) string { return removeRelay(hwnd, sys, name) })
-		}
-		return 1
-	}
-	return 0
-}
-
-// wslSelected shows the selected distro.
-func wslSelected(hwnd uintptr) {
-	d := &wslDialog
-	i := listSelection(control(hwnd, idWSLList))
-	text, setUp, remove := "", false, false
-	if i >= 0 && i < len(d.distros) {
-		text, setUp, remove = wslDetail(d.distros[i]), wslCanSetUp(d.distros[i]), wslCanRemove(d.distros[i])
-	}
-	setText(control(hwnd, idWSLDetail), text)
-	procEnableWindow.Call(control(hwnd, idWSLSetUp), boolArg(!d.busy && setUp))
-	procEnableWindow.Call(control(hwnd, idWSLRemove), boolArg(!d.busy && remove))
 }

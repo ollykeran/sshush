@@ -58,8 +58,6 @@ const (
 	idSetDiscard
 	// Not settings, so they are after them: see settingsCommand.
 	idSetWizard
-	idSetWSL
-	idSetMore
 )
 
 // agentTypeChoice is one of the Settings page's choices for [agent].type.
@@ -192,7 +190,7 @@ func settingsCaption(field uint16, problems []FieldProblem) (text string, proble
 func settingsCaptionFor(field uint16, s config.CoreSettings, problems []FieldProblem) string {
 	text, problem := settingsCaption(field, problems)
 	if problem == nil && field == idSetCygwinCaption && s.CygwinSocket {
-		return "In Git Bash: export SSH_AUTH_SOCK=" + cygwinSocketShown(s.CygwinSocketPath)
+		return "In Git Bash: " + cygwinLine(s)
 	}
 	if problem == nil && field == idSetPageantCaption && s.PageantEmulation {
 		if window, pipe := pageantServes(); window {
@@ -206,6 +204,11 @@ func settingsCaptionFor(field uint16, s config.CoreSettings, problems []FieldPro
 		}
 	}
 	return text
+}
+
+// cygwinLine is the line that points Git Bash at the Cygwin socket.
+func cygwinLine(s config.CoreSettings) string {
+	return "export SSH_AUTH_SOCK=" + cygwinSocketShown(s.CygwinSocketPath)
 }
 
 // cygwinSocketShown is the Cygwin socket file's path as Git Bash would take

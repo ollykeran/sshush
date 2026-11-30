@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/approval"
@@ -20,7 +21,86 @@ const (
 	idApproveUntilLock
 	idApproveAllApps
 	idApproveIcon
+	// The request's facts take two IDs each, from here on: a label's and a
+	// value's. Nothing may follow this in the list.
+	idApproveRows
 )
+
+// approvalEditRunes is how long a value may be to be shown whole. A longer one
+// is in a field that scrolls, so that no value can push another, or the
+// buttons, off the screen.
+const approvalEditRunes = 120
+
+// approvalNameRunes is how much of a name the heading has room for. The rows
+// have all of it.
+const approvalNameRunes = 48
+
+// Sizes of the approval dialog at 96 DPI, beside those of layout.go.
+const (
+	apWidth     = 596
+	apTextX     = 72
+	apIcon      = 32
+	apEditLines = 4
+	apRowGap    = 4
+	apButtonW   = 128
+)
+
+func approveLabel(i int) uint16 { return idApproveRows + uint16(2*i) }
+func approveValue(i int) uint16 { return idApproveRows + uint16(2*i+1) }
+
+// approvalMetrics is what approvalLayout needs to have measured, in pixels.
+type approvalMetrics struct {
+	dpi     int
+	labelW  int   // the widest of the rows' labels
+	heading int   // the heading's height at approvalTextWidth
+	foot    int   // the height of the line over the buttons, at approvalFootWidth
+	values  []int // each row's height at valueWidth; 0 for a field that scrolls
+	lineH   int
+	buttons []uint16
+	check   bool
+}
+
+func approvalTextWidth(dpi int) int { return scale(apWidth-apTextX-lyMargin, dpi) }
+func approvalFootWidth(dpi int) int { return scale(apWidth-2*lyMargin, dpi) }
+
+// valueWidth is how wide the rows' values are.
+func (m approvalMetrics) valueWidth() int {
+	return approvalTextWidth(m.dpi) - m.labelW - scale(lyGap, m.dpi)
+}
+
+// approvalLayout places the dialog's controls and returns the height of its
+// client area, which is scale(apWidth) wide. Labels and values are two
+// columns: a value that wraps stays in its own.
+func approvalLayout(m approvalMetrics) (map[uint16]box, int) {
+	s := func(v int) int { return scale(v, m.dpi) }
+	out := map[uint16]box{}
+	x, w := s(apTextX), approvalTextWidth(m.dpi)
+	y := s(lyMargin)
+	out[idApproveIcon] = box{s(lyMargin) + s(8), y, s(apIcon), s(apIcon)}
+	out[idError] = box{x, y, w, m.heading}
+	y += max(m.heading, s(apIcon)) + s(lyGap)
+	for i, h := range m.values {
+		if h == 0 {
+			h = apEditLines*m.lineH + s(6)
+		}
+		out[approveLabel(i)] = box{x, y, m.labelW, m.lineH}
+		out[approveValue(i)] = box{x + m.labelW + s(lyGap), y, m.valueWidth(), h}
+		y += h + s(apRowGap)
+	}
+	y += s(lyGap)
+	if m.check {
+		out[idApproveAllApps] = box{x, y, w, s(lyCheckH)}
+		y += s(lyCheckH) + s(lyGap)
+	}
+	out[idEdit] = box{s(lyMargin), y, approvalFootWidth(m.dpi), m.foot}
+	y += m.foot + s(lyGap)
+	// Deny is last, at the right.
+	for i, id := range m.buttons {
+		right := s(apWidth) - s(lyMargin) - (len(m.buttons)-1-i)*(s(apButtonW)+s(lyGap))
+		out[id] = box{right - s(apButtonW), y, s(apButtonW), s(lyButtonH)}
+	}
+	return out, y + s(lyButtonH) + s(lyMargin)
+}
 
 // approvalGuard is how long the dialog takes no answer after it comes up: a
 // click or key already on its way was meant for something else.
@@ -40,35 +120,61 @@ func approvalTemplate(r agent.ApprovalRequest, s agent.ApprovalState) []uint16 {
 	const stop = wsChild | wsVisible | wsTabStop
 	foot := "Denied if you do not answer within 30 seconds."
 	if r.Cacheable {
-		foot = "An allowed program is not asked about again until that ends. " + foot
+		foot = "Allow once covers this request only. The other two end early if the agent locks or stops, Windows locks, you switch user or the PC sleeps. " + foot
 	}
 	if s.Method == approval.MethodHello {
 		foot += " Windows Hello verifies you next."
 	}
-	text := strings.Join(approval.Lines(r), "\n")
 	items := []dlgItem{
 		{style: wsChild | wsVisible | ssIcon | ssCenterImage, x: 10, y: 10, cx: 24, cy: 22, id: idApproveIcon, class: classStatic},
 		{style: wsChild | wsVisible | ssNoPrefix, x: 42, y: 10, cx: 288, cy: 10, id: idError, class: classStatic, text: approvalHeading(r)},
-		{style: wsChild | wsVisible | ssNoPrefix, x: 42, y: 26, cx: 288, cy: 76, id: idMessage, class: classStatic, text: text},
-		{style: wsChild | wsVisible | ssNoPrefix, x: 10, y: 120, cx: 320, cy: 18, id: idEdit, class: classStatic, text: foot},
 	}
+	for i, f := range approval.Fields(r) {
+		value := dlgItem{style: wsChild | wsVisible | ssNoPrefix | ssEditControl, id: approveValue(i), class: classStatic, text: f.Value}
+		if approvalScrolls(f.Value) {
+			// Without ES_WANTRETURN: Enter is the default button's, Deny.
+			value.style, value.class = stop|wsVScroll|esMultiline|esReadOnly, classEdit
+		}
+		items = append(items, dlgItem{style: wsChild | wsVisible | ssNoPrefix, id: approveLabel(i), class: classStatic, text: f.Label}, value)
+	}
+	footer := dlgItem{style: wsChild | wsVisible | ssNoPrefix, x: 10, y: 120, cx: 320, cy: 18, id: idEdit, class: classStatic, text: foot}
 	button := func(id uint16, x int16, text string) dlgItem {
 		return dlgItem{style: stop, x: x, y: 144, cx: 74, cy: 15, id: id, class: classButton, text: text}
 	}
 	if r.Cacheable {
 		if r.Via != agent.ViaForwarded {
-			items = append(items, dlgItem{style: stop | bsAutoCheckbox, x: 42, y: 104, cx: 288, cy: 12, id: idApproveAllApps, class: classButton, text: "For &any program on this PC"})
+			items = append(items, dlgItem{style: stop | bsAutoCheckbox, x: 42, y: 104, cx: 288, cy: 12, id: idApproveAllApps, class: classButton, text: approvalAllAppsLabel(s.Remember)})
 		}
 		_, timed := timedScope(s.Remember)
-		items = append(items, button(idApproveOnce, 10, "Allow &once"), button(idApproveTimed, 92, timed), button(idApproveUntilLock, 174, "Allow until &lock"))
+		items = append(items, footer, button(idApproveOnce, 10, "Allow &once"), button(idApproveTimed, 92, timed), button(idApproveUntilLock, 174, "Allow until &lock"))
 	} else {
-		items = append(items, button(idApproveOnce, 174, "&Allow once"))
+		items = append(items, footer, button(idApproveOnce, 174, "&Allow once"))
 	}
 	deny := button(idCancel, 256, "&Deny")
 	deny.style |= bsDefPush
 	items = append(items, deny)
 	style := uint32(wsPopup | wsCaption | wsSysMenu | dsSetFont | dsModalFrame | dsSetForeground | dsCenter)
 	return buildTemplate(style, 340, 168, "sshush", "Segoe UI", 9, items)
+}
+
+func approvalScrolls(value string) bool { return utf8.RuneCountInString(value) > approvalEditRunes }
+
+// approvalAllAppsLabel says which of the answers the check box is about: Allow
+// once is for the one program whatever it says.
+func approvalAllAppsLabel(remember string) string {
+	_, timed := timedScope(remember)
+	timed = strings.TrimPrefix(strings.ReplaceAll(timed, "&", ""), "Allow ")
+	return "&Also allow every other program to use this key (" + timed + " or until lock)"
+}
+
+// approvalShort is a name as the heading has it: without the spaces that could
+// make it look like more than a name, and no longer than there is room for.
+func approvalShort(name string) string {
+	r := []rune(strings.Join(strings.Fields(name), " "))
+	if len(r) > approvalNameRunes {
+		return string(r[:approvalNameRunes-1]) + "…"
+	}
+	return string(r)
 }
 
 // approvalHeading is the dialog's question.
@@ -80,7 +186,7 @@ func approvalHeading(r agent.ApprovalRequest) string {
 	if r.Via == agent.ViaForwarded {
 		name = "A host the agent is forwarded to"
 	}
-	return name + " asks to use " + approval.KeyName(r.KeyComment, r.KeyFP)
+	return approvalShort(name) + " asks to use " + approvalShort(approval.KeyName(r.KeyComment, r.KeyFP))
 }
 
 // approvalAnswer is the answer the dialog's button id stands for.
@@ -153,11 +259,25 @@ func (q *approvalQueue) answer(id string) {
 	q.answered[id] = true
 }
 
-// approvalModes are the Activity page's choices for [approval].mode.
+// approvalModes are the Settings page's choices for [approval].mode.
 var approvalModes = []struct{ mode, label string }{
 	{approval.ModeOff, "Never"},
 	{approval.ModeNewApp, "For each new program"},
 	{approval.ModeEveryUse, "Every time"},
+}
+
+// approvalCaption says what the mode means. Whatever the
+// mode, a key can say that it must be asked about.
+func approvalCaption(mode string) string {
+	switch mode {
+	case approval.ModeNewApp:
+		return "Asks when a program first uses a key."
+	case approval.ModeEveryUse:
+		return "Asks every time a key is used."
+	case approval.ModeOff, "":
+		return "Asks only if a key requires it."
+	}
+	return "Could not read this setting."
 }
 
 func approvalModeIndex(mode string) int {
@@ -169,14 +289,11 @@ func approvalModeIndex(mode string) int {
 	return 0
 }
 
-// grantsText lists grants for a message box, and what it asks.
-func grantsText(grants []agent.Grant) string {
-	if len(grants) == 0 {
-		return "No program may use a key without asking first."
-	}
+// grantLines lists grants, a line for each.
+func grantLines(grants []agent.Grant) []string {
 	lines := make([]string, len(grants))
 	for i, g := range grants {
 		lines[i] = approval.GrantLine(g)
 	}
-	return "These may use keys without asking:\n\n" + strings.Join(lines, "\n") + "\n\nRevoke all of them?"
+	return lines
 }

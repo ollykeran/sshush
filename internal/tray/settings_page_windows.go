@@ -111,11 +111,9 @@ func fillList(list uintptr, items []string) {
 func (w *mainWindow) updateSettings() {
 	f := &w.settings
 	f.problems = settingsProblems(f.edit)
+	w.updateCategories()
 	for _, id := range []uint16{idSetTypeCaption, idSetSocketCaption, idSetPageantCaption, idSetCygwinCaption, idSetCardsCaption, idSetVaultCaption, idSetKeysCaption, idSetDirsCaption} {
-		text := settingsCaptionFor(id, f.edit, f.problems)
-		h := control(w.hwnd, int(id))
-		setText(h, text)
-		procRedrawWindow.Call(h, 0, 0, rdwInvalidate|rdwErase) // its colour may change
+		w.setCaption(id, settingsCaptionFor(id, f.edit, f.problems))
 	}
 	on := f.loaded && !w.busy
 	for _, id := range []uint16{idSetType, idSetSocket, idSetSocketDefault, idSetPageant, idSetCygwin, idSetCards, idSetVaultPath, idSetVaultBrowse, idSetKeysList, idSetKeysAdd, idSetDirsList, idSetDirsAdd} {
@@ -200,6 +198,8 @@ func (w *mainWindow) settingsCommand(id, code uint16) bool {
 		w.saveSettings()
 	}
 	w.updateSettings()
+	w.updateNow()
+	w.layout() // for a caption that takes another line
 	return true
 }
 
@@ -276,6 +276,7 @@ func (w *mainWindow) saveSettings() bool {
 		for _, p := range problems {
 			if p.Blocker {
 				w.setStatus("Not saved: "+p.Text, true)
+				w.openSetting(p.Field)
 				break
 			}
 		}
@@ -323,6 +324,9 @@ func (w *mainWindow) saveSettings() bool {
 // leaveSettings asks what to do with unsaved settings before the page is
 // left, and reports whether it may be.
 func (w *mainWindow) leaveSettings() bool {
+	if !w.leaveCommand() {
+		return false
+	}
 	if !w.settings.dirty() {
 		return true
 	}

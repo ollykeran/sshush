@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,7 +59,7 @@ func TestMainTemplateLayout(t *testing.T) {
 	}
 	// Each keyboard mnemonic reaches one control.
 	keys := map[rune]string{}
-	for _, text := range append(texts, autoloadLabel(true), autoloadLabel(false), HeaderLock{Locked: true}.label(), "&Start agent", "&Unload") {
+	for _, text := range append(texts, HeaderLock{Locked: true}.label(), "&Start agent", "&Unload") {
 		i := strings.IndexRune(text, '&')
 		if i < 0 || i+1 >= len(text) {
 			continue
@@ -73,7 +74,7 @@ func TestMainTemplateLayout(t *testing.T) {
 
 // alternates reports whether a and b are labels one button switches between.
 func alternates(a, b string) bool {
-	pairs := [][2]string{{"&Lock", "Unlo&ck…"}, {autoloadLabel(true), autoloadLabel(false)}, {"S&top agent", "&Start agent"}, {"L&oad", "&Unload"}}
+	pairs := [][2]string{{"&Lock vault", "Un&lock vault…"}, {"&Stop agent", "&Start agent"}, {"L&oad", "&Unload"}}
 	for _, p := range pairs {
 		if (a == p[0] && b == p[1]) || (a == p[1] && b == p[0]) {
 			return true
@@ -107,7 +108,7 @@ func TestMainActions(t *testing.T) {
 	}{
 		{"vault, nothing selected", vaultUp(), nil, MainActions{Add: true, Lock: true, Stop: true}},
 		{"vault, loaded selected", vaultUp(), loaded, MainActions{Add: true, Lock: true, Stop: true, Remove: true, Unload: true, Autoload: true, AttachCert: true, Rename: true, Copy: true}},
-		{"vault, unloaded selected", vaultUp(), unloaded, MainActions{Add: true, Lock: true, Stop: true, Remove: true, Load: true, Autoload: true, AutoloadOn: true, AttachCert: true, Rename: true, Copy: true}},
+		{"vault, unloaded selected", vaultUp(), unloaded, MainActions{Add: true, Lock: true, Stop: true, Remove: true, Load: true, Autoload: true, AttachCert: true, Rename: true, Copy: true}},
 		{"locked", locked, unloaded, MainActions{Unlock: true, Stop: true, Copy: true}},
 		{"agent down", down, unloaded, MainActions{Start: true, Copy: true}},
 		{"no vault yet", noVault, nil, MainActions{CreateVault: true, Stop: true}},
@@ -162,8 +163,8 @@ func TestMainStatus(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{"one identity", withIDs(vaultUp(), 1), "1 identity in the vault.", false},
-		{"several", withIDs(vaultUp(), 3), "3 identities in the vault.", false},
+		{"one identity", withIDs(vaultUp(), 1), "1 key in the vault.", false},
+		{"several", withIDs(vaultUp(), 3), "3 keys in the vault.", false},
 		{"agent down, vault file read", withIDs(down, 2), "Start the agent", false},
 		{"agent down, no vault", MainState{Managed: true}, "not running", false},
 		{"external agent down", MainState{}, "not reachable", true},
@@ -185,23 +186,9 @@ func TestMainStatus(t *testing.T) {
 func TestKeyRow(t *testing.T) {
 	k := testKey(t, "")
 	id := vaultops.IdentityView{Fingerprint: "SHA256:x", KeyType: k.Format, Loaded: vaultops.LoadYes, Autoload: true, PublicKey: k.Blob}
-	tests := []struct {
-		inVault bool
-		want    []string
-	}{
-		{true, []string{"ED25519 key", "ED25519", "Loaded · autoload"}},
-		{false, []string{"ED25519 key", "ED25519", "Loaded"}},
-	}
-	for _, tc := range tests {
-		row := keyRow(id, tc.inVault)
-		if len(row) != len(mainColumns) {
-			t.Fatalf("row has %d cells for %d columns", len(row), len(mainColumns))
-		}
-		for i := range tc.want {
-			if row[i] != tc.want[i] {
-				t.Errorf("in vault %v, cell %d (%s): got %q, want %q", tc.inVault, i, mainColumns[i], row[i], tc.want[i])
-			}
-		}
+	row := keyRow(MainState{Policies: map[string]agent.KeyPolicy{"SHA256:x": {Confirm: true}}}, id)
+	if want := []string{"ED25519 key", "Loaded", "Always"}; !slices.Equal(row, want) || len(row) != len(mainColumns) {
+		t.Errorf("got %q, want %q", row, want)
 	}
 }
 
@@ -243,7 +230,7 @@ func TestDetailOf(t *testing.T) {
 	if !strings.HasPrefix(d.PublicKey, "ssh-ed25519 AAAA") || !strings.HasSuffix(d.PublicKey, " work") {
 		t.Errorf("public key line: got %q", d.PublicKey)
 	}
-	if d.Sub != "ED25519 · not loaded · loads only when you ask" {
+	if d.Sub != "ED25519 · not loaded" {
 		t.Errorf("sub: got %q", d.Sub)
 	}
 	if !strings.HasSuffix(d.From, "id_work") {
