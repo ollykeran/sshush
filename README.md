@@ -26,12 +26,12 @@ Stock agent is minimal: good for some workflows, easy to make invisible. sshush 
 | Log of which program used which key | yes | no | no | partly | no |
 | Unlock with Windows Hello | yes | no | no | yes | with a plugin |
 | Certificates | yes | yes | yes | no | partly |
-| FIDO2 (`-sk`) keys | no | yes | no | no | no |
-| TPM-held keys | no | no | no | no | no |
+| FIDO2 (`-sk`) keys | yes | yes | no | no | no |
+| TPM-held keys | yes | no | no | no | no |
 | PPK import | yes | no | reads them | no | reads them |
 | Command line | yes | `ssh-add` | no | `op` | no |
 | Terminal UI | yes | no | no | no | no |
-| Signed by its publisher | not yet | yes | yes | yes | no |
+| Signed | from the Microsoft Store | yes | yes | yes | no |
 | Open source | yes | yes | yes | no | yes |
 
 As far as we know in November 2026: the other columns come from those programs' documentation, not from tests of ours. [Corrections are welcome](https://github.com/ollykeran/sshush/issues). Moving from one of them? See the guides for [Windows' ssh-agent](docs/migrate-from-windows-ssh-agent.md), [Pageant](docs/migrate-from-pageant.md) and [1Password](docs/migrate-from-1password.md).
@@ -40,6 +40,14 @@ As far as we know in November 2026: the other columns come from those programs' 
 [^2]: It can forget a key's decrypted form until its passphrase is given again.
 
 ## Demo
+
+**Windows tray:** the agent, its keys and vault, what used them, and a question before they are used
+
+![The tray's Keys, Vault, Activity, Known hosts and Settings pages](demos/tray.gif)
+
+![The tray asks before ssh.exe, started by git.exe, uses a key](demos/tray/approval.png)
+
+More on [the tray](docs/windows.md#the-tray).
 
 **CLI:** `eval $(sshush)`, then list/add/selftest
 
@@ -67,6 +75,12 @@ Starts the daemon if needed, loads keys from config, sets `SSH_AUTH_SOCK`. For s
 - **Vault**: Encrypted on-disk key store with lock/unlock and recovery. See [docs/vault.md](docs/vault.md).
 - **SSH server**: Optional TCP SSH server (`sshush server`) serving an interactive shell and remote commands to authorized keys, or to your vault passphrase. Off until you set `[server].listen_port`. See [Config Reference](docs/config.md) `[server]` section.
 - **Key hygiene and profiles**: tags, notes and last use for each key, an audit, replacing keys, a vault for each of work and home, and a vault that can be in a synced folder. See [docs/hygiene.md](docs/hygiene.md).
+- **Approval**: optionally asks before a program uses a key, naming the program, what started it and, where OpenSSH says, the host. See [docs/config.md](docs/config.md#approval).
+- **Activity log**: what the agent was asked to do, by which program and with which key, in `sshush logs`, the TUI and the tray. See [docs/config.md](docs/config.md#log).
+- **Hardware keys**: on Windows, keys in a security key (FIDO2), the TPM or a smartcard. See [docs/hardware-keys.md](docs/hardware-keys.md).
+- **Certificates and constraints**: OpenSSH certificates, `ssh-add -c`, `-t` and `-h`, with key files or a vault. See [docs/key-files.md](docs/key-files.md#certificates).
+- **Servers, GitHub and git**: offer each host only its own keys, deploy keys, add them to GitHub or GitLab, and sign commits. See [docs/developer.md](docs/developer.md).
+- **Auto-lock**: the agent can lock the vault when the screen locks, the computer sleeps, or you have been away. See [docs/config.md](docs/config.md#lock).
 - **Windows Hello**: unlock the vault with your face, fingerprint or PIN. See [docs/windows.md](docs/windows.md#windows-hello).
 - **Windows and WSL**: runs natively on Windows for `ssh.exe` and PowerShell, with a tray for the agent and its keys, and a WSL distro can use that same agent, so one vault and one unlock cover both. See [docs/windows.md](docs/windows.md).
 - **Reload**: `sshush reload` drops keys not in `config.toml` and adds new ones; changing `[agent].socket_path` can restart the daemon.
@@ -125,7 +139,7 @@ For every subcommand and flag, `sshush --help` and `sshush <subcommand> --help`.
 | **Debian/Ubuntu** | `sudo dpkg -i sshush-*-amd64.deb` |
 | **RHEL/Fedora** | `sudo rpm -i sshush-*-amd64.rpm` |
 | **Arch** | `sudo pacman -U sshush-*-amd64.pkg.tar.zst` |
-| **Windows** | `sshush-*-windows-amd64.msi`, or `-arm64.msi` on ARM, which needs no administrator; or the `.zip`, into a folder on your `PATH`. See [Windows](docs/windows.md#installing) for Scoop, and for winget and the Microsoft Store, which are coming soon. |
+| **Windows** | `sshush-*-windows-amd64.msi`, or `-arm64.msi` on ARM, which needs no administrator; or the `.zip`, into a folder on your `PATH`. Or **sshush agent** from the [Microsoft Store](https://apps.microsoft.com/detail/9NP7N124991G). See [Windows](docs/windows.md#installing) for Scoop, and for winget, which is coming soon. |
 
 On Linux the packages suggest, but do not install, `wl-clipboard` and `xclip` for copying keys to the clipboard; install the one your session uses, or set `SSHUSH_COPY_CMD` (see [Setup: Clipboard](docs/setup.md#clipboard)).
 
@@ -148,11 +162,13 @@ Clone (optional): `git clone https://github.com/ollykeran/sshush.git`
 ## Docs
 
 - [Setup](docs/setup.md) – shell, eval, config path, clipboard
-- [Windows](docs/windows.md) – MSI, Scoop and zip installs, the tray, named pipe, PowerShell, sharing one agent with WSL, what is not supported yet
+- [Windows](docs/windows.md) – Store, MSI, Scoop and zip installs, the tray, named pipe, PowerShell, sharing one agent with WSL, what is not supported yet
 - [Config](docs/config.md) – options, reload, flat TOML migration
 - [Key files](docs/key-files.md) – formats, keys with a passphrase, PPK, importing from the Windows ssh-agent and Pageant
 - [Vault](docs/vault.md) – optional vault
 - [Servers, GitHub and git](docs/developer.md) – which hosts a key is offered to, deploying keys, commit signing, known_hosts
+- [Hardware keys](docs/hardware-keys.md) – security keys, the TPM and smartcards
+- [Looking after keys](docs/hygiene.md) – details, audit, replacing keys, profiles, a vault in a synced folder
 - [TUI](docs/tui.md) – TUI structure
 - [Architecture](docs/architecture.md) – packages, how clients reach the agent, the relay between WSL and Windows
 - [Godoc guide](docs/godoc-guide.md) – exported API comments

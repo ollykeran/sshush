@@ -13,8 +13,14 @@ Options are grouped into TOML tables:
 | Section | Purpose |
 |---------|---------|
 | `[agent]` | Socket path, key paths, agent backend type |
+| `[profiles]` | Other vaults the agent can serve, one at a time |
 | `[vault]` | Vault file path; required when `[agent].type` is `"vault"`, optional otherwise (for `sshush vault` CLI while the agent uses `key_paths`) |
 | `[server]` | Optional TCP SSH server: off until `listen_port` is set; auth, host key, shell |
+| `[log]` | The agent's log: which program used which key |
+| `[approval]` | Asking before a program uses a key |
+| `[lock]` | When the agent locks its vault by itself |
+| `[[hardware]]` | Smartcards whose keys are offered |
+| `[tray]` | The Windows tray |
 | `[theme]` | Colours (preset or custom hex) and plain output mode |
 
 ### Migration from flat TOML (breaking)
@@ -152,6 +158,9 @@ See also: [Setup](setup.md) | [TUI](tui.md)
 | `windows_sshush` | Only for `type = "windows"`: where `sshush.exe` is, as WSL sees it. Optional; when omitted, `sshush.exe` is found on `PATH`, which under WSL includes the Windows `PATH` unless that has been turned off. | `"/mnt/c/Tools/sshush/sshush.exe"` |
 | `windows_transport` | Only for `type = "windows"`: how connections get to Windows. `"vsock"` is a Hyper-V socket (WSL2), `"mux"` one `sshush.exe` for every connection, `"exec"` an `sshush.exe` for each, and `"auto"` the first of those that works. Optional; `"auto"` when omitted. See [Windows](windows.md#how-it-gets-across). | `"mux"` |
 | `hyperv_port` | Windows only: the Hyper-V socket port the agent also serves WSL2 on, from 1024 up. Optional; `47122` when omitted, and `0` turns it off. Applies when the agent next starts. See [Windows](windows.md#how-it-gets-across). | `0` |
+| `default_lifetime` | Forget a key this long after it is loaded, unless it was added with a lifetime of its own. Optional; see [`[approval]`](#approval). | `"8h"` |
+| `track_use` | Keep when each key was last used. Optional; `true` when omitted. See [Looking after keys](hygiene.md#details). | `false` |
+| `profile` | Which of `[profiles]` the agent serves. `sshush profile use` sets it. Optional; `[vault]`'s vault when omitted. | `"work"` |
 | `shell` | Syntax of the `SSH_AUTH_SOCK` line that `sshush` / `sshush start` print for `eval` or `source`: `"posix"` (`"sh"`, `"bash"` and `"zsh"` mean the same), `"fish"`, or `"powershell"` (`"pwsh"` means the same; see [Windows](windows.md)). Optional; `"posix"` when omitted. The default config sets it from the shell that first ran sshush. | `"fish"` |
 
 Example (in-memory keyring):
@@ -288,7 +297,7 @@ The tray, the TUI and `sshush approve --watch` ask, whichever are running. A req
 
 `[agent].default_lifetime` (such as `"8h"`) forgets a key that long after it is loaded, unless it was added with a lifetime of its own. It counts for `key_paths` too. In a vault it applies to keys loaded for the session only, and unloads them: they stay in the vault.
 
-`skip_touch = true` leaves asking about a key in a security key to the security key (see [Hardware keys](hardware-keys.md)). The default is `false`.
+`[approval].skip_touch = true` leaves asking about a key in a security key to the security key (see [Hardware keys](hardware-keys.md)). The default is `false`.
 
 ## `[[hardware]]`
 
@@ -542,7 +551,7 @@ When `[agent].type` is `"vault"` and `[vault].vault_path` points to a vault file
 **Master passphrase policy** (applies only at `vault init`, not when unlocking):
 
 - The passphrase must be non-empty (whitespace-only is rejected).
-- Minimum length defaults to 1 character (UTF-8 runes); additional rules (uppercase, lowercase, digits, ASCII specials) are defined in code as `DefaultPassphrasePolicy` in `internal/vault/passphrase_policy.go` and can be tightened over time.
+- Minimum length is 8 characters (UTF-8 runes); additional rules (uppercase, lowercase, digits, ASCII specials) are defined in code as `DefaultPassphrasePolicy` in `internal/vault/passphrase_policy.go` and can be tightened over time.
 - Unlock (`sshush start`, `sshush unlock`, recovery flow) does not re-check this policy so existing vaults keep working with passphrases created under older rules.
 
 Strength checks are policy-based (length and character classes), not a statistical entropy estimate.

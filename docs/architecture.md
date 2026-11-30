@@ -9,21 +9,27 @@ High-level package layout and data flow. For detailed TUI architecture, see [TUI
 - **internal/agent** – SSH agent protocol: serving it over a Unix socket (a named pipe on Windows), and `Session`, the single client entry point for reaching a running agent
 - **cmd/sshush-wsl-relay** – The relay alone, for a WSL distro with no sshush; comes with the Windows build, and `sshush wsl setup` puts it there
 - **cmd/sshush-sign** – Signs git commits with the agent, in place of `ssh-keygen` as git's `gpg.ssh.program`
+- **cmd/sshush-tray**, **internal/tray** – The Windows tray (see [Windows](windows.md#the-tray))
 - **internal/hostrules** – Which hosts keys are offered to, from the config and the vault; the filter itself is in internal/agent (see [Servers, GitHub and git](developer.md))
 - **internal/knownhosts** – Reading, checking and editing `known_hosts`
 - **internal/sshconfig** – The managed block of `~/.ssh/config`
 - **internal/copyid** – Letting a key in to a server
 - **internal/forge** – Adding keys to GitHub and GitLab with `gh` and `glab`
 - **internal/gitsign**, **internal/sshsig** – Setting git up to sign, and the signing
-- **internal/bridge** – The relay from a WSL distro to the agent on Windows: choosing a transport, and the mux protocol that carries many connections over one stream
+- **internal/bridge** – The relay from a WSL distro to the agent on Windows: choosing a transport, and the mux protocol that carries many connections over one stream (see [Windows](windows.md#using-it-from-wsl))
 - **internal/hvsock** – The Hyper-V socket transport: the listener on Windows, the dialer in WSL, and the challenge between them
 - **internal/wslsetup** – Setting distros up from Windows, for the CLI and the tray
 - **internal/doctor** – Checks for what keeps ssh from using the agent, and their fixes, over a `System` interface that tests fake; the CLI, TUI and tray each show them
-- **internal/cli** – Cobra commands (start, stop, reload, list, add, remove, lock, unlock, selftest, doctor, create, edit, export, find, validate, generate, vault, server, relay, wsl, hosts, ssh-config, copy-id, github, gitlab, git, known-hosts, theme, tui, completion, version)
+- **internal/cli** – Cobra commands (start, stop, reload, list, add, remove, lock, unlock, unlock-key, selftest, doctor, info, create, edit, export, import, find, validate, generate, vault, profile, hardware, audit, rotate, approve, grants, policy, logs, server, relay, wsl, hosts, ssh-config, copy-id, github, gitlab, git, known-hosts, theme, tui, completion, version)
 - **internal/config** – Config load, default creation, shell rc setup
 - **internal/clipboard** – Copying text to the system clipboard
 - **internal/editcomment** – Editing a key comment in `$EDITOR` through a temp file
-- **internal/bridge** – Inside WSL, relays agent connections to the sshush on Windows by running `sshush.exe relay` for each (see [Windows](windows.md#using-it-from-wsl))
+- **internal/hw** – Keys in hardware: security keys, the TPM and smartcards (see [Hardware keys](hardware-keys.md))
+- **internal/pageant**, **internal/cygsock** – Answering as Pageant, and for Git Bash, MSYS2 and Cygwin
+- **internal/ppk**, **internal/keyimport** – PuTTY's key files, and bringing keys over from other agents
+- **internal/selftest** – Checks that ssh can use the agent, for the CLI and tray
+- **internal/info** – What sshush is doing and where everything is, for the CLI, TUI and tray
+- **internal/watch** – Following an agent's events, for the tray and TUI
 - **internal/platform** – Portable defaults for config dir, socket/pid paths, shell rc selection
 - **internal/kdf** – Argon2id key derivation, salts and constant-time compare for the vault
 - **internal/keys** – Key generation, load, save, comment edit, format
@@ -46,7 +52,7 @@ High-level package layout and data flow. For detailed TUI architecture, see [TUI
 - **internal/transport** – Dialling and listening on the agent endpoint: a Unix socket, or a named pipe on Windows (see [Windows](windows.md)), and identifying the process at the other end
 - **internal/style** – Styled terminal output
 - **internal/theme** – Colour theme presets, custom hex validation and merging with the default
-- **internal/tui** – Bubble Tea TUI (Agent, Create, Edit, Export, Activity screens, and Vault when the agent is a vault)
+- **internal/tui** – Bubble Tea TUI (Agent, Create, Edit, Export, Activity, Doctor and Info screens, and Vault when the agent is a vault)
 - **internal/utils** – Path expansion, helpers
 - **internal/vault** – The encrypted vault: on-disk store, `VaultAgent`, and the `sshush-op` vocabulary
 - **internal/vaultops** – The vault operations the CLI and TUI both offer, implemented once
@@ -107,7 +113,7 @@ Server-side error text never crosses the wire. `ServeAgent` answers a failed `Ex
 
 Because a returned error discards the body, the reason cannot ride on the failure path. The `sshush-op` extension (`internal/agent/op.go`) therefore answers a *failed* request with protocol-level **success**, carrying a status byte in the body. `Session.Op` decodes that into a sentinel — `agent.ErrVaultLocked`, `ErrIdentityNotFound`, `ErrNoRecovery`, `ErrWrongPassphrase`, `ErrNotLocked` — which callers match with `errors.Is`.
 
-**`sshush-op` is the only way in.** One extension carries every operation: requests are `[version][op][payload]`, responses `[version][status][data]`. `VaultAgent` and `KDFLockedKeyring` each serve the ops that make sense for them, and a keyring reports the vault ops unknown. The per-operation extensions that preceded it — `vault-locked`, `unlock-recovery`, `add-key-opts`, `vault-session-load`, `vault-session-unload`, `vault-set-autoload`, `vault-set-comment` — are gone, so `query` now returns just `query` and `sshush-op`.
+**`sshush-op` is the only way in.** One extension carries every operation: requests are `[version][op][payload]`, responses `[version][status][data]`. `VaultAgent` and `KDFLockedKeyring` each serve the ops that make sense for them, and a keyring reports the vault ops unknown. The per-operation extensions that preceded it — `vault-locked`, `unlock-recovery`, `add-key-opts`, `vault-session-load`, `vault-session-unload`, `vault-set-autoload`, `vault-set-comment` — are gone, so `query` now returns `query`, `sshush-op` and OpenSSH's `session-bind@openssh.com`.
 
 That makes the wire format a breaking change between sshush versions, which is why `Backend` carries `SpeaksOps`:
 
@@ -222,7 +228,7 @@ Every connection gets its own wrapper around the one shared agent (`agent.WithCl
 | WSL relay | `wsl` | the daemon in the distro sends a line of JSON to `sshush.exe relay --client-info`, which passes it to the agent (`OpClientInfo`) |
 | Forwarded | `forwarded` | OpenSSH's `session-bind@openssh.com`, 8.9 and later |
 
-`OpWatch` is how a front end learns that something happened, without polling. The daemon's parts tell an `agent.Hub`, which keeps a short ring of numbered events; a watcher asks for what follows the last number it has, and the request is held for up to 25 seconds. An event says only what kind of thing happened (`state`, `activity`, `approval-request`, `passphrase-request`, `cert-expiring`); the watcher asks for the rest over the same connection, with the operation that has it and its own rule for who may ask. A watcher that missed events is told to ask for everything (`resync`). `internal/watch` follows an agent this way for the tray, which holds one connection, and for the TUI's vault state. An agent without it is polled as before, and `OpEvents` and `OpApprovals` still take a wait of their own, for `sshush logs -f`, `sshush approve --watch` and older front ends. `OpInfo` gives what `sshush info` shows. Both follow the rule of `OpEvents`.
+`OpWatch` is how a front end learns that something happened, without polling. The daemon's parts tell an `agent.Hub`, which keeps a short ring of numbered events; a watcher asks for what follows the last number it has, and the request is held for up to 25 seconds. An event says only what kind of thing happened (`state`, `activity`, `approval-request`, `passphrase-request`, `cert-expiring`, `touch-request`); the watcher asks for the rest over the same connection, with the operation that has it and its own rule for who may ask. A watcher that missed events is told to ask for everything (`resync`). `internal/watch` follows an agent this way for the tray, which holds one connection, and for the TUI's vault state. An agent without it is polled as before, and `OpEvents` and `OpApprovals` still take a wait of their own, for `sshush logs -f`, `sshush approve --watch` and older front ends. `OpInfo` gives what `sshush info` shows. Both follow the rule of `OpEvents`.
 
 The client says who to show the user. It is no proof: another process of the same user can imitate one. Two rules do lean on it. `OpClientInfo` is believed only of an sshush program, and only as a connection's first request. `OpEvents`, the long poll that `sshush logs -f`, the TUI and the tray read events through, is answered only to sshush programs and never over a forwarded connection, so that a remote host cannot read the history. `OpSetLogLevel`, which changes the level while the agent runs, follows the same rule, and is recorded whatever the level. An ssh too old to announce forwarding is not an sshush program, so it is refused too.
 

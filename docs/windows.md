@@ -17,6 +17,10 @@ See also: [Setup](setup.md) | [Config](config.md)
 | TUI, key creation and editing, clipboard | yes |
 | Tray (`sshush-tray.exe`): agent state, unlock, keys and vault in a window | yes |
 | One agent shared with WSL (`[agent].type = "windows"` in the distro) | yes |
+| Windows Hello unlock, auto-lock ([below](#windows-hello)) | yes |
+| Approval and the activity log ([Config](config.md#approval)) | yes |
+| Security keys, TPM and smartcards ([Hardware keys](hardware-keys.md)) | yes, and only on Windows |
+| Certificates, `ssh-add -h` ([Key files](key-files.md#certificates)) | yes |
 | SSH server (`sshush server`) | no: it refuses to start |
 
 The SSH server gives whoever signs in a shell on a pseudo-terminal, with process groups to clean up after them. Both are Unix mechanisms the server is built on, so on Windows it says it is not supported rather than half work.
@@ -176,7 +180,11 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 
 ## The tray
 
-`sshush-tray.exe` puts sshush in the notification area. Its icon shows whether the agent is running and, for a vault, whether it is locked; its menu names the agent and lists its keys. Clicking the icon opens the main window, which does what the TUI's Agent and Vault tabs do. Its header starts and stops the agent, and where there are [profiles](hygiene.md#profiles) chooses which it serves; its pages sit below it. The Known hosts page searches `known_hosts` and removes hosts from it; the menu of a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
+`sshush-tray.exe` puts sshush in the notification area. Its icon shows whether the agent is running and, for a vault, whether it is locked; its menu names the agent and lists its keys. Clicking the icon opens the main window, which does what the TUI's Agent and Vault tabs do. Its header starts and stops the agent, and where there are [profiles](hygiene.md#profiles) chooses which it serves; its pages sit below it.
+
+![The tray's Keys page](../demos/tray/keys.png)
+
+The Known hosts page searches `known_hosts` and removes hosts from it; the menu of a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
 
 The tray is told by the agent when something changes, so what is done in a terminal or in WSL shows at once. An agent that cannot tell it, such as another program's, is asked every 2 seconds, or every 10 when nothing has happened for a while.
 
@@ -232,6 +240,8 @@ This is a hurdle for casual snooping and no more. An administrator gets past it,
 **Moving a vault to another PC.** The vault is one file, and its keys stay encrypted under its passphrase wherever it goes. Back it up on the old PC, then on the new one choose **Import…** on the Vault page and pick the file. The tray checks the passphrase before changing anything. Then it stops the agent and copies the file in. If a vault was already there, it is kept beside it as `vault.json.bak-<time>`, along with its `recovery.txt`. The config is switched to vault mode if needed, and the agent is started and unlocked. The imported vault's recovery phrase is whatever it was on the old PC.
 
 **Switching modes.** **Use a vault** sets `[agent].type = "vault"` in `config.toml`, and sets `[vault].vault_path` to the default path beside it if none is configured. **Use key files instead** sets it back to `"keys"`. Either way the agent restarts. The tray edits only those lines, so the file's comments and other settings stay as they were.
+
+![The tray's Activity page](../demos/tray/activity.png)
 
 **Activity** lists what the agent was asked to do, newest first, as it happens: the program (a program in WSL with its distro), the key, the host where OpenSSH gave one, and how it went. Type in **Filter** to narrow it. **Open log file** opens the whole log (see [Config](config.md#log)). **Notify when a key is used** shows a notification such as "id_ed25519 used by git (Ubuntu · WSL)", for every key or only for those you mark: right-click a key on the Keys tab and choose **Notify when used**. It is off by default, and kept in the registry, under `HKCU\Software\sshush\Tray`; the marks are kept with the keys, by the agent.
 
@@ -390,7 +400,7 @@ Everything in the list above then works the same way, except that `sshush start`
 
 ## Installing
 
-Every install has the same programs. They are not signed yet, so Windows' SmartScreen warns about those from the internet, and Smart App Control or your company may block them; the Store's will be the exception. Your config, keys and vault are in your profile, and uninstalling leaves them there.
+Every install has the same programs. The Store signs what it installs. The others are not signed yet, so Windows' SmartScreen warns about those from the internet, and Smart App Control or your company may block them. Your config, keys and vault are in your profile, and uninstalling leaves them there.
 
 ### With the MSI
 
@@ -418,9 +428,9 @@ scoop install https://github.com/ollykeran/sshush/releases/latest/download/sshus
 
 Scoop does not update a program that runs, so stop sshush first with `sshush-tray --quit`.
 
-### From the Microsoft Store (coming soon)
+### From the Microsoft Store
 
-sshush is on its way to the Microsoft Store as **sshush agent**; this section describes it for when it is listed. The Store installs and updates it, and it runs where Windows blocks an unsigned program downloaded from the internet. It puts the tray in the Start menu, starts it at sign-in, and makes `sshush` a command in PowerShell, cmd and WSL.
+sshush is in the Microsoft Store as [**sshush agent**](https://apps.microsoft.com/detail/9NP7N124991G), for x64. It can be a few days behind a release here, as each version is certified first. The Store installs and updates it, and it runs where Windows blocks an unsigned program downloaded from the internet. It puts the tray in the Start menu, starts it at sign-in, and makes `sshush` a command in PowerShell, cmd and WSL.
 
 To stop the tray starting at sign-in, untick "Start at sign-in" in it, or turn it off in Settings > Apps > Startup. Once it has been turned off in Settings, only Settings can turn it back on; the tray opens that page for you.
 
