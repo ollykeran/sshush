@@ -166,6 +166,10 @@ func (m *mux) hello(me Hello) error {
 }
 
 func (m *mux) send(f frame) error {
+	// The other side would end the mux over it.
+	if len(f.payload) > muxMaxPayload {
+		return fmt.Errorf("bridge: mux frame of %d bytes", len(f.payload))
+	}
 	b := appendFrame(make([]byte, 0, muxHeaderSize+len(f.payload)), f)
 	m.writing.Lock()
 	defer m.writing.Unlock()
