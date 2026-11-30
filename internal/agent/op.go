@@ -144,11 +144,7 @@ var (
 
 // EncodeOpRequest builds an op request body: version, op code, then payload.
 func EncodeOpRequest(op byte, payload []byte) []byte {
-	req := make([]byte, 2+len(payload))
-	req[0] = opVersion
-	req[1] = op
-	copy(req[2:], payload)
-	return req
+	return append([]byte{opVersion, op}, payload...)
 }
 
 // DecodeOpRequest parses an op request body. Agent implementations call this
@@ -166,11 +162,7 @@ func DecodeOpRequest(contents []byte) (op byte, payload []byte, err error) {
 // EncodeOpResponse builds an op response body. The response is never empty,
 // because ServeAgent treats an empty extension response as no reply at all.
 func EncodeOpResponse(status byte, data []byte) []byte {
-	resp := make([]byte, 2+len(data))
-	resp[0] = opVersion
-	resp[1] = status
-	copy(resp[2:], data)
-	return resp
+	return append([]byte{opVersion, status}, data...)
 }
 
 // OKResponse is the success response carrying no data, which is the common case.

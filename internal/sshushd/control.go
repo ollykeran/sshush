@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	goruntime "runtime"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/ollykeran/sshush/internal/platform"
@@ -89,7 +88,7 @@ func StartServerDaemon(configPath string, port int) error {
 	pidFilePath := runtime.ServerPidFilePath()
 	data, err := os.ReadFile(pidFilePath)
 	if err == nil {
-		pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+		pid, _ := ParsePID(string(data))
 		if pid > 0 && processAlive(pid) {
 			return fmt.Errorf("sshushd: server already running on port %d", port)
 		}

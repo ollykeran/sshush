@@ -71,6 +71,20 @@ func PidFileLive(pidFilePath string) bool {
 	return daemonAlive(pid)
 }
 
+// ParsePID reads a process ID as a pidfile has it. One out of range is refused,
+// as what it is used for may stop a process: a longer number would be cut down
+// to another process's on Windows, and on Unix 0 and -1 stand for many.
+func ParsePID(s string) (int, error) {
+	pid, err := strconv.ParseInt(strings.TrimSpace(s), 10, 32)
+	if err != nil {
+		return 0, err
+	}
+	if pid <= 0 {
+		return 0, fmt.Errorf("%d is not a process ID", pid)
+	}
+	return int(pid), nil
+}
+
 func readPidFile(pidFilePath string) (int, error) {
 	data, err := os.ReadFile(pidFilePath)
 	if err != nil {
@@ -79,7 +93,7 @@ func readPidFile(pidFilePath string) (int, error) {
 		}
 		return 0, fmt.Errorf("sshushd: read pidfile %s: %w", pidFilePath, err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	pid, err := ParsePID(string(data))
 	if err != nil {
 		return 0, fmt.Errorf("sshushd: invalid pidfile %s: %w", pidFilePath, err)
 	}

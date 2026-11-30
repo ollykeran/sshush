@@ -6,7 +6,6 @@ import (
 	"net"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/ollykeran/sshush/internal/config"
@@ -109,7 +108,7 @@ func runServerStatus(cmd *cobra.Command, _ []string) error {
 	var pid int
 	data, err := os.ReadFile(pidFilePath)
 	if err == nil {
-		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		pid, _ = sshushd.ParsePID(string(data))
 		processRunning = pid > 0 && sshushd.ProcessAlive(pid)
 	}
 
