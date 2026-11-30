@@ -284,7 +284,7 @@ func themeChild(child, lParam uintptr) uintptr {
 		procSendMessageW.Call(child, wmThemeChangedSys, 0, 0)
 	case "Edit", "ComboBox":
 		name := "DarkMode_CFD"
-		if style, _, _ := procGetWindowLongPtrW.Call(child, gwlStyleIndex); style&(wsVScroll|esMultiline) == wsVScroll|esMultiline && style&esReadOnly != 0 {
+		if style, _, _ := procGetWindowLongPtrW.Call(child, gwlStyleIndex); style&(wsVScroll|esMultiline) == wsVScroll|esMultiline {
 			name = "DarkMode_Explorer" // the one with a dark scroll bar
 		}
 		setWindowTheme(child, darkOr(dark, name, ""))

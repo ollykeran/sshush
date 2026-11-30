@@ -1,6 +1,9 @@
 package tray
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func overlaps(a, b box) bool {
 	return a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h
@@ -45,7 +48,7 @@ func TestMainLayoutFitsAtEverySize(t *testing.T) {
 			for i, a := range buttons {
 				for _, b := range buttons[i+1:] {
 					// The pages share the body; only one is shown.
-					if pageOfControl(a) != pageOfControl(b) {
+					if pageOfControl(a) != pageOfControl(b) || viewOfControl(a)*viewOfControl(b) == 2 {
 						continue
 					}
 					if overlaps(boxes[a], boxes[b]) {
@@ -128,6 +131,18 @@ func pageOfControl(id uint16) int {
 		return 3
 	case hostsPage[id]:
 		return 4
+	}
+	return 0
+}
+
+// viewOfControl is the view of the details pane a control is in: 0 for what
+// is in both, or elsewhere.
+func viewOfControl(id uint16) int {
+	switch {
+	case slices.Contains(detailsControls, id):
+		return 1
+	case slices.Contains(dataControls, id):
+		return 2
 	}
 	return 0
 }
@@ -268,6 +283,38 @@ func TestDetailFieldsEndTogether(t *testing.T) {
 	for _, id := range []uint16{idMainPub, idMainCert} {
 		if boxes[id].x != boxes[idMainFp].x || boxes[id].w != boxes[idMainFp].w {
 			t.Errorf("%d is at %+v, the fingerprint at %+v", id, boxes[id], boxes[idMainFp])
+		}
+	}
+}
+
+// TestKeyViewsFit checks the details pane's two views: beside the list, above
+// the status line, and nothing in a view over anything else in it.
+func TestKeyViewsFit(t *testing.T) {
+	for _, dpi := range []int{96, 144, 192} {
+		for _, hidden := range []map[uint16]bool{nil, {idKeyAutoload: true, idMainRemove: true}} {
+			m := layoutMetrics{dpi: dpi, pubLines: 3, certLines: 6, hidden: hidden, natural: map[uint16]int{
+				idKeyCopy: scale(104, dpi), idMainLoad: scale(96, dpi), idMainRename: scale(108, dpi), idMainRemove: scale(104, dpi)}}
+			mw, mh := mainMinSize(m)
+			for _, size := range [][2]int{{mw, mh}, {mw + 300, mh + 200}, {3 * mw, 2 * mh}} {
+				boxes := mainLayout(size[0], size[1], m)
+				for name, view := range map[string][]uint16{"details": detailsControls, "data": dataControls} {
+					ids := append(slices.Clone(paneControls), view...)
+					for i, a := range ids {
+						b := boxes[a]
+						if hidden[a] {
+							continue
+						}
+						if b.w <= 0 || b.h <= 0 || b.x+b.w > size[0]-scale(lyMargin, dpi) || b.y+b.h > boxes[idMainStatus].y || overlaps(b, boxes[idMainList]) {
+							t.Errorf("%s at dpi %d, %v: %d is at %+v", name, dpi, size, a, b)
+						}
+						for _, c := range ids[i+1:] {
+							if !hidden[c] && overlaps(b, boxes[c]) {
+								t.Errorf("%s at dpi %d, %v: %d and %d overlap", name, dpi, size, a, c)
+							}
+						}
+					}
+				}
+			}
 		}
 	}
 }

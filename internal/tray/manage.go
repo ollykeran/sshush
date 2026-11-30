@@ -138,6 +138,7 @@ const (
 	esMultiline     = 0x0004
 	esAutoVScroll   = 0x0040
 	esReadOnly      = 0x0800
+	esWantReturn    = 0x1000 // Enter is a new line, not the default button
 	bsAutoCheckbox  = 0x0003
 	classListView   = "SysListView32"
 	wsGroup         = 0x00020000
@@ -150,7 +151,7 @@ const (
 
 // mainColumns heads the key list; keyRow fills it in this order. The
 // fingerprint, public key and file are in the details pane.
-var mainColumns = []string{"Name", "Type", "Status"}
+var mainColumns = []string{"Name", "Status", "Ask"}
 
 // buttonGlyphs gives each button its icon: a code point in Windows' icon font,
 // Segoe Fluent Icons or, before Windows 11, Segoe MDL2 Assets, which share
@@ -160,10 +161,10 @@ var buttonGlyphs = map[uint16]rune{
 	idMainAdd:         0xE710, // Add
 	idMainCreateKey:   0xE8D7, // Permissions: a key
 	idMainRemove:      0xE74D, // Delete
-	idMainAutoload:    0xE945, // LightningBolt
 	idMainRename:      0xE8AC, // Rename
 	idMainCopyFp:      0xE8C8, // Copy
 	idMainCopyPub:     0xE8C8, // Copy
+	idKeyCopy:         0xE8C8, // Copy
 	idMainAttachCert:  0xEB95, // Certificate
 	idMainSelftest:    0xE9D9, // Diagnostic
 	idMainDoctor:      0xE95E, // Health
@@ -260,22 +261,37 @@ func mainTemplate() []uint16 {
 		// Details.
 		label(idMainDetailTitle, ssEndEllipsis, ""),
 		label(idMainDetailSub, ssEndEllipsis, ""),
+		btn(idKeyCopy, "Copy key"),
+		btn(idMainLoad, "L&oad"),
+		btn(idMainRename, "Rena&me…"),
+		btn(idMainRemove, "&Remove…"),
+		// Two views of the key, chosen as the pages are.
+		{style: stop | wsGroup | tab, id: idKeyTabDetails, class: classButton, text: "&Details"},
+		{style: stop | tab, id: idKeyTabData, class: classButton, text: "Key data"},
+		{style: stop | wsGroup | bsAutoCheckbox, id: idKeyAsk, class: classButton, text: "Ask before each use"},
+		label(idKeyAskCaption, ssEndEllipsis, ""),
+		{style: stop | bsAutoCheckbox, id: idKeyNotify, class: classButton, text: "Noti&fy when used"},
+		{style: stop | bsAutoCheckbox, id: idKeyAutoload, class: classButton, text: "Load when the vault is u&nlocked"},
+		label(idKeyTagsLabel, 0, "Tags"),
+		{style: stop | esAutoHScroll, exStyle: wsExClientEdge, id: idKeyTags, class: classEdit},
+		label(idKeyExpiresLabel, 0, "Replace on"),
+		{style: stop | esAutoHScroll, exStyle: wsExClientEdge, id: idKeyExpires, class: classEdit},
+		label(idKeyError, ssEndEllipsis, ""),
+		label(idKeyNotesLabel, ssEndEllipsis, "Notes (kept unencrypted)"),
+		{style: stop | wsBorder | wsVScroll | esMultiline | esAutoVScroll | esWantReturn, id: idKeyNotes, class: classEdit},
+		btn(idKeySave, "Save"),
 		label(idMainFpLabel, 0, "Fingerprint"),
 		field(idMainFp, esAutoHScroll),
 		btn(idMainCopyFp, "Copy"),
 		label(idMainPubLabel, 0, "Public key"),
 		field(idMainPub, esMultiline|esAutoVScroll),
 		btn(idMainCopyPub, "Co&py"),
-		label(idMainCertLabel, 0, "Certificate and details"),
+		label(idMainCertLabel, 0, "Certificate and use"),
 		field(idMainCert, esMultiline|esAutoVScroll),
 		btn(idMainAttachCert, "Attach…"),
 		label(idMainFromLabel, 0, "Added from"),
 		label(idMainFrom, ssPathEllipsis, ""),
 		btn(idMainOpenFrom, "Show in E&xplorer"),
-		btn(idMainLoad, "L&oad"),
-		btn(idMainAutoload, autoloadLabel(false)),
-		btn(idMainRename, "Rena&me…"),
-		btn(idMainRemove, "&Remove…"),
 	}
 	// The Vault page, hidden until its tab is chosen.
 	hiddenBtn := func(id uint16, text string) dlgItem {
@@ -684,8 +700,6 @@ type MainActions struct {
 	// ExportPPK writes the selected key's file as a PuTTY .ppk.
 	ExportPPK   bool
 	Start, Stop bool
-	// AutoloadOn is what the autoload button would set: the opposite of sel's.
-	AutoloadOn bool
 }
 
 // mainActions works out MainActions for a state and the selected row, sel,
@@ -720,7 +734,6 @@ func mainActions(s MainState, sel *vaultops.IdentityView) MainActions {
 		a.Remove = true
 		a.Load = sel.Loaded == vaultops.LoadNo
 		a.Autoload = true
-		a.AutoloadOn = !sel.Autoload
 		a.Rename = true
 	} else {
 		// Renaming a key the agent holds rewrites its file, which only an
@@ -728,14 +741,6 @@ func mainActions(s MainState, sel *vaultops.IdentityView) MainActions {
 		a.Rename = s.Backend.SpeaksOps
 	}
 	return a
-}
-
-// autoloadLabel names the autoload button by what pressing it does.
-func autoloadLabel(on bool) string {
-	if on {
-		return "Turn autoload o&n"
-	}
-	return "Turn autoload o&ff"
 }
 
 // restartReason says why the agent should restart to do what config says
@@ -767,10 +772,9 @@ func agentToggleLabel(a MainActions) string {
 	return "&Stop agent"
 }
 
-// keyRow renders one row in mainColumns order. inVault says whether
-// autoload means anything for it.
-func keyRow(id vaultops.IdentityView, inVault bool) []string {
-	return []string{identityName(id), keyTypeLabel(id), statusLabel(id, inVault)}
+// keyRow renders one row in mainColumns order.
+func keyRow(s MainState, id vaultops.IdentityView) []string {
+	return []string{identityName(id), statusLabel(id), askLabel(s.Policies, id.Fingerprint)}
 }
 
 // identityName names a key by its comment, else its type.
@@ -816,25 +820,18 @@ func keyTypeLabel(id vaultops.IdentityView) string {
 	}
 }
 
-// statusLabel says whether ssh can use the key now and, in a vault, whether
-// it will be loaded when the vault is unlocked.
-func statusLabel(id vaultops.IdentityView, inVault bool) string {
+// statusLabel says whether the agent serves a key.
+func statusLabel(id vaultops.IdentityView) string {
 	if id.NeedsPassphrase {
 		return "Needs passphrase"
 	}
-	var s string
 	switch id.Loaded {
 	case vaultops.LoadYes:
-		s = "Loaded"
+		return "Loaded"
 	case vaultops.LoadNo:
-		s = "Not loaded"
-	default:
-		s = "Unknown"
+		return "Not loaded"
 	}
-	if inVault && id.Autoload {
-		s += " · autoload"
-	}
-	return s
+	return "Unknown"
 }
 
 // DetailView is what the details pane shows for the selected key.
@@ -904,12 +901,15 @@ func detailOf(s MainState, sel *vaultops.IdentityView) DetailView {
 			parts = append(parts, "loads only when you ask")
 		}
 	}
+	if on := metaOf(s, sel).RetireOn; on != "" { // first, not to be cut off
+		parts = slices.Insert(parts, 0, "to be removed on "+on)
+	}
 	d.Sub = strings.Join(parts, " · ")
 	d.Certificate = certificateLines(*sel, s.Constraints[sel.Fingerprint], time.Now())
 	if line := hostsLine(s.Hosts[sel.Fingerprint]); line != "" {
 		d.Certificate = append(d.Certificate, line)
 	}
-	for _, line := range hygiene.MetaLines(metaOf(s, sel), time.Now()) {
+	for _, line := range hygiene.MetaLines(dataMeta(metaOf(s, sel)), time.Now()) {
 		d.Certificate = append(d.Certificate, audit.Clean(line))
 	}
 	switch {

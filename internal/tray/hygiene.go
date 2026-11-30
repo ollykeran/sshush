@@ -23,9 +23,6 @@ import (
 const (
 	idMainProfile = 1250 + iota
 	idMainAudit
-	idMenuTags
-	idMenuNotes
-	idMenuExpires
 	idMenuRotate
 	idMenuRotateFinish
 )

@@ -57,7 +57,7 @@ const (
 	lyCertMaxLine = 8
 	lyProfileW    = 150
 	lyComboW      = 132
-	lyBodyMinH    = 440
+	lyBodyMinH    = 464
 	lyPathListH   = 160 // the tallest of the Settings page's lists
 	lyRowH        = 24  // one of the Vault page's facts
 	lyRowLabelW   = 120
@@ -65,6 +65,8 @@ const (
 	lyCardH       = 38  // a card: a title over a secondary line
 	lyCardBtnW    = 120 // the narrowest card button, after Fluent's
 	lySectionGap  = 12
+	lyNotesLines  = 3  // the fewest lines of notes
+	lyCheckRowH   = 24 // a check box on its own
 	lyCheckH      = 20 // a check box with a caption line under it, on the Settings page
 )
 
@@ -122,12 +124,12 @@ var secondaryLabels = map[uint16]bool{
 	idVaultPasswdCaption: true, idVaultRecoveryCaption: true, idVaultFileCaption: true,
 	idVaultHelloCaption: true, idVaultAskCaption: true, idAutoLockCaption: true, idSetTypeCaption: true, idSetSocketCaption: true, idSetVaultCaption: true,
 	idSetKeysCaption: true, idSetDirsCaption: true, idSetPageantCaption: true,
-	idSetCygwinCaption: true, idSetCardsCaption: true, idHostsCaption: true,
+	idKeyAskCaption: true, idSetCygwinCaption: true, idSetCardsCaption: true, idHostsCaption: true,
 }
 
 // detailButtons are the selected key's actions, in reading order. Remove is
 // apart from the rest, at the far end, so it is not pressed for its neighbour.
-var detailButtons = []uint16{idMainLoad, idMainAutoload, idMainRename}
+var detailButtons = []uint16{idKeyCopy, idMainLoad, idMainRename}
 
 // scale converts px at 96 DPI to dpi, rounding to the nearest pixel.
 func scale(px, dpi int) int { return (px*dpi + 48) / 96 }
@@ -240,44 +242,7 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	out[idMainDetailTitle] = box{dx, y, dw, s(lyDetailH)}
 	y += s(lyDetailH)
 	out[idMainDetailSub] = box{dx, y, dw, s(lyLabelH)}
-	y += s(lyLabelH) + s(lyMargin)
-
-	// A label over a read-only field, with its Copy button beside the field.
-	field := func(label, edit, copyBtn uint16, h int) {
-		out[label] = box{dx, y, dw, s(lyLabelH)}
-		y += s(lyLabelH) + s(4)
-		// The same width, so that the fields end together.
-		cw := max(nat(idMainCopyFp, 72), nat(idMainCopyPub, 72), nat(idMainAttachCert, 72))
-		by := y // level with the top of a tall field, centred on a short one
-		if h < btnH {
-			by = y + (h-btnH)/2
-		}
-		out[copyBtn] = box{dx + dw - cw, by, cw, btnH}
-		out[edit] = box{dx, y, max(dw-cw-gap, 0), h}
-		y += max(h, btnH) + s(12)
-	}
-	// The public key's field is as tall as the key wraps to, up to a limit
-	// and as room allows; past that it scrolls.
-	rows := detailButtonRows(dw, gap, nat, m.hidden)
-	fixed := (y - bodyY) + s(lyLabelH) + s(4) + s(12) + s(8) + 2*(s(lyLabelH)+s(4)+s(12)) + max(s(lyFieldH), btnH) + s(8) +
-		s(lyLabelH) + s(4) + max(s(lyLabelH), btnH) + s(lyMargin) + rows*btnH + (rows-1)*gap
-	room := (bodyH - fixed) / s(lyLineH)
-	// The certificate's has what the public key's shortest leaves.
-	certLines := max(min(m.certLines, lyCertMaxLine, room-lyPubMinLine), 1)
-	lines := max(min(m.pubLines, lyPubMaxLine, room-certLines), lyPubMinLine)
-
-	field(idMainFpLabel, idMainFp, idMainCopyFp, s(lyFieldH))
-	field(idMainPubLabel, idMainPub, idMainCopyPub, s(lyLineH)*lines+s(8))
-	field(idMainCertLabel, idMainCert, idMainAttachCert, s(lyLineH)*certLines+s(8))
-	// Where the key came from, with a button to show it in Explorer level
-	// with it, at the right as the Copy buttons are.
-	out[idMainFromLabel] = box{dx, y, dw, s(lyLabelH)}
-	y += s(lyLabelH) + s(4)
-	ow := nat(idMainOpenFrom, 90)
-	rowH := max(s(lyLabelH), btnH)
-	out[idMainOpenFrom] = box{dx + dw - ow, y, ow, btnH}
-	out[idMainFrom] = box{dx, y + (rowH-s(lyLabelH))/2, max(dw-ow-gap, 0), s(lyLabelH)}
-	y += rowH + s(lyMargin)
+	y += s(lyLabelH) + gap
 
 	// The key's actions flow along a row, wrapping when the pane is narrow;
 	// Remove ends the last row, at the right.
@@ -298,6 +263,15 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 		y += btnH + gap
 	}
 	out[idMainRemove] = box{dx + dw - rw, y, rw, btnH}
+	y += btnH + gap
+
+	tw = max(nat(idKeyTabDetails, 90), nat(idKeyTabData, 90))
+	out[idKeyTabDetails] = box{dx, y, tw, btnH}
+	out[idKeyTabData] = box{dx + tw, y, tw, btnH}
+	y += btnH + gap
+	pane := box{dx, y, dw, max(bodyY+bodyH-y, 0)}
+	keyDetailsLayout(out, pane, m, nat)
+	keyDataLayout(out, pane, m, nat)
 
 	page := box{margin, barY, inner, max(statusY-gap-barY, 0)}
 	vaultLayout(out, page, m)
@@ -305,6 +279,77 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	hostsLayout(out, page, m)
 	settingsLayout(out, page, m)
 	return out
+}
+
+// keyDetailsLayout places the Details view in pane: what acts at once, then
+// the fields that Save saves. The notes have what height is left.
+func keyDetailsLayout(out map[uint16]box, pane box, m layoutMetrics, nat func(uint16, int) int) {
+	s := func(v int) int { return scale(v, m.dpi) }
+	gap, y := s(lyGap), pane.y
+	out[idKeyAsk] = box{pane.x, y, pane.w, s(lyCheckH)}
+	out[idKeyAskCaption] = box{pane.x, y + s(lyCheckH), pane.w, s(lyLabelH)}
+	y += s(lyCheckH+lyLabelH) + s(4)
+	for _, id := range []uint16{idKeyNotify, idKeyAutoload} {
+		out[id] = box{pane.x, y, pane.w, s(lyCheckRowH)}
+		if !m.hidden[id] {
+			y += s(lyCheckRowH)
+		}
+	}
+	y += gap
+	lw := max(nat(idKeyTagsLabel, 70), nat(idKeyExpiresLabel, 70))
+	fieldW := max(pane.w-lw-gap, 0)
+	row := func(label, edit uint16) {
+		out[label] = box{pane.x, y + (s(lyFieldH)-s(lyLabelH))/2, lw, s(lyLabelH)}
+		out[edit] = box{pane.x + lw + gap, y, fieldW, s(lyFieldH)}
+		y += s(lyFieldH) + s(6)
+	}
+	row(idKeyTagsLabel, idKeyTags)
+	row(idKeyExpiresLabel, idKeyExpires)
+	out[idKeyError] = box{pane.x + lw + gap, y - s(2), fieldW, s(lyLabelH)}
+	y += s(lyLabelH)
+	sw := nat(idKeySave, 90)
+	out[idKeySave] = box{pane.x + pane.w - sw, y, sw, s(lyButtonH)}
+	out[idKeyNotesLabel] = box{pane.x, y + s(lyButtonH-lyLabelH) - s(2), max(pane.w-sw-gap, 0), s(lyLabelH)}
+	y += s(lyButtonH) + s(4)
+	out[idKeyNotes] = box{pane.x, y, pane.w, max(pane.y+pane.h-y, s(lyLineH*lyNotesLines+8))}
+}
+
+// keyDataLayout places the Key data view in pane.
+func keyDataLayout(out map[uint16]box, pane box, m layoutMetrics, nat func(uint16, int) int) {
+	s := func(v int) int { return scale(v, m.dpi) }
+	dx, dw, gap, btnH, y := pane.x, pane.w, s(lyGap), s(lyButtonH), pane.y
+	// A label over a read-only field, with its Copy button beside the field.
+	// The buttons are the same width, so that the fields end together.
+	cw := max(nat(idMainCopyFp, 72), nat(idMainCopyPub, 72), nat(idMainAttachCert, 72))
+	field := func(label, edit, copyBtn uint16, h int) {
+		out[label] = box{dx, y, dw, s(lyLabelH)}
+		y += s(lyLabelH) + s(4)
+		by := y // level with the top of a tall field, centred on a short one
+		if h < btnH {
+			by = y + (h-btnH)/2
+		}
+		out[copyBtn] = box{dx + dw - cw, by, cw, btnH}
+		out[edit] = box{dx, y, max(dw-cw-gap, 0), h}
+		y += max(h, btnH) + s(12)
+	}
+	// The public key's field is as tall as the key wraps to, up to a limit
+	// and as room allows; past that it scrolls.
+	fixed := 4*(s(lyLabelH)+s(4)) + 2*btnH + 3*s(12) + 2*s(8)
+	room := (pane.h - fixed) / s(lyLineH)
+	// The certificate's has what the public key's shortest leaves.
+	certLines := max(min(m.certLines, lyCertMaxLine, room-lyPubMinLine), 1)
+	lines := max(min(m.pubLines, lyPubMaxLine, room-certLines), lyPubMinLine)
+
+	field(idMainFpLabel, idMainFp, idMainCopyFp, s(lyFieldH))
+	field(idMainPubLabel, idMainPub, idMainCopyPub, s(lyLineH)*lines+s(8))
+	field(idMainCertLabel, idMainCert, idMainAttachCert, s(lyLineH)*certLines+s(8))
+	// Where the key came from, with a button to show it in Explorer level
+	// with it, at the right as the Copy buttons are.
+	out[idMainFromLabel] = box{dx, y, dw, s(lyLabelH)}
+	y += s(lyLabelH) + s(4)
+	ow := nat(idMainOpenFrom, 90)
+	out[idMainOpenFrom] = box{dx + dw - ow, y, ow, btnH}
+	out[idMainFrom] = box{dx, y + (btnH-s(lyLabelH))/2, max(dw-ow-gap, 0), s(lyLabelH)}
 }
 
 // splitWidth is the width of the left pane of a body inner wide: five
@@ -531,23 +576,4 @@ func settingsLayout(out map[uint16]box, body box, m layoutMetrics) {
 	out[idLogLevelLabel] = box{rx, r.y + (s(lyFieldH)-s(lyLabelH))/2, max(rw-lcw-gap, 0), s(lyLabelH)}
 	r.y += s(lyFieldH) + s(4)
 	out[idLogShow] = box{rx, r.y, rw, s(24)}
-}
-
-// detailButtonRows is how many rows the key's actions take in a pane dw wide.
-func detailButtonRows(dw, gap int, nat func(uint16, int) int, hidden map[uint16]bool) int {
-	rows, x := 1, 0
-	for _, id := range detailButtons {
-		if hidden[id] {
-			continue
-		}
-		w := nat(id, 90)
-		if x > 0 && x+w > dw {
-			rows, x = rows+1, 0
-		}
-		x += w + gap
-	}
-	if x+nat(idMainRemove, 90) > dw {
-		rows++
-	}
-	return rows
 }

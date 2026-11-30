@@ -264,6 +264,8 @@ func (d *demo) extra(t *testing.T, out string) {
 	shoot(t, w.hwnd, file("keys-error"))
 	done()
 
+	d.keyStates(t, file)
+
 	// The log panel, and the main window with it.
 	w, done = d.openMain(t, d.tray(), 0, 0)
 	w.click(idMainLogPanel)
@@ -327,6 +329,67 @@ func (d *demo) extra(t *testing.T, out string) {
 	for name, r := range demoRequests() {
 		d.ask(t, r, file("approval-"+name))
 	}
+}
+
+// keyStates pictures the details pane's views and states.
+func (d *demo) keyStates(t *testing.T, file func(string) string) {
+	t.Helper()
+	listed, err := vaultops.List(d.venv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := func(name string, p agent.KeyPolicy) {
+		s, err := agent.Open(d.pipe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		for _, id := range listed.Identities {
+			if id.Comment == name {
+				err = s.SetKeyPolicy(id.Fingerprint, p)
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy("github", agent.KeyPolicy{Confirm: true})
+	policy("alex@work", agent.KeyPolicy{Forward: agent.ForwardAsk, Hosts: []string{"SHA256:0yTDenkMJfOyYgJRNjGfdWlIcSFUp/AiCDNGa0I59Dw"}})
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"", 0, 0}, {"min-", 1, 1}} {
+		w, done := d.openMain(t, d.tray(), size.w, size.h)
+		d.page(w, idMainTabKeys, 1)
+		shoot(t, w.hwnd, file(size.name+"keys-asks"))
+		w.click(idKeyTabData)
+		time.Sleep(300 * time.Millisecond)
+		shoot(t, w.hwnd, file(size.name+"keys-data"))
+		w.click(idKeyTabDetails)
+		d.page(w, idMainTabKeys, 2)
+		shoot(t, w.hwnd, file(size.name+"keys-limits"))
+		w.typeText(idKeyNotes, "For the build servers.")
+		time.Sleep(300 * time.Millisecond)
+		shoot(t, w.hwnd, file(size.name+"keys-unsaved"))
+		w.typeText(idKeyExpires, "soon")
+		time.Sleep(300 * time.Millisecond)
+		shoot(t, w.hwnd, file(size.name+"keys-field-error"))
+		onWindow(w, func() { activeMain.draft = detailDraft{}; activeMain.updateButtons() })
+		done()
+	}
+	w, done := d.openMain(t, d.tray(), 0, 0)
+	d.page(w, idMainTabKeys, 1)
+	w.typeText(idKeyNotes, "For the build servers.")
+	onWindow(w, func() {
+		activeMain.state.Policies, activeMain.state.Meta, activeMain.state.Backend.VaultLocked = nil, nil, true
+		activeMain.fill(activeMain.keepKey())
+		activeMain.updateButtons()
+	})
+	shoot(t, w.hwnd, file("keys-locked-unsaved"))
+	onWindow(w, func() { activeMain.draft = detailDraft{} })
+	done()
+	policy("github", agent.KeyPolicy{})
+	policy("alex@work", agent.KeyPolicy{})
 }
 
 // demoRequest is an ordinary request for approval.

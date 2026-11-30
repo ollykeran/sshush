@@ -71,32 +71,8 @@ func (w *mainWindow) audit() {
 	})
 }
 
-// askDetail asks for one of the selected key's details, and saves it.
-func (w *mainWindow) askDetail(title, message, initial string, edit func(string) agent.KeyMetaEdit) {
-	sel := w.selected()
-	if w.busy || !keyWork(w.state, sel).Details {
-		return
-	}
-	id, hwnd, socketPath := *sel, w.hwnd, w.t.environment().SocketPath
-	w.run("Changing the key's details…", func() opResult {
-		spec := inputSpec{title: title, message: message, initial: initial, okLabel: "Save"}
-		for {
-			b, button, err := promptInput(hwnd, spec)
-			if err != nil {
-				return opResult{err: err}
-			}
-			if button != idOK {
-				return opResult{}
-			}
-			e := edit(strings.TrimSpace(string(b)))
-			if err := e.Check(); err != nil {
-				spec.initial, spec.errText = string(b), upperFirstRune(err.Error())+"."
-				continue
-			}
-			return done("Changed the details of "+identityName(id)+".", editMeta(socketPath, id.Fingerprint, e))
-		}
-	})
-}
+// saveMeta is editMeta, but for tests.
+var saveMeta = editMeta
 
 func editMeta(socketPath, fp string, e agent.KeyMetaEdit) error {
 	s, err := agent.Open(socketPath)
@@ -109,26 +85,6 @@ func editMeta(socketPath, fp string, e agent.KeyMetaEdit) error {
 		return errors.New("the vault's passphrase was changed on another PC: lock the vault, and unlock it with the new one")
 	}
 	return err
-}
-
-func (w *mainWindow) editTags() {
-	m := metaOf(w.state, w.selected())
-	w.askDetail("Tags", "Words to find the key by, with spaces between them.", strings.Join(m.Tags, " "), func(s string) agent.KeyMetaEdit {
-		tags := parseTags(s)
-		return agent.KeyMetaEdit{Tags: &tags}
-	})
-}
-
-func (w *mainWindow) editNotes() {
-	m := metaOf(w.state, w.selected())
-	w.askDetail("Notes", "Notes on the key. They are kept unencrypted: write no secrets in them.", strings.Join(strings.Fields(m.Notes), " "),
-		func(s string) agent.KeyMetaEdit { return agent.KeyMetaEdit{Notes: &s} })
-}
-
-func (w *mainWindow) editExpires() {
-	m := metaOf(w.state, w.selected())
-	w.askDetail("Expiry reminder", "The date to be reminded to replace the key on, such as 2027-06-30. Leave it empty for none. Nothing happens to the key then.", m.ExpiresOn,
-		func(s string) agent.KeyMetaEdit { return agent.KeyMetaEdit{ExpiresOn: &s} })
 }
 
 // rotate replaces the selected key, then offers to let the new one in to the
@@ -245,6 +201,14 @@ func (w *mainWindow) profileSelected() {
 		return
 	}
 	name := w.state.Profiles[i]
+	if w.draft.dirty() {
+		w.fillProfiles()
+		w.leaveDetails(func() {
+			procSendMessageW.Call(combo, cbSetCurSel, uintptr(i), 0)
+			w.profileSelected()
+		})
+		return
+	}
 	if w.busy || !w.leaveSettings() || messageBoxOwned(w.hwnd, profileQuestion(name), mbYesNo|windows.MB_ICONQUESTION) != idYes {
 		w.fillProfiles() // back to the one it serves
 		return

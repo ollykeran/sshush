@@ -43,7 +43,7 @@ func TestPendingKeyIsARowThatUnlocks(t *testing.T) {
 	if !r.NeedsPassphrase || r.Fingerprint != fp || r.Filepath != path || r.Loaded != vaultops.LoadNo {
 		t.Fatalf("row = %+v", r)
 	}
-	if got := statusLabel(r, false); got != "Needs passphrase" {
+	if got := statusLabel(r); got != "Needs passphrase" {
 		t.Fatalf("status = %q", got)
 	}
 	a := mainActions(s, &r)

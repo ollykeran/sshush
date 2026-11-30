@@ -344,15 +344,15 @@ func (w *mainWindow) openLogFile() {
 	}
 }
 
-// toggleNotify marks the selected key to be notified of, or takes the mark off.
-func (w *mainWindow) toggleNotify() {
+// setNotify marks the selected key to be notified of, or takes the mark off.
+func (w *mainWindow) setNotify(on bool) {
 	sel := w.selected()
-	if sel == nil || sel.Fingerprint == "" {
+	if sel == nil || sel.Fingerprint == "" || w.busy {
 		return
 	}
-	if w.state.Meta != nil && !w.busy {
+	if w.state.Meta != nil {
 		// The agent keeps the mark; one this tray kept before gives way to it.
-		id, t, on := *sel, w.t, !w.t.notifyPolicy().Marked[sel.Fingerprint]
+		id, t := *sel, w.t
 		w.run("Saving…", func() opResult {
 			if err := editMeta(t.environment().SocketPath, id.Fingerprint, agent.KeyMetaEdit{Notify: &on}); err != nil {
 				return opResult{err: err}
@@ -368,8 +368,11 @@ func (w *mainWindow) toggleNotify() {
 		})
 		return
 	}
-	p := w.t.notifyPolicy().toggled(sel.Fingerprint)
-	w.t.setNotifyPolicy(p)
+	p := w.t.notifyPolicy()
+	if p.Marked[sel.Fingerprint] != on {
+		p = p.toggled(sel.Fingerprint)
+		w.t.setNotifyPolicy(p)
+	}
 	w.setStatus(notifyStatus(identityName(*sel), p.Marked[sel.Fingerprint], p.On), false)
 }
 

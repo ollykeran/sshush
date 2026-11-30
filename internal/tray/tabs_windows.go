@@ -46,6 +46,28 @@ func tabPage(id uint16) int {
 	return -1
 }
 
+// keyViewOf is the view of the details pane a tab button shows, or -1.
+func keyViewOf(id uint16) int {
+	switch id {
+	case idKeyTabDetails:
+		return viewDetails
+	case idKeyTabData:
+		return viewData
+	}
+	return -1
+}
+
+// isTab reports whether id is drawn as a tab.
+func isTab(id uint16) bool { return tabPage(id) >= 0 || keyViewOf(id) >= 0 }
+
+// chosen reports whether the tab id's page or view is the one shown.
+func (w *mainWindow) chosen(id uint16) bool {
+	if view := keyViewOf(id); view >= 0 {
+		return view == w.keyView
+	}
+	return tabPage(id) == w.page
+}
+
 // accentColor is the user's Windows accent colour, made lighter in the dark
 // theme so the bar stands out as Windows' own does.
 func accentColor(dark bool) colorRef {
@@ -73,7 +95,7 @@ func (w *mainWindow) drawTab(lParam uintptr) uintptr {
 		return setMsgResult(w.hwnd, cdrfDoDefault)
 	}
 	hwnd := control(w.hwnd, int(cd.hdr.idFrom))
-	dark, selected := darkNow(), tabPage(uint16(cd.hdr.idFrom)) == w.page
+	dark, selected := darkNow(), w.chosen(uint16(cd.hdr.idFrom))
 	hdc, rc := cd.hdc, cd.rc
 	ui, _, _ := procSendMessageW.Call(hwnd, wmQueryUIState, 0, 0)
 

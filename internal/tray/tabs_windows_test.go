@@ -17,6 +17,12 @@ var tabIDs = []int{idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHo
 // openTabs opens the main window, for an agent that is not there.
 func openTabs(t *testing.T) (*testDialog, func()) {
 	t.Helper()
+	return openTabsOn(t, vaultops.Env{SocketPath: testSocket})
+}
+
+// openTabsOn opens the main window on the agent env says.
+func openTabsOn(t *testing.T, env vaultops.Env) (*testDialog, func()) {
+	t.Helper()
 	dir := t.TempDir()
 	for _, name := range []string{"USERPROFILE", "HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"} {
 		t.Setenv(name, dir)
@@ -25,7 +31,7 @@ func openTabs(t *testing.T) (*testDialog, func()) {
 	saveSetting(wizardValue, []byte{1}) // not due
 	saveSetting(pageValue, []byte{pageKeys})
 	stub(t, &osHelloAvailable, func() error { return nil })
-	tr := &tray{env: vaultops.Env{SocketPath: testSocket}, kick: make(chan struct{}, 1), recheck: make(chan struct{}, 1), redraw: make(chan struct{}, 1),
+	tr := &tray{env: env, kick: make(chan struct{}, 1), recheck: make(chan struct{}, 1), redraw: make(chan struct{}, 1),
 		approvalKick: make(chan struct{}, 1)}
 	u := onDesktop(t, func() { _ = showMainWindow(tr) })
 	d := u.dialog()
@@ -113,7 +119,7 @@ func TestTabsStayWithUnsavedSettings(t *testing.T) {
 
 func TestAccNames(t *testing.T) {
 	_, done := openTabs(t)
-	if n := len(activeMain.names.named); n != 2 {
+	if n := len(activeMain.names.named); n != 3 {
 		t.Errorf("%d controls were named", n)
 	}
 	done()

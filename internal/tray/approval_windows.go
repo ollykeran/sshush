@@ -338,10 +338,16 @@ func (w *mainWindow) revokeAll() {
 	})
 }
 
-// toggleConfirm has the selected key asked about before each use, or no more.
-func (w *mainWindow) toggleConfirm() {
+// setConfirm has the selected key asked about before each use, or no more.
+// Less protection is asked about first.
+func (w *mainWindow) setConfirm(on bool) {
 	sel := w.selected()
-	if sel == nil || sel.Fingerprint == "" {
+	if sel == nil || sel.Fingerprint == "" || w.busy {
+		return
+	}
+	if !on && messageBoxOwned(w.hwnd, "Stop asking before each use of "+identityName(*sel)+"?\n\nOnly the Approval setting will then say whether programs may use it without asking you.",
+		mbYesNo|mbIconWarning|mbDefButton2) != idYes {
+		w.updateButtons() // the box goes back
 		return
 	}
 	id, socketPath := *sel, w.t.environment().SocketPath
@@ -356,7 +362,7 @@ func (w *mainWindow) toggleConfirm() {
 			return opResult{err: approvalUnavailable(err)}
 		}
 		p := policies[id.Fingerprint]
-		p.Confirm = !p.Confirm
+		p.Confirm = on
 		if err := s.SetKeyPolicy(id.Fingerprint, p); err != nil {
 			return opResult{err: approvalUnavailable(err)}
 		}
