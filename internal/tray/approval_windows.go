@@ -263,15 +263,17 @@ func (w *mainWindow) showApproval() {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		s.ApprovalMode = "unreadable"
 	}
-	procSendMessageW.Call(control(w.hwnd, idActAsk), cbSetCurSel, uintptr(approvalModeIndex(s.ApprovalMode)), 0)
-	procSendMessageW.Call(control(w.hwnd, idActAskHello), bmSetCheck, boolArg(s.ApprovalHello), 0)
+	procSendMessageW.Call(control(w.hwnd, idAskMode), cbSetCurSel, uintptr(approvalModeIndex(s.ApprovalMode)), 0)
+	procSendMessageW.Call(control(w.hwnd, idAskHello), bmSetCheck, boolArg(s.ApprovalHello), 0)
 	setText(control(w.hwnd, idVaultAskCaption), approvalCaption(s.ApprovalMode))
+	w.askMode = s.ApprovalMode
+	w.setCaption(idAskModeCaption, askModeCaption(w.askMode, w.restartPending))
 }
 
 // approvalChanged saves what the controls say. The agent reads it as it starts.
 func (w *mainWindow) approvalChanged() {
-	sel, _, _ := procSendMessageW.Call(control(w.hwnd, idActAsk), cbGetCurSel, 0, 0)
-	checked, _, _ := procSendMessageW.Call(control(w.hwnd, idActAskHello), bmGetCheck, 0, 0)
+	sel, _, _ := procSendMessageW.Call(control(w.hwnd, idAskMode), cbGetCurSel, 0, 0)
+	checked, _, _ := procSendMessageW.Call(control(w.hwnd, idAskHello), bmGetCheck, 0, 0)
 	i := int(int32(sel))
 	path := runtime.ConfigPathDefault()
 	s, err := config.ReadCoreSettings(path)
@@ -297,6 +299,7 @@ func (w *mainWindow) approvalChanged() {
 		note = " Restart the agent to apply it."
 	}
 	w.setStatus("Saved."+note, false)
+	w.showApproval()
 	if !w.busy {
 		w.updateButtons()
 	}
@@ -304,33 +307,24 @@ func (w *mainWindow) approvalChanged() {
 
 // showGrants lists what may use keys without asking, and offers to revoke it.
 func (w *mainWindow) showGrants() {
-	socketPath := w.t.environment().SocketPath
+	hwnd, socketPath := w.hwnd, w.t.environment().SocketPath
 	w.run("Asking the agent…", func() opResult {
 		s, err := agent.Open(socketPath)
 		if err != nil {
-			return opResult{err: errors.New("the agent is not running")}
+			return opResult{err: errNoAgent}
 		}
 		defer s.Close()
 		grants, err := s.Grants()
 		if err != nil {
 			return opResult{err: approvalUnavailable(err)}
 		}
-		res := opResult{report: grantsText(grants), reportFlags: mbIconInformation}
-		if len(grants) > 0 {
-			res.onYes = w.revokeAll
+		if len(grants) == 0 {
+			return opResult{report: "No approvals are remembered.", reportFlags: mbIconInformation}
 		}
-		return res
-	})
-}
-
-func (w *mainWindow) revokeAll() {
-	socketPath := w.t.environment().SocketPath
-	w.run("Revoking…", func() opResult {
-		s, err := agent.Open(socketPath)
-		if err != nil {
-			return opResult{err: errors.New("the agent is not running")}
+		revoke, err := askRevoke(hwnd, grantLines(grants))
+		if err != nil || !revoke {
+			return opResult{err: err}
 		}
-		defer s.Close()
 		if err := s.RevokeGrants(""); err != nil {
 			return opResult{err: approvalUnavailable(err)}
 		}
@@ -354,7 +348,7 @@ func (w *mainWindow) setConfirm(on bool) {
 	w.run("Changing the key…", func() opResult {
 		s, err := agent.Open(socketPath)
 		if err != nil {
-			return opResult{err: errors.New("the agent is not running")}
+			return opResult{err: errNoAgent}
 		}
 		defer s.Close()
 		policies, err := s.KeyPolicies()

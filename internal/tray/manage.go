@@ -128,6 +128,7 @@ const (
 	lvsSingleSel    = 0x0004
 	lvsShowSelAlway = 0x0008
 	lvsNoSortHeader = 0x8000
+	lvsNoHeader     = 0x4000
 	ssIcon          = 0x0003
 	ssCenterImage   = 0x0200
 	ssNotify        = 0x0100
@@ -326,7 +327,7 @@ func mainTemplate() []uint16 {
 		hiddenLabel(idVaultHelloCaption, ssEndEllipsis, ""),
 		hiddenLabel(idVaultAskTitle, ssEndEllipsis, "Approval"),
 		hiddenLabel(idVaultAskCaption, ssEndEllipsis, ""),
-		hiddenBtn(idVaultAsk, "Open Activity"),
+		hiddenBtn(idVaultAsk, "Open Settings"),
 		// Auto-lock.
 		hiddenLabel(idAutoLockTitle, ssEndEllipsis, "Auto-lock"),
 		hiddenLabel(idAutoLockCaption, ssEndEllipsis, ""),
@@ -355,62 +356,6 @@ func mainTemplate() []uint16 {
 	style := uint32(wsPopup | wsCaption | wsSysMenu | wsMinimizeBox | wsMaximizeBox | wsThickFrame | wsClipChildren |
 		dsSetFont | dsSetForeground | dsCenter)
 	return buildTemplate(style, 520, 320, "sshush", "Segoe UI", 9, items)
-}
-
-// settingsTemplate is the Settings page's controls, hidden until its tab is
-// chosen, in reading order: the left column, then the right.
-func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint32, string) dlgItem) []dlgItem {
-	edit := func(id uint16) dlgItem {
-		return dlgItem{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: id, class: classEdit}
-	}
-	list := func(id uint16) dlgItem {
-		return dlgItem{style: wsChild | wsTabStop | wsVScroll | wsBorder | lbsNotify | lbsNoIntegral, id: id, class: classListBox}
-	}
-	return []dlgItem{
-		label(idSetAgentHeader, ssEndEllipsis, "Agent"),
-		label(idSetTypeTitle, ssEndEllipsis, "The agent serves"),
-		label(idSetTypeCaption, ssEndEllipsis, ""),
-		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idSetType, class: classComboBox},
-		label(idSetSocketTitle, ssEndEllipsis, "Agent pipe"),
-		edit(idSetSocket),
-		btn(idSetSocketDefault, "Use default"),
-		label(idSetSocketCaption, ssEndEllipsis, ""),
-		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idSetPageant, class: classButton, text: "Also answer as Pageant"},
-		label(idSetPageantCaption, ssEndEllipsis, ""),
-		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idSetCygwin, class: classButton, text: "Also answer Git Bash (Cygwin socket)"},
-		label(idSetCygwinCaption, ssEndEllipsis, ""),
-		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idSetCards, class: classButton, text: "Show smartcard certificates"},
-		label(idSetCardsCaption, ssEndEllipsis, ""),
-		label(idSetVaultHeader, ssEndEllipsis, "Vault"),
-		label(idSetVaultTitle, ssEndEllipsis, "Vault file"),
-		edit(idSetVaultPath),
-		btn(idSetVaultBrowse, "Browse…"),
-		label(idSetVaultCaption, ssEndEllipsis, ""),
-		label(idSetTrayHeader, ssEndEllipsis, "This app"),
-		btn(idSetMore, "More settings…"),
-		// The label's mnemonic moves the focus to the drop-down after it.
-		{style: wsChild, id: idMainThemeLabel, class: classStatic, text: "T&heme"},
-		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idMainTheme, class: classComboBox},
-		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idMainStartup, class: classButton, text: "Start at sign-&in"},
-		btn(idSetWSL, "WSL…"),
-		btn(idSetWizard, "Run setup again…"),
-		label(idSetKeysHeader, ssEndEllipsis, "Key files"),
-		label(idSetKeysCaption, ssEndEllipsis, ""),
-		list(idSetKeysList),
-		btn(idSetKeysAdd, "Add files…"),
-		btn(idSetKeysRemove, "Remove"),
-		label(idSetDirsHeader, ssEndEllipsis, "Search folders"),
-		label(idSetDirsCaption, ssEndEllipsis, ""),
-		list(idSetDirsList),
-		btn(idSetDirsAdd, "Add folder…"),
-		btn(idSetDirsRemove, "Remove"),
-		label(idLogHeader, ssEndEllipsis, "Logging"),
-		label(idLogLevelLabel, ssEndEllipsis, "Record what the agent does"),
-		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idLogLevel, class: classComboBox},
-		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idLogShow, class: classButton, text: "Show the log beside this window"},
-		btn(idSetDiscard, "Discard changes"),
-		btn(idSetSave, "Save"),
-	}
 }
 
 // Tone colours the agent's state in the header.

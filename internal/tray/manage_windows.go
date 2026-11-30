@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -255,6 +256,12 @@ type mainWindow struct {
 	// the focus.
 	lostFocus int
 	settings  settingsForm
+	// The Settings page's category shown, what its list says of each, what it
+	// has of [tray], and the approval mode config has.
+	category  int
+	catLabels [catConnect + 1]string
+	app       appState
+	askMode   string
 	// probe finds the WSL distro of keys recorded without one.
 	probe distroProbe
 	// The Activity page: how many events its list shows, and the icons of
@@ -427,13 +434,16 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		case control(hwnd, idMainStatus):
 			return themedCtlColor(msg, wParam, w.statusErr)
 		}
+		if id, _, _ := procGetDlgCtrlID.Call(lParam); w.nowWrong(uint16(id)) {
+			return themedCtlColor(msg, wParam, true)
+		}
 		if p := w.settingsProblemAt(lParam); p != nil {
 			if p.Blocker {
 				return themedCtlColor(msg, wParam, true)
 			}
 			return ctlColorText(msg, wParam, themeColor(warnText, colorBtnText))
 		}
-		if id, _, _ := procGetDlgCtrlID.Call(lParam); isVaultRowLabel(uint16(id)) || secondaryLabels[uint16(id)] {
+		if id, _, _ := procGetDlgCtrlID.Call(lParam); isVaultRowLabel(uint16(id)) || secondaryLabels[uint16(id)] || settingsCaptionIDs[uint16(id)] {
 			return ctlColorText(msg, wParam, themeColor(secondaryText, colorBtnText))
 		}
 		return themedCtlColor(msg, wParam, false)
@@ -468,8 +478,12 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if hdr.code == nmCustomDraw && isTab(uint16(hdr.idFrom)) {
 			return w.drawTab(lParam)
 		}
-		if hdr.code == nmCustomDraw && (hdr.idFrom == idActList || hdr.idFrom == idHostsList) {
+		if hdr.code == nmCustomDraw && (hdr.idFrom == idActList || hdr.idFrom == idHostsList || hdr.idFrom == idCatList) {
 			return w.customDraw(hwnd, lParam)
+		}
+		if hdr.idFrom == idCatList && hdr.code == lvnItemChanged {
+			w.categoryChanged()
+			return 0
 		}
 		if hdr.idFrom != idMainList {
 			return 0
@@ -528,6 +542,9 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			return 1
 		}
 		if w.activityCommand(uint16(id), uint16(code)) {
+			return 1
+		}
+		if w.nowCommand(uint16(id), uint16(code)) {
 			return 1
 		}
 		if w.settingsCommand(uint16(id), uint16(code)) {
@@ -636,8 +653,6 @@ func (w *mainWindow) command(id uint16) bool {
 		w.finishRotation()
 	case idMainInfo:
 		w.infoWindow()
-	case idSetMore:
-		w.moreSettings()
 	case idMainDoctor:
 		w.doctorWindow()
 	case idSetWizard:
@@ -672,8 +687,8 @@ func (w *mainWindow) command(id uint16) bool {
 	case idKeyMore:
 		w.fromMenu(func(k keyMenus) uint16 { return w.dropMenu(idKeyMore, k.more()) })
 	case idVaultAsk:
-		w.selectPage(pageActivity)
-		procSendMessageW.Call(w.hwnd, wmNextDlgCtl, control(w.hwnd, idActAsk), 1)
+		w.selectPage(pageSettings)
+		w.openSetting(idAskMode)
 	case idVaultOpenFolder:
 		w.showVaultInExplorer()
 	case idMainOpenFrom:
@@ -758,6 +773,7 @@ func (w *mainWindow) init() {
 	procSendMessageW.Call(control(w.hwnd, idMainStartup), bmSetCheck, boolArg(startupEnabled()), 0)
 	w.initAutoLock()
 	w.initActivity()
+	w.initSettings()
 	w.initHosts()
 	fillLevels(control(w.hwnd, idLogLevel))
 	if b := loadSetting(pageValue); len(b) == 1 && b[0] <= pageHosts {
@@ -1118,7 +1134,6 @@ func (w *mainWindow) updateButtons() {
 	enable(idMainDoctor, !w.busy)
 	enable(idSetWizard, !w.busy)
 	enable(idSetWSL, !w.busy)
-	enable(idSetMore, !w.busy)
 	enable(idMainInfo, !w.busy)
 	onKeys(idMainFilterLabel, w.filtered())
 	onKeys(idMainFilter, w.filtered())
@@ -1185,7 +1200,6 @@ func (w *mainWindow) updateButtons() {
 		w.show(id, w.page == pageActivity)
 	}
 	enable(idActOpenLog, true)
-	w.updateActivity()
 
 	// The Known hosts page.
 	for id := range hostsPage {
@@ -1197,10 +1211,12 @@ func (w *mainWindow) updateButtons() {
 	w.showLevel()
 
 	// The Settings page.
+	shown := categoryControls(w.category)
 	for id := range settingsPage {
-		w.show(id, w.page == pageSettings)
+		w.show(id, w.page == pageSettings && (id == idCatList || slices.Contains(shown, id)))
 	}
 	w.updateSettings()
+	w.updateNow()
 	w.layout()
 
 	// A disabled or hidden control cannot keep the focus; hand it to the
@@ -1249,7 +1265,10 @@ func (w *mainWindow) selectPage(page int) {
 		w.leaving = false
 		if !left {
 			w.checkTab() // the tab the click checked goes back, and the focus
-			procSendMessageW.Call(w.hwnd, wmNextDlgCtl, control(w.hwnd, idMainTabSettings), 1)
+			focus, _, _ := procGetFocus.Call()
+			if id, _, _ := procGetDlgCtrlID.Call(focus); !settingsPage[uint16(id)] { // where what is wrong is
+				procSendMessageW.Call(w.hwnd, wmNextDlgCtl, control(w.hwnd, idMainTabSettings), 1)
+			}
 			return
 		}
 	}
@@ -1261,7 +1280,11 @@ func (w *mainWindow) selectPage(page int) {
 	w.updateButtons()
 	switch {
 	case page == pageSettings:
+		w.showApproval()
+		w.loadApp()
 		w.loadSettings() // the file may have changed since
+		w.updateSettings()
+		w.updateNow()
 	case page == pageActivity:
 		w.fillActivity()
 	case page == pageHosts:
@@ -1333,6 +1356,7 @@ func (w *mainWindow) layout() {
 		procEndDeferWindowPos.Call(dwp)
 	}
 	w.sizeColumns()
+	procSendMessageW.Call(control(w.hwnd, idCatList), lvmSetColumnWidth, 0, uintptr(scale(lyCatW-6, w.ui.dpi)))
 	procRedrawWindow.Call(w.hwnd, 0, 0, rdwInvalidate|rdwErase|rdwAllChildren)
 }
 
@@ -1342,8 +1366,8 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	pad, iconW, minW := scale(buttonPad, w.ui.dpi), scale(glyphPixels+glyphGap, w.ui.dpi), scale(buttonMinWidth, w.ui.dpi)
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainAudit, idMainRefresh,
-		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idKeyCopy, idKeyShare, idKeyMore, idKeySave, idKeyTabDetails, idKeyTabData, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idSetWSL, idSetMore,
-		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsRefresh, idHostsRemove, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
+		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idKeyCopy, idKeyShare, idKeyMore, idKeySave, idKeyTabDetails, idKeyTabData, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idSetWSL, idCygwinCopy,
+		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsRefresh, idHostsRemove, idActOpenLog, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idVaultAsk, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
 		content := textWidth(w.hwnd, windowText(control(w.hwnd, int(id))))
@@ -1366,6 +1390,9 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	}
 	for _, id := range []uint16{idKeyTagsLabel, idKeyExpiresLabel} {
 		out[id] = textWidth(w.hwnd, windowText(control(w.hwnd, int(id))))
+	}
+	for id := range settingsCaptionIDs {
+		out[id] = textWidth(w.hwnd, windowText(control(w.hwnd, int(id)))) + scale(2, w.ui.dpi)
 	}
 	out[idMainFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainFilterLabel)))
 	out[idActFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idActFilterLabel)))

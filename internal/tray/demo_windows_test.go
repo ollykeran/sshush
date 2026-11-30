@@ -265,6 +265,7 @@ func (d *demo) extra(t *testing.T, out string) {
 	done()
 
 	d.keyStates(t, file)
+	d.categories(t, file)
 
 	// The log panel, and the main window with it.
 	w, done = d.openMain(t, d.tray(), 0, 0)
@@ -390,6 +391,48 @@ func (d *demo) keyStates(t *testing.T, file func(string) string) {
 	done()
 	policy("github", agent.KeyPolicy{})
 	policy("alex@work", agent.KeyPolicy{})
+}
+
+// categories pictures the Settings page's categories, and what can be wrong.
+func (d *demo) categories(t *testing.T, file func(string) string) {
+	t.Helper()
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"", 0, 0}, {"min-", 1, 1}} {
+		w, done := d.openMain(t, d.tray(), size.w, size.h)
+		w.click(idMainTabSettings)
+		time.Sleep(700 * time.Millisecond)
+		for i, name := range []string{"general", "agent", "keys", "approval", "notifications", "logging", "connect"} {
+			onWindow(w, func() { activeMain.selectCategory(i); activeMain.updateButtons() })
+			time.Sleep(300 * time.Millisecond)
+			shoot(t, w.hwnd, file(size.name+"settings-"+name))
+		}
+		onWindow(w, func() {
+			activeMain.app.caption, activeMain.app.problem = idAppCommandCaption, "The command needs %h, where the host goes."
+			activeMain.updateButtons()
+		})
+		shoot(t, w.hwnd, file(size.name+"settings-connect-error"))
+		onWindow(w, func() {
+			activeMain.selectCategory(catAgent)
+			activeMain.settings.edit.SocketPath = "nowhere"
+			activeMain.fillSettings()
+			activeMain.updateButtons()
+		})
+		time.Sleep(300 * time.Millisecond)
+		shoot(t, w.hwnd, file(size.name+"settings-agent-error"))
+		onWindow(w, func() { activeMain.settings.edit = cloneSettings(activeMain.settings.saved) })
+		done()
+	}
+	u := onDesktop(t, func() {
+		_, _ = askRevoke(0, []string{"github  git.exe < Code.exe  until 17:30, or a lock, user switch or sleep before then",
+			"alex@work  every program on this machine  until a lock, user switch or sleep"})
+	})
+	w := u.dialog()
+	time.Sleep(300 * time.Millisecond)
+	shoot(t, w.hwnd, file("remembered-approvals"))
+	w.escape()
+	u.wait()
 }
 
 // demoRequest is an ordinary request for approval.

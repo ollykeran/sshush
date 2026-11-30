@@ -14,7 +14,7 @@ package tray
 // cards in groups, after Windows' own Settings: a title and a line of
 // explanation, and the control at the right, every card's button the same
 // width. The Activity page is a list across the window.
-// The Settings page edits config in cards too. Controls are greyed,
+// The Settings page is in settingslayout.go. Controls are greyed,
 // not hidden, when they cannot be used, so nothing moves as the state
 // changes. Below every page, a status line and a footer. Every page is always
 // placed; the window shows one.
@@ -56,10 +56,8 @@ const (
 	lyPubMaxLine  = 6
 	lyCertMaxLine = 8
 	lyProfileW    = 150
-	lyComboW      = 132
 	lyBodyMinH    = 464
-	lyPathListH   = 160 // the tallest of the Settings page's lists
-	lyRowH        = 24  // one of the Vault page's facts
+	lyRowH        = 24 // one of the Vault page's facts
 	lyRowLabelW   = 120
 	lyHeaderH     = 20  // a section's header on a card page
 	lyCardH       = 38  // a card: a title over a secondary line
@@ -101,30 +99,14 @@ var vaultPage = func() map[uint16]bool {
 	return m
 }()
 
-// settingsPage holds every control on the Settings page: its own, and the
-// tray's theme and start-up settings.
-var settingsPage = func() map[uint16]bool {
-	m := map[uint16]bool{idMainThemeLabel: true, idMainTheme: true, idMainStartup: true, idSetWizard: true, idSetWSL: true, idSetMore: true}
-	for id := uint16(idSetAgentHeader); id <= idSetDiscard; id++ {
-		m[id] = true
-	}
-	for _, id := range logControls {
-		m[id] = true
-	}
-	return m
-}()
-
 // sectionHeaders head the groups of cards, in the section font.
-var sectionHeaders = []uint16{idVaultSecHeader, idAutoLockTitle, idVaultFileHeader,
-	idSetAgentHeader, idSetVaultHeader, idSetTrayHeader, idSetKeysHeader, idSetDirsHeader, idLogHeader}
+var sectionHeaders = []uint16{idVaultSecHeader, idAutoLockTitle, idVaultFileHeader}
 
 // secondaryLabels are drawn in the secondary text colour: the cards'
-// explanations.
+// explanations. The Settings page's are in settingsCaptionIDs.
 var secondaryLabels = map[uint16]bool{
 	idVaultPasswdCaption: true, idVaultRecoveryCaption: true, idVaultFileCaption: true,
-	idVaultHelloCaption: true, idVaultAskCaption: true, idAutoLockCaption: true, idSetTypeCaption: true, idSetSocketCaption: true, idSetVaultCaption: true,
-	idSetKeysCaption: true, idSetDirsCaption: true, idSetPageantCaption: true,
-	idKeyAskCaption: true, idSetCygwinCaption: true, idSetCardsCaption: true, idHostsCaption: true,
+	idVaultHelloCaption: true, idVaultAskCaption: true, idAutoLockCaption: true, idKeyAskCaption: true, idHostsCaption: true,
 }
 
 // detailButtons are the selected key's actions, in reading order. Remove is
@@ -410,18 +392,6 @@ func (k *cardKit) card(title, caption uint16, ctrlW int, controls ...uint16) {
 	k.y += h
 }
 
-// field places a title over an edit box, with a button at its right, and a
-// caption below, which says what is wrong with it when something is.
-func (k *cardKit) field(title, edit, button, caption uint16, btnW int) {
-	gap, btnH, fieldH := k.s(lyGap), k.s(lyButtonH), k.s(lyFieldH)
-	k.line(title)
-	k.y += k.s(4)
-	k.out[button] = box{k.x + k.w - btnW, k.y, btnW, btnH}
-	k.out[edit] = box{k.x, k.y + (btnH-fieldH)/2, max(k.w-btnW-gap, 0), fieldH}
-	k.y += btnH + k.s(2)
-	k.line(caption)
-}
-
 // widest is the widest of ids' natural widths, and at least a card button's.
 func (k *cardKit) widest(ids ...uint16) int {
 	w := k.s(lyCardBtnW)
@@ -495,85 +465,4 @@ func vaultLayout(out map[uint16]box, body box, m layoutMetrics) {
 	t := out[idVaultFileTitle]
 	out[idVaultFileTitle] = box{t.x, out[idVaultBackup].y + (btnH-t.h)/2, t.w, t.h}
 	k.line(idVaultFileCaption)
-}
-
-// settingsLayout places the Settings page in body: the agent, the vault and
-// the tray's own settings on the left; the lists of key files and search
-// folders on the right, sharing its height, then Save.
-func settingsLayout(out map[uint16]box, body box, m layoutMetrics) {
-	s := func(v int) int { return scale(v, m.dpi) }
-	gap, btnH := s(lyGap), s(lyButtonH)
-	lw := (body.w - s(lyMargin)) / 2
-	k := &cardKit{out: out, m: m, x: body.x, w: lw, y: body.y}
-	bw := k.widest(idSetSocketDefault, idSetVaultBrowse)
-
-	k.header(idSetAgentHeader, true)
-	comboW := min(s(lyComboW+28), k.w)
-	k.card(idSetTypeTitle, idSetTypeCaption, comboW, idSetType)
-	// The drop-down: closed, a field high, centred; open, its list.
-	t := out[idSetType]
-	out[idSetType] = box{t.x, t.y + (t.h-s(lyFieldH))/2, t.w, s(160)}
-	k.y += s(6)
-	k.field(idSetSocketTitle, idSetSocket, idSetSocketDefault, idSetSocketCaption, bw)
-	out[idSetPageant] = box{k.x, k.y, k.w, s(lyCheckH)}
-	k.y += s(lyCheckH)
-	k.line(idSetPageantCaption)
-	out[idSetCygwin] = box{k.x, k.y, k.w, s(lyCheckH)}
-	k.y += s(lyCheckH)
-	k.line(idSetCygwinCaption)
-	out[idSetCards] = box{k.x, k.y, k.w, s(lyCheckH)}
-	k.y += s(lyCheckH)
-	k.line(idSetCardsCaption)
-
-	k.header(idSetVaultHeader, false)
-	k.field(idSetVaultTitle, idSetVaultPath, idSetVaultBrowse, idSetVaultCaption, bw)
-
-	k.header(idSetTrayHeader, false)
-	// In the header's row, which has the gap over it to grow into.
-	mw := min(k.nat(idSetMore, 130), k.w/2)
-	h := out[idSetTrayHeader]
-	out[idSetMore] = box{k.x + k.w - mw, h.y - s(4), mw, s(24)}
-	out[idSetTrayHeader] = box{h.x, h.y, h.w - mw - gap, h.h}
-	out[idMainTheme] = box{k.x + k.w - comboW, k.y + s(3), comboW, s(160)}
-	out[idMainThemeLabel] = box{k.x, k.y + s(3) + (s(lyFieldH)-s(lyLabelH))/2, max(k.w-comboW-gap, 0), s(lyLabelH)}
-	k.y += btnH
-	out[idMainStartup] = box{k.x, k.y, k.w, s(24)}
-	k.y += s(24) + s(4)
-	lw2 := min(k.nat(idSetWSL, 60), k.w/3)
-	out[idSetWSL] = box{k.x, k.y, lw2, s(24)}
-	out[idSetWizard] = box{k.x + lw2 + gap, k.y, min(k.nat(idSetWizard, 130), max(k.w-lw2-gap, 0)), s(24)}
-
-	// The right: two lists that share what height there is, and Save last.
-	rx := body.x + lw + s(lyMargin)
-	rw := max(body.x+body.w-rx, 0)
-	bottom := body.y + body.h
-	sw := k.nat(idSetSave, 90)
-	out[idSetSave] = box{rx + rw - sw, bottom - btnH, sw, btnH}
-	dw := k.nat(idSetDiscard, 120)
-	out[idSetDiscard] = box{out[idSetSave].x - gap - dw, bottom - btnH, dw, btnH}
-	each := s(lyHeaderH) + s(lyLabelH) + s(4) + gap + btnH
-	logging := s(lySectionGap) + s(lyHeaderH) + s(lyFieldH) + s(4) + s(24)
-	listH := min(max((bottom-btnH-s(lyMargin)-body.y-s(lySectionGap)-logging-2*each)/2, s(40)), s(lyPathListH))
-	r := &cardKit{out: out, m: m, x: rx, w: rw, y: body.y}
-	list := func(header, caption, lst, add, remove uint16, first bool) {
-		r.header(header, first)
-		r.line(caption)
-		r.y += s(4)
-		out[lst] = box{rx, r.y, rw, listH}
-		r.y += listH + gap
-		aw := r.nat(add, 110)
-		out[add] = box{rx, r.y, aw, btnH}
-		out[remove] = box{rx + aw + gap, r.y, r.nat(remove, 90), btnH}
-		r.y += btnH
-	}
-	list(idSetKeysHeader, idSetKeysCaption, idSetKeysList, idSetKeysAdd, idSetKeysRemove, true)
-	list(idSetDirsHeader, idSetDirsCaption, idSetDirsList, idSetDirsAdd, idSetDirsRemove, false)
-
-	// How much the agent records, and the panel that shows it.
-	r.header(idLogHeader, false)
-	lcw := min(s(lyComboW), rw)
-	out[idLogLevel] = box{rx + rw - lcw, r.y, lcw, s(160)}
-	out[idLogLevelLabel] = box{rx, r.y + (s(lyFieldH)-s(lyLabelH))/2, max(rw-lcw-gap, 0), s(lyLabelH)}
-	r.y += s(lyFieldH) + s(4)
-	out[idLogShow] = box{rx, r.y, rw, s(24)}
 }

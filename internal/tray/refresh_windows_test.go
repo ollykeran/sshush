@@ -24,7 +24,7 @@ func TestRefreshLeavesTypingAlone(t *testing.T) {
 	d, done := openTabs(t)
 	d.click(idMainTabSettings)
 	checkedTab(d)
-	d.send(d.hwnd, wmNextDlgCtl, d.item(idSetSocket), 1)
+	onWindow(d, func() { activeMain.openSetting(idSetSocket) })
 	d.typeText(idSetSocket, "x")
 	want := d.text(idSetSocket)
 	refresh(d)

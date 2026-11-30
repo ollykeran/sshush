@@ -23,19 +23,12 @@ const (
 	idActFilter
 	idActOpenLog
 	idActList
-	idActNotify
-	idActNotifyMarked
-	idActAskLabel
-	idActAsk
-	idActAskHello
-	idActGrants
-	idActNotifyCert
 )
 
 // activityPage holds every control on the Activity page.
 var activityPage = func() map[uint16]bool {
 	m := map[uint16]bool{}
-	for id := uint16(idActFilterLabel); id <= idActNotifyCert; id++ {
+	for id := uint16(idActFilterLabel); id <= idActList; id++ {
 		m[id] = true
 	}
 	return m
@@ -326,7 +319,7 @@ func (n *certNotifier) texts(keys []*sshagent.Key, now time.Time) []string {
 }
 
 // activityLayout places the Activity page in body: the filter and the log
-// file's button over the list, and the notification settings under it.
+// file's button over the list.
 func activityLayout(out map[uint16]box, body box, m layoutMetrics) {
 	s := func(v int) int { return scale(v, m.dpi) }
 	gap, btnH := s(lyGap), s(lyButtonH)
@@ -339,40 +332,17 @@ func activityLayout(out map[uint16]box, body box, m layoutMetrics) {
 	ex := body.x + lw + gap
 	out[idActFilter] = box{ex, body.y + (btnH-s(lyFieldH))/2, min(s(320), max(body.x+body.w-bw-gap-ex, 0)), s(lyFieldH)}
 
-	bottom := body.y + body.h
-	out[idActNotifyCert] = box{body.x, bottom - s(24), body.w, s(24)}
-	out[idActNotifyMarked] = box{body.x, bottom - s(48), body.w, s(24)}
-	out[idActNotify] = box{body.x, bottom - s(72), body.w, s(24)}
-	// What is asked before a key is used, in a row over them.
-	askY := bottom - s(72) - gap - btnH
-	gw := k.nat(idActGrants, 90)
-	out[idActGrants] = box{body.x + body.w - gw, askY, gw, btnH}
-	alw, acw := min(k.nat(idActAskLabel, 150), s(170)), s(160)
-	out[idActAskLabel] = box{body.x, askY + (btnH-s(lyLabelH))/2, alw, s(lyLabelH)}
-	out[idActAsk] = box{body.x + alw + gap, askY + (btnH-s(lyFieldH))/2, acw, s(160)}
-	hx := body.x + alw + acw + 2*gap
-	out[idActAskHello] = box{hx, askY + (btnH-s(24))/2, max(body.x+body.w-gw-gap-hx, 0), s(24)}
 	listY := body.y + btnH + gap
-	out[idActList] = box{body.x, listY, body.w, max(askY-gap-listY, 0)}
+	out[idActList] = box{body.x, listY, body.w, max(body.y+body.h-listY, 0)}
 }
 
 // activityTemplate is the Activity page's controls, hidden until its tab is
 // chosen, in reading order.
 func activityTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint32, string) dlgItem) []dlgItem {
-	check := func(id uint16, text string) dlgItem {
-		return dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: id, class: classButton, text: text}
-	}
 	return []dlgItem{
 		label(idActFilterLabel, 0, "Filter"),
 		{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: idActFilter, class: classEdit},
 		btn(idActOpenLog, "Open log file"),
 		{style: wsChild | wsTabStop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idActList, className: classListView, text: "Activity"},
-		label(idActAskLabel, ssEndEllipsis, "Ask before a key is used"),
-		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idActAsk, class: classComboBox},
-		check(idActAskHello, "Verify with Windows Hello"),
-		btn(idActGrants, "Allowed…"),
-		check(idActNotify, "Notify when a key is used"),
-		check(idActNotifyMarked, "Only for keys marked “Notify when used” (right-click one on the Keys tab)"),
-		check(idActNotifyCert, "Notify 15 minutes before a loaded key's certificate expires"),
 	}
 }

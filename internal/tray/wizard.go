@@ -84,7 +84,7 @@ var wizardPages = []wizardPage{
 		"A distro can use the agent on Windows, with the same keys and the same unlock. Setting one up starts it. If sshush is not installed there, it is given a small relay, and shows you the lines it adds to your shell's startup file first.",
 		[]uint16{idWizDistros, idWizSetUpDistro}},
 	wizSecurity: {"Security",
-		"These are saved when you click Next. You can change them later on the Vault and Activity tabs.",
+		"These are saved when you click Next. You can change them later on the Vault and Settings tabs.",
 		[]uint16{idWizAskLabel, idWizAsk, idWizLockSession, idWizLockSleep, idWizIdleLabel, idWizIdle, idWizHello, idWizUpdates}},
 	wizTest: {"Test it",
 		"The test signs with a key, and logs in over SSH to a temporary server on this PC. Trying GitHub connects to github.com, in a window of its own.",

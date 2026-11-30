@@ -324,7 +324,7 @@ Inside WSL with `type = "windows"`, the agent on Windows goes by the config ther
 
 ## `[tray]`
 
-What the Windows tray does. **More settings…** on its Settings page changes these, and a change made in the file takes effect within a few seconds. What else the tray keeps, such as where its window was, is in the registry.
+What the Windows tray does. **General** and **Shortcuts and Connect** on its Settings page change these, and a change made in the file takes effect within a few seconds. What else the tray keeps, such as where its window was, is in the registry.
 
 | Option | Meaning | Default |
 |--------|---------|---------|

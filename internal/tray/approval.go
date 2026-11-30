@@ -259,7 +259,7 @@ func (q *approvalQueue) answer(id string) {
 	q.answered[id] = true
 }
 
-// approvalModes are the Activity page's choices for [approval].mode.
+// approvalModes are the Settings page's choices for [approval].mode.
 var approvalModes = []struct{ mode, label string }{
 	{approval.ModeOff, "Never"},
 	{approval.ModeNewApp, "For each new program"},
@@ -289,14 +289,11 @@ func approvalModeIndex(mode string) int {
 	return 0
 }
 
-// grantsText lists grants for a message box, and what it asks.
-func grantsText(grants []agent.Grant) string {
-	if len(grants) == 0 {
-		return "No approvals are remembered."
-	}
+// grantLines lists grants, a line for each.
+func grantLines(grants []agent.Grant) []string {
 	lines := make([]string, len(grants))
 	for i, g := range grants {
 		lines[i] = approval.GrantLine(g)
 	}
-	return "These may use keys without asking:\n\n" + strings.Join(lines, "\n") + "\n\nRevoke all of them?"
+	return lines
 }

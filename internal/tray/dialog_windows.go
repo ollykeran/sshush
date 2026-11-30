@@ -134,6 +134,9 @@ func inputDialogProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if dialog.spec.noField {
 			edit = control(hwnd, idOK)
 		}
+		if dialog.spec.cancelDefault {
+			edit = control(hwnd, idCancel)
+		}
 		procSetFocus.Call(edit)
 		if dialog.spec.errText != "" {
 			procMessageBeep.Call(mbIconExclamation)

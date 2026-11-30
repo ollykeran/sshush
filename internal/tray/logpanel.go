@@ -24,15 +24,11 @@ const (
 	idPanelClear
 	idPanelText
 
-	idLogHeader
 	idLogLevelLabel
 	idLogLevel
 	idLogShow
 	idMainLogPanel
 )
-
-// logControls are the Settings page's Logging section.
-var logControls = []uint16{idLogHeader, idLogLevelLabel, idLogLevel, idLogShow}
 
 // Sizes at 96 DPI.
 const (

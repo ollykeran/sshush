@@ -43,8 +43,7 @@ func TestMainLayoutFitsAtEverySize(t *testing.T) {
 			for id := range buttonGlyphs {
 				buttons = append(buttons, id)
 			}
-			buttons = append(buttons, idMainLock, idMainAgentToggle, idMainLoad, idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabSettings,
-				idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove, idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard)
+			buttons = append(buttons, idMainLock, idMainAgentToggle, idMainLoad, idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabSettings)
 			for i, a := range buttons {
 				for _, b := range buttons[i+1:] {
 					// The pages share the body; only one is shown.
@@ -148,7 +147,7 @@ func viewOfControl(id uint16) int {
 }
 
 func isDropDown(id uint16) bool {
-	return id == idMainTheme || id == idAutoLockIdle || id == idSetType || id == idActAsk || id == idLogLevel || id == idMainProfile
+	return id == idMainTheme || id == idAutoLockIdle || id == idSetType || id == idAskMode || id == idAppLock || id == idAppUnlock || id == idAppTerminal || id == idLogLevel || id == idMainProfile
 }
 
 func TestFooterGivesWayToSelftest(t *testing.T) {
@@ -160,11 +159,11 @@ func TestFooterGivesWayToSelftest(t *testing.T) {
 	}
 }
 
-// TestCardPagesFitAtEverySize checks the Vault and Settings pages: inside the
+// TestCardPagesFitAtEverySize checks the pages of one view: inside the
 // window, between the tabs and the status line, and nothing on a page over
 // anything else on it.
 func TestCardPagesFitAtEverySize(t *testing.T) {
-	for _, page := range []map[uint16]bool{vaultPage, settingsPage, activityPage, hostsPage} {
+	for _, page := range []map[uint16]bool{vaultPage, activityPage, hostsPage} {
 		for _, dpi := range []int{96, 144, 192} {
 			m := layoutMetrics{dpi: dpi}
 			mw, mh := mainMinSize(m)
@@ -261,20 +260,6 @@ func TestCreateVaultInTheCorner(t *testing.T) {
 	}
 	if p.x+p.w > boxes[idVaultSecHeader].x {
 		t.Error("create vault runs into the cards")
-	}
-}
-
-func TestSettingsListsShareTheHeight(t *testing.T) {
-	small := mainLayout(900, 640, layoutMetrics{dpi: 96})
-	big := mainLayout(900, 900, layoutMetrics{dpi: 96})
-	if big[idSetKeysList].h <= small[idSetKeysList].h {
-		t.Error("a taller window does not make the lists taller")
-	}
-	if big[idSetKeysList].h != big[idSetDirsList].h {
-		t.Error("the two lists are not the same height")
-	}
-	if s := big[idSetSave]; s.y+s.h < big[idSetDirsRemove].y+big[idSetDirsRemove].h {
-		t.Error("Save is not below the lists")
 	}
 }
 

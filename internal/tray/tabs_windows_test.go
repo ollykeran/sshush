@@ -98,6 +98,7 @@ func TestTabsStayWithUnsavedSettings(t *testing.T) {
 		t.Errorf("the Settings tab is not chosen but %d", got)
 	}
 	d.send(d.hwnd, wmNextDlgCtl, d.item(idMainTabSettings), 1)
+	onWindow(d, func() { activeMain.openSetting(idSetCards) })
 	d.click(idSetCards)
 	if !activeMain.settings.dirty() {
 		t.Error("nothing has changed")
@@ -149,7 +150,7 @@ func TestVaultLeadsToApproval(t *testing.T) {
 		t.Errorf("says %q", got)
 	}
 	d.click(idVaultAsk)
-	if got := checkedTab(d); got != idMainTabActivity || d.focus() != idActAsk {
+	if got := checkedTab(d); got != idMainTabSettings || activeMain.category != catApproval || d.focus() != idAskMode {
 		t.Errorf("tab %d, focus on %d", got, d.focus())
 	}
 	done()

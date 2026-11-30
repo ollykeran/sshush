@@ -196,17 +196,6 @@ func (w *mainWindow) initActivity() {
 	// The list frees it with itself.
 	procSendMessageW.Call(list, lvmSetImageList, lvsilSmall, w.appImages)
 	w.appIcons = map[string]int32{}
-
-	for _, m := range approvalModes {
-		text, _ := windows.UTF16PtrFromString(m.label)
-		procSendMessageW.Call(control(w.hwnd, idActAsk), cbAddString, 0, uintptr(unsafe.Pointer(text)))
-	}
-	w.showApproval()
-
-	p := w.t.notifyPolicy()
-	procSendMessageW.Call(control(w.hwnd, idActNotify), bmSetCheck, boolArg(p.On), 0)
-	procSendMessageW.Call(control(w.hwnd, idActNotifyMarked), bmSetCheck, boolArg(p.MarkedOnly), 0)
-	procSendMessageW.Call(control(w.hwnd, idActNotifyCert), bmSetCheck, boolArg(p.CertExpiry), 0)
 }
 
 // appIcon is the index in the list's images of e's program's icon, or
@@ -297,29 +286,11 @@ func (w *mainWindow) activityCommand(id, code uint16) bool {
 	switch {
 	case id == idActFilter && code == enChange:
 		w.fillActivity()
-	case id == idActAsk && code == cbnSelChange, id == idActAskHello && code == bnClicked:
-		w.approvalChanged()
 	case code != bnClicked:
-	case id == idActGrants:
-		w.showGrants()
 	case id == idActOpenLog:
 		w.openLogFile()
-	case id == idActNotify || id == idActNotifyMarked || id == idActNotifyCert:
-		checked := func(id int) bool {
-			r, _, _ := procSendMessageW.Call(control(w.hwnd, id), bmGetCheck, 0, 0)
-			return r == 1
-		}
-		p := w.t.notifyPolicy()
-		p.On, p.MarkedOnly, p.CertExpiry = checked(idActNotify), checked(idActNotifyMarked), checked(idActNotifyCert)
-		w.t.setNotifyPolicy(p)
-		w.updateActivity()
 	}
 	return true
-}
-
-// updateActivity enables what the Activity page's settings allow.
-func (w *mainWindow) updateActivity() {
-	procEnableWindow.Call(control(w.hwnd, idActNotifyMarked), boolArg(w.t.notifyPolicy().On))
 }
 
 // openLogFile opens the agent's log in the program for .log files.
@@ -383,7 +354,7 @@ func notifyStatus(name string, marked, on bool) string {
 	}
 	text := name + " is marked to notify of when it is used."
 	if !on {
-		text += " Turn notifications on in the Activity tab."
+		text += " Turn notifications on in Settings."
 	}
 	return text
 }

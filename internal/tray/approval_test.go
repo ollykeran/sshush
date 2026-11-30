@@ -105,11 +105,8 @@ func TestApprovalSaysWhatIsSo(t *testing.T) {
 			t.Errorf("caption of %q: %q", mode, got)
 		}
 	}
-	if got := grantsText(nil); got != "No approvals are remembered." {
-		t.Errorf("no grants: %q", got)
-	}
 	for _, g := range []agent.Grant{{KeyComment: "work"}, {KeyComment: "work", Expires: time.Now().Add(time.Hour)}} {
-		if got := grantsText([]agent.Grant{g}); !strings.Contains(got, "lock, user switch or sleep") {
+		if got := grantLines([]agent.Grant{g})[0]; !strings.Contains(got, "lock, user switch or sleep") {
 			t.Errorf("grant: %q", got)
 		}
 	}
