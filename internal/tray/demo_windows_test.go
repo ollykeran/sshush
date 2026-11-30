@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/vaultops"
 	"golang.org/x/sys/windows"
 )
@@ -38,6 +39,13 @@ func TestDemoShots(t *testing.T) {
 	}
 	setThemeChoice(ThemeDark)
 	d.unlock(t, filepath.Join(out, string(ThemeDark)))
+	if os.Getenv("SSHUSH_DEMO_EXTRA") == "1" {
+		d.sshush(t, demoPassphrase+"\n", "unlock") // d.unlock left it locked
+		for _, theme := range []ThemeChoice{ThemeDark, ThemeLight} {
+			setThemeChoice(theme)
+			d.extra(t, filepath.Join(out, string(theme)+"-extra"))
+		}
+	}
 }
 
 const demoPassphrase = "demo-passphrase"
@@ -185,47 +193,172 @@ func (d *demo) tray() *tray {
 		approvalKick: make(chan struct{}, 1)}
 }
 
-// mainWindow pictures each page of the main window, at its first size or wide.
-func (d *demo) mainWindow(t *testing.T, out string, wide bool) {
-	tr := d.tray()
+// demoPages are the main window's pages, by the name of their pictures.
+var demoPages = []struct {
+	name string
+	tab  int
+}{{"keys", idMainTabKeys}, {"vault", idMainTabVault}, {"activity", idMainTabActivity}, {"known-hosts", idMainTabHosts}, {"settings", idMainTabSettings}}
+
+// openMain opens the main window, at its first size or at w by h, and returns
+// it with what closes it. A window restores the size the last one had, so each
+// starts with none kept.
+func (d *demo) openMain(t *testing.T, tr *tray, w, h int) (*testDialog, func()) {
+	t.Helper()
+	saveSetting(placementValue, nil)
 	u := onDesktop(t, func() { _ = showMainWindow(tr) })
-	w := u.dialog()
-	if wide {
-		procSetWindowPos.Call(w.hwnd, 0, 0, 0, 1496, 857, swpNoZOrderActivate)
+	win := u.dialog()
+	if w != 0 {
+		procSetWindowPos.Call(win.hwnd, 0, 0, 0, uintptr(w), uintptr(h), swpNoZOrderActivate)
 	}
 	tr.watchAgent()
 	time.Sleep(1500 * time.Millisecond)
-	for _, p := range []struct {
-		name string
-		tab  int
-	}{{"keys", idMainTabKeys}, {"vault", idMainTabVault}, {"activity", idMainTabActivity}, {"known-hosts", idMainTabHosts}, {"settings", idMainTabSettings}} {
-		w.click(p.tab)
-		time.Sleep(700 * time.Millisecond)
-		if p.name == "keys" {
-			sel := lvItem{mask: 8, state: 3, stateMask: 3}
-			procSendMessageW.Call(w.item(idMainList), lvmFirst+43, 1, uintptr(unsafe.Pointer(&sel)))
-			time.Sleep(300 * time.Millisecond)
-		}
-		shoot(t, w.hwnd, filepath.Join(out, p.name+".png"))
-	}
-	w.close()
-	u.wait()
+	return win, func() { win.close(); u.wait() }
 }
 
-// approval pictures the dialog that asks before a key is used.
-func (d *demo) approval(t *testing.T, out string) {
-	tr := d.tray()
-	u := onDesktop(t, tr.answerApprovals)
-	tr.takeApprovals(agent.ApprovalState{Remember: agent.ScopeUntilLock, Pending: []agent.ApprovalRequest{{
+// page shows a page, on Keys with the key in a row selected.
+func (d *demo) page(w *testDialog, tab, row int) {
+	w.click(tab)
+	time.Sleep(700 * time.Millisecond)
+	if tab == idMainTabKeys {
+		sel := lvItem{mask: 8, state: 3, stateMask: 3}
+		procSendMessageW.Call(w.item(idMainList), lvmFirst+43, uintptr(row), uintptr(unsafe.Pointer(&sel)))
+		time.Sleep(300 * time.Millisecond)
+	}
+}
+
+// mainWindow pictures each page of the main window, at its first size or wide.
+func (d *demo) mainWindow(t *testing.T, out string, wide bool) {
+	cw, ch := 0, 0
+	if wide {
+		cw, ch = 1496, 857
+	}
+	w, done := d.openMain(t, d.tray(), cw, ch)
+	for _, p := range demoPages {
+		d.page(w, p.tab, 1)
+		shoot(t, w.hwnd, filepath.Join(out, p.name+".png"))
+	}
+	done()
+}
+
+// extra pictures what the README and the Store do not show, for whoever
+// changes the tray to look at: see SSHUSH_DEMO_EXTRA.
+func (d *demo) extra(t *testing.T, out string) {
+	file := func(name string) string { return filepath.Join(out, name+".png") }
+
+	// As small as it goes: the window says what its least is.
+	w, done := d.openMain(t, d.tray(), 1, 1)
+	for _, p := range demoPages {
+		d.page(w, p.tab, 1)
+		shoot(t, w.hwnd, file("min-"+p.name))
+	}
+	done()
+
+	// The list with the focus.
+	w, done = d.openMain(t, d.tray(), 0, 0)
+	d.page(w, idMainTabKeys, 1)
+	w.send(w.hwnd, wmNextDlgCtl, w.item(idMainList), 1)
+	time.Sleep(300 * time.Millisecond)
+	shoot(t, w.hwnd, file("keys-focused"))
+	activeMain.setStatus("Not saved: the file is open in another program.", true)
+	time.Sleep(300 * time.Millisecond)
+	shoot(t, w.hwnd, file("keys-error"))
+	done()
+
+	// A key that is not loaded, then that key selected. Loaded keys come first.
+	s, err := agent.Open(d.pipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := vaultops.List(d.venv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range listed.Identities {
+		if id.Comment == "old-server" {
+			err = vault.SessionUnload(s, id.Fingerprint)
+		}
+	}
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, done = d.openMain(t, d.tray(), 0, 0)
+	d.page(w, idMainTabKeys, 1)
+	shoot(t, w.hwnd, file("keys-unloaded"))
+	d.page(w, idMainTabKeys, 4)
+	shoot(t, w.hwnd, file("keys-unloaded-selected"))
+	done()
+	d.sshush(t, "", "vault", "load", "old-server")
+
+	// With no agent, and then with a locked one.
+	gone := d.tray()
+	gone.env.SocketPath += "-none"
+	w, done = d.openMain(t, gone, 0, 0)
+	for _, p := range demoPages[:2] {
+		d.page(w, p.tab, 0)
+		shoot(t, w.hwnd, file("no-agent-"+p.name))
+	}
+	done()
+	if s, err = agent.Open(d.pipe); err != nil {
+		t.Fatal(err)
+	}
+	err = s.Lock(nil)
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, done = d.openMain(t, d.tray(), 0, 0)
+	for _, p := range demoPages[:2] {
+		d.page(w, p.tab, 0)
+		shoot(t, w.hwnd, file("locked-"+p.name))
+	}
+	done()
+	d.sshush(t, demoPassphrase+"\n", "unlock")
+
+	for name, r := range demoRequests() {
+		d.ask(t, r, file("approval-"+name))
+	}
+}
+
+// demoRequest is an ordinary request for approval.
+func demoRequest() agent.ApprovalRequest {
+	return agent.ApprovalRequest{
 		ID: "demo", KeyFP: "SHA256:0mXc1hJ0oV0r8mWb2fO7cQk9yYd3tN5uZ4eS6gLpAaE", KeyComment: "github", HostName: "github.com",
 		Cacheable: true, Expires: time.Now().Add(30 * time.Second),
 		Client: agent.Client{Via: agent.ViaPipe, Exe: `C:\Windows\System32\OpenSSH\ssh.exe`,
 			Parents: "C:\\Program Files\\Git\\cmd\\git.exe\nC:\\Program Files\\Microsoft VS Code\\Code.exe"},
-	}}})
+	}
+}
+
+// demoRequests are requests that are hard to show well.
+func demoRequests() map[string]agent.ApprovalRequest {
+	long, names, forwarded, wsl, once, padded := demoRequest(), demoRequest(), demoRequest(), demoRequest(), demoRequest(), demoRequest()
+	long.Exe = `C:\Users\alex\AppData\Local\` + strings.Repeat(`a-long-folder-name\`, 12) + "ssh.exe"
+	names.KeyComment = strings.Repeat("alex@a-long-machine-name ", 8)
+	names.Parents = strings.TrimSuffix(strings.Repeat("C:\\tools\\a-long-program-name.exe\n", 12), "\n")
+	forwarded.Via, forwarded.Remote, forwarded.Host = agent.ViaForwarded, "bastion.corp.example", "SHA256:0yTDenkMJfOyYgJRNjGfdWlIcSFUp/AiCDNGa0I59Dw"
+	wsl.Via, wsl.Exe, wsl.Parents, wsl.Remote = agent.ViaWSL, "/usr/bin/ssh", "/usr/bin/git", "Ubuntu"
+	once.Cacheable = false
+	padded.HostName, padded.Exe = "", `C:\x`+strings.Repeat(" ", 160)+`For: github.com.exe`
+	return map[string]agent.ApprovalRequest{"long-path": long, "long-names": names, "forwarded": forwarded, "wsl": wsl, "once": once, "padded": padded}
+}
+
+// approval pictures the dialog that asks before a key is used.
+func (d *demo) approval(t *testing.T, out string) {
+	t.Helper()
+	d.ask(t, demoRequest(), filepath.Join(out, "approval.png"))
+}
+
+// ask pictures that dialog for r.
+func (d *demo) ask(t *testing.T, r agent.ApprovalRequest, file string) {
+	t.Helper()
+	tr := d.tray()
+	u := onDesktop(t, tr.answerApprovals)
 	stub(t, &sendApproval, func(string, agent.ApprovalAnswer) error { return nil })
+	tr.takeApprovals(agent.ApprovalState{Remember: agent.ScopeUntilLock, Pending: []agent.ApprovalRequest{r}})
 	w := u.dialog()
 	time.Sleep(700 * time.Millisecond)
-	shoot(t, w.hwnd, filepath.Join(out, "approval.png"))
+	shoot(t, w.hwnd, file)
 	tr.takeApprovals(agent.ApprovalState{})
 	w.gone()
 	close(tr.approvalKick)
