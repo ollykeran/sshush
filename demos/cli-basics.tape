@@ -23,6 +23,18 @@ Type "sshush selftest"
 Enter
 Sleep 1500ms
 
+Type "clear; sshush list -v"
+Enter
+Sleep 2s
+
+Type "clear; sshush audit"
+Enter
+Sleep 2500ms
+
+Type "clear; sshush logs"
+Enter
+Sleep 2500ms
+
 Type "sshush stop"
 Enter
 Sleep 1s

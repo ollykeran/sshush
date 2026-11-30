@@ -1,0 +1,58 @@
+The Microsoft Store listing, to paste into Partner Center. The pictures and the
+trailer are made by `just demo-tray <version>`, in build/store.
+
+DESCRIPTION
+-----------
+sshush is an SSH agent for Windows that works with the OpenSSH built into Windows, Git, PuTTY, WinSCP, MobaXterm, Git Bash and WSL. It holds your SSH keys, so all of them use the same keys, from one agent, without asking for a passphrase every time.
+
+The tray shows at a glance whether the agent is running and which keys it holds. From its window you add, create, import and export keys, see which program used which key, and tidy known_hosts. sshush can ask you before a program uses a key, naming the program and what started it.
+
+The optional vault keeps your keys encrypted in one file. Unlock it with a passphrase, or with Windows Hello, and have it lock when Windows locks, when the PC sleeps, or when you have been away.
+
+Keys can also be in a security key (FIDO2), this PC's TPM or a smartcard, where they cannot be copied.
+
+Prefer a terminal? Everything is in the sshush command too, and "sshush tui" opens a terminal interface.
+
+sshush has no account and no telemetry. It uses the network only for what you ask of it, such as checking for a newer version, letting a key in to a server, or adding one to GitHub.
+
+Free and open source: https://github.com/ollykeran/sshush
+
+
+WHAT'S NEW IN THIS VERSION
+--------------------------
+- Asks before a program uses a key, if you turn that on
+- Activity log: which program used which key
+- Unlock with Windows Hello, and auto-lock that works with the tray closed
+- Security keys (FIDO2), TPM and smartcard keys
+- Keys with a passphrase, PuTTY .ppk files, certificates and ssh-add -h
+- Import from Windows' ssh-agent and PuTTY; a setup wizard, and a doctor that finds what is in the way
+- WSL set up from Windows, and faster
+- Deploy keys to servers, add them to GitHub or GitLab, sign git commits
+- Audit, replace and tag keys; profiles; vaults in synced folders
+
+
+PRODUCT FEATURES (one per box)
+------------------------------
+Works with Windows OpenSSH, Git, PuTTY, WinSCP, Git Bash and WSL
+Can ask before a program uses a key
+Shows which program used which key
+Optional encrypted vault, with auto-lock and recovery
+Unlocks with Windows Hello
+Security key, TPM and smartcard keys
+Imports from Windows' ssh-agent and PuTTY
+Deploys keys, and signs git commits
+Command line and terminal interface
+No telemetry and no account
+
+
+SHORT DESCRIPTION
+-----------------
+SSH agent for Windows OpenSSH, Git, PuTTY and WSL, with a tray, approval prompts, Windows Hello and an optional encrypted key vault.
+
+
+FILES (build/store)
+-------------------
+screenshots/*.png       Screenshots, desktop (1920x1080), in this order
+trailer/trailer.mp4     Trailer (1920x1080, H.264 and AAC-LC)
+trailer/thumbnail.png   The trailer's thumbnail
+trailer/hero.png        16:9 Super hero art, without which no trailer is shown

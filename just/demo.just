@@ -23,13 +23,19 @@ demo tape="all": (build "dev")
         record cli-basics
         record tui-basics
         record server-connect
+        record vault
         ;;
-      cli-basics|tui-basics|server-connect)
+      cli-basics|tui-basics|server-connect|vault)
         record "{{ tape }}"
         ;;
       *)
         echo "Unknown tape: {{ tape }}" >&2
-        echo "Usage: just demo [cli-basics|tui-basics|server-connect|all]" >&2
+        echo "Usage: just demo [cli-basics|tui-basics|server-connect|vault|all]" >&2
         exit 1
         ;;
     esac
+
+# Take the pictures of the Windows tray, for the README and the Microsoft Store
+# (see demos/tray.sh). Windows only.
+demo-tray version="dev":
+    bash demos/tray.sh "{{ version }}"

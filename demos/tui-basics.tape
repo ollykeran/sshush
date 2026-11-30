@@ -27,12 +27,23 @@ Sleep 400ms
 Enter
 Sleep 800ms
 
-Tab
-Sleep 800ms
-Tab
-Sleep 800ms
-Escape
+# Up to the tab bar, and along it to the activity log. From the pages, Tab would
+# stop at Edit, whose file list takes it. Doctor, after Activity, uses the
+# network, so the demo does not go there.
+Up
+Sleep 200ms
+Up
+Sleep 200ms
+Up
 Sleep 500ms
+Right
+Sleep 800ms
+Right
+Sleep 800ms
+Right
+Sleep 800ms
+Right
+Sleep 2s
 
 Type "q"
 Sleep 500ms
