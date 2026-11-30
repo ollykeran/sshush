@@ -267,8 +267,8 @@ func mainTemplate() []uint16 {
 		btn(idKeyCopy, "Copy key"),
 		btn(idMainLoad, "L&oad"),
 		btn(idMainRename, "Rena&me…"),
-		btn(idKeyShare, "Share ▾"),
-		btn(idKeyMore, "More ▾"),
+		btn(idKeyShare, "Share…"),
+		btn(idKeyMore, "More…"),
 		btn(idMainRemove, "&Remove…"),
 		// Two views of the key, chosen as the pages are.
 		{style: stop | wsGroup | tab, id: idKeyTabDetails, class: classButton, text: "&Details"},

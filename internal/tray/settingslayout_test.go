@@ -228,3 +228,17 @@ func TestAskModeCaption(t *testing.T) {
 		t.Errorf("says %q", got)
 	}
 }
+
+// Windows takes a character the font lacks from another, measures it wrongly,
+// and cuts off the start of the label. Segoe UI has these; it has no arrows
+// such as the one a button that drops a menu could show.
+func TestLabelsAreInTheFont(t *testing.T) {
+	_, _, ids, _, texts := readTemplate(t, mainTemplate())
+	for i, text := range texts {
+		for _, r := range text {
+			if r > 0xFF && !strings.ContainsRune("…–—‘’“”•", r) {
+				t.Errorf("control %d, %q, has %q", ids[i], text, r)
+			}
+		}
+	}
+}
