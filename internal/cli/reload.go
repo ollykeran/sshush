@@ -1,11 +1,15 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/keys"
+	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/runtime"
 	"github.com/ollykeran/sshush/internal/sshushd"
 	"github.com/ollykeran/sshush/internal/style"
@@ -35,6 +39,7 @@ type keyInfo struct {
 	comment     string
 	pubKey      ssh.PublicKey
 	privKey     interface{}
+	path        string // the key file
 }
 
 func runReload(cmd *cobra.Command, _ []string) error {
@@ -76,6 +81,13 @@ func runReload(cmd *cobra.Command, _ []string) error {
 	// We have a connection to the live agent: show the diff.
 	if err == nil {
 		defer session.Close()
+		if servesOtherVault(session, newCfg) {
+			// Reconciling would take the keys of the one out of the other.
+			_ = session.Lock(nil)
+			_ = sshushd.StopDaemon(pidFilePath)
+			style.NewOutput().Info("restarting sshushd to serve " + utils.DisplayPath(newCfg.VaultPath) + "...").Print()
+			return runStartDaemon(cmd)
+		}
 		needsRestart = needsRestart || newCfg.SocketPath != session.SocketPath()
 
 		if needsRestart {
@@ -83,6 +95,7 @@ func runReload(cmd *cobra.Command, _ []string) error {
 		} else {
 			buildDiff(session, newCfg, false, configPath).Print()
 			applyDiff(session, newCfg)
+			applyLockPolicy(session, newCfg)
 			return nil
 		}
 	}
@@ -95,6 +108,30 @@ func runReload(cmd *cobra.Command, _ []string) error {
 	}
 
 	return nil
+}
+
+// servesOtherVault reports whether the agent behind s serves a vault, and cfg
+// names another. A locked one does not say which it serves: where there are
+// profiles it may be another's.
+func servesOtherVault(s *agent.Session, cfg config.Config) bool {
+	b, err := s.Backend()
+	if err != nil || b.Mode != "vault" || !cfg.IsVault() || cfg.VaultPath == "" {
+		return false
+	}
+	if b.VaultLocked {
+		return len(cfg.Profiles) > 0
+	}
+	l, err := vault.Identities(s)
+	if err != nil || l.VaultPath == "" {
+		return false
+	}
+	want := vault.ResolveToFile(cfg.VaultPath)
+	if a, err := os.Stat(l.VaultPath); err == nil {
+		if b, err := os.Stat(want); err == nil {
+			return !os.SameFile(a, b)
+		}
+	}
+	return filepath.Clean(l.VaultPath) != filepath.Clean(want)
 }
 
 // reloadExternal refuses to reload an agent sshush does not own, whether or not
@@ -127,13 +164,20 @@ func desiredKeysFromConfig(newCfg config.Config) (after []diffEntry, configByFP 
 	configByFP = make(map[string]keyInfo)
 	for _, path := range newCfg.KeyPaths {
 		pubKey, comment, privKey, err := agent.ParseKeyFromPath(path)
+		if errors.Is(err, openssh.ErrEncryptedPrivateKey) {
+			// Kept if it is unlocked already, so the reload does not take it
+			// out; the agent lists it as pending otherwise.
+			if info, perr := keys.ReadPublic(path); perr == nil {
+				pubKey, comment, err = info.PublicKey, info.Comment, nil
+			}
+		}
 		if err != nil {
 			skipWarnings = append(skipWarnings, fmt.Sprintf("skip %s: %v", utils.DisplayPath(path), err))
 			continue
 		}
 		fp := ssh.FingerprintSHA256(pubKey)
 		after = append(after, diffEntry{fp: fp, comment: comment, keyType: pubKey.Type()})
-		configByFP[fp] = keyInfo{fingerprint: fp, comment: comment, pubKey: pubKey, privKey: privKey}
+		configByFP[fp] = keyInfo{fingerprint: fp, comment: comment, pubKey: pubKey, privKey: privKey, path: path}
 	}
 	if vp := newCfg.VaultPathForAgent(); vp != "" {
 		resolved := vault.ResolveToFile(vp)
@@ -165,7 +209,7 @@ func buildDiff(session *agent.Session, newCfg config.Config, socketChanged bool,
 	if err != nil {
 		return style.NewOutput().Error(fmt.Sprintf("list agent keys: %v", err))
 	}
-	before := agentKeysToEntries(liveKeys)
+	before := agentKeysToEntries(agent.WithoutCertificates(liveKeys))
 
 	after, _, skipWarnings := desiredKeysFromConfig(newCfg)
 
@@ -188,7 +232,7 @@ func applyDiff(session *agent.Session, newCfg config.Config) {
 	}
 	liveByFP := make(map[string]*sshagent.Key, len(liveKeys))
 	for _, k := range liveKeys {
-		liveByFP[ssh.FingerprintSHA256(k)] = k
+		liveByFP[agent.KeyFingerprint(k)] = k
 	}
 
 	_, configByFP, _ := desiredKeysFromConfig(newCfg)
@@ -205,14 +249,14 @@ func applyDiff(session *agent.Session, newCfg config.Config) {
 				applyErrs.Error(fmt.Sprintf("add %s: %v", info.comment, err))
 			}
 		}
+		// The certificate may be newer than the one the agent has.
+		if _, err := session.AttachCertificateBeside(info.path); err != nil && !errors.Is(err, agent.ErrOpUnsupported) && !errors.Is(err, agent.ErrOpUnknown) && !errors.Is(err, agent.ErrVaultLocked) {
+			applyErrs.Warn(fmt.Sprintf("certificate of %s: %v", info.comment, err))
+		}
 	}
 	for fp, k := range liveByFP {
 		if _, exists := configByFP[fp]; !exists {
-			pubKey, err := ssh.ParsePublicKey(k.Marshal())
-			if err != nil {
-				continue
-			}
-			if err := session.Remove(pubKey); err != nil {
+			if _, err := session.RemoveByFingerprint(fp); err != nil {
 				applyErrs.Error(fmt.Sprintf("remove %s: %v", k.Comment, err))
 			}
 		}
@@ -220,5 +264,27 @@ func applyDiff(session *agent.Session, newCfg config.Config) {
 
 	if applyErrs.Len() > 0 {
 		applyErrs.Print()
+	}
+	rescanPending(session, newCfg)
+}
+
+// rescanPending tells a keys-mode agent the reloaded key_paths, so its list
+// of files it could not load is current, and says which need a passphrase.
+func rescanPending(session *agent.Session, newCfg config.Config) {
+	if newCfg.IsVault() {
+		return
+	}
+	if err := session.RescanPending(newCfg.KeyPaths); err != nil {
+		return // an older sshushd, or a locked agent: nothing to report
+	}
+	printPendingHint(session)
+}
+
+// applyLockPolicy has the agent lock by itself as [lock] says from now on. An
+// older one that cannot is left as it is, and takes it when it restarts.
+func applyLockPolicy(session *agent.Session, cfg config.Config) {
+	err := session.SetLockPolicy(sshushd.LockPolicy(cfg.Lock))
+	if err != nil && !errors.Is(err, agent.ErrOpUnknown) && !errors.Is(err, agent.ErrOpUnsupported) {
+		style.NewOutput().Warn("[lock] was not applied: " + err.Error()).PrintErr()
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"net"
 	"sync/atomic"
 
+	"github.com/ollykeran/sshush/internal/hw"
+	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/transport"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
@@ -71,7 +73,12 @@ func (s *Session) SocketPath() string { return s.socketPath }
 func (s *Session) List() ([]*sshagent.Key, error) { return s.client.List() }
 
 // Add adds a private key to the agent.
-func (s *Session) Add(key sshagent.AddedKey) error { return s.client.Add(key) }
+func (s *Session) Add(key sshagent.AddedKey) error {
+	if k, ok := key.PrivateKey.(*hw.Key); ok {
+		return s.addHardware(key, k)
+	}
+	return s.client.Add(key)
+}
 
 // Remove removes the key matching key from the agent.
 func (s *Session) Remove(key ssh.PublicKey) error { return s.client.Remove(key) }
@@ -102,6 +109,11 @@ func (s *Session) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error) {
 	return s.client.Sign(key, data)
 }
 
+// SignWithFlags is Sign where flags choose the hash of an RSA signature.
+func (s *Session) SignWithFlags(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
+	return s.client.SignWithFlags(key, data, flags)
+}
+
 // Extension calls an agent protocol extension. Extension names belong to the
 // package that defines them — see internal/vault, which package agent cannot
 // import — so this takes the name as given. An agent that does not implement the
@@ -114,24 +126,32 @@ func (s *Session) Extension(extensionType string, contents []byte) ([]byte, erro
 // registering the fingerprint-to-filepath mapping for later lookup. Parse errors
 // are returned unwrapped so callers can match [openssh.ErrEncryptedPrivateKey].
 func (s *Session) AddKeyFromPath(path string) error {
-	return AddKeyFromPath(s.client, path)
+	return AddKeyFromPath(s, path)
 }
 
-// RemoveByFingerprint removes the key with the given SHA256 fingerprint and
-// reports whether one was removed. A fingerprint the agent does not hold returns
+// RemoveByFingerprint removes the key with the given SHA256 fingerprint, and
+// its certificates, and reports whether one was removed. A fingerprint the agent does not hold returns
 // (false, nil): callers distinguish "nothing to remove" from a failure.
 func (s *Session) RemoveByFingerprint(fingerprint string) (bool, error) {
 	keys, err := s.client.List()
 	if err != nil {
 		return false, fmt.Errorf("agent: list keys: %w", err)
 	}
+	found := false
 	for _, key := range keys {
-		if ssh.FingerprintSHA256(key) == fingerprint {
+		if KeyFingerprint(key) == fingerprint {
 			if err := s.client.Remove(key); err != nil {
-				return false, fmt.Errorf("agent: remove key: %w", err)
+				return found, fmt.Errorf("agent: remove key: %w", err)
 			}
-			return true, nil
+			found = true
 		}
 	}
-	return false, nil
+	return found, nil
+}
+
+// AddKeyFromPathWithPassphrase is [Session.AddKeyFromPath] for a file that may
+// be protected by a passphrase, which ask supplies. The key is decrypted
+// here; the agent receives the plain key, as from ssh-add.
+func (s *Session) AddKeyFromPathWithPassphrase(path string, ask keys.PassphraseFunc) error {
+	return AddKeyFromPathWithPassphrase(s, path, ask)
 }

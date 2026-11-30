@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"embed"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -35,6 +36,7 @@ type defaultConfigTemplateData struct {
 	KeyPathsTOML     string
 	Shell            string
 	ServerHostKey    string // where the server keeps its host key when [server].host_key is unset
+	AgentLogFile     string // where the agent logs when [log].file is unset
 	ServerLogFile    string // where the server logs when [server].log_file is unset
 	ThemeText        string
 	ThemeFocus       string
@@ -116,6 +118,7 @@ func renderDefaultConfigBytes(socketPath string, keyPaths []string, shell string
 		KeyPathsTOML:     keyPathsToTOMLArray(keyPaths),
 		Shell:            shell,
 		ServerHostKey:    utils.ContractHomeDirectory(platform.ServerHostKeyPath("")),
+		AgentLogFile:     utils.ContractHomeDirectory(platform.AgentLogPath("")),
 		ServerLogFile:    utils.ContractHomeDirectory(platform.ServerLogPath("")),
 		ThemeText:        def.Text,
 		ThemeFocus:       def.Focus,
@@ -300,6 +303,29 @@ func setupPowerShellProfile(setup platform.ShellSetup, firstRun bool, hint io.Wr
 	}
 	defer f.Close()
 	_, _ = f.Write(encodeText(addition, enc))
+}
+
+// AddPowerShellLine adds the line that starts sshush to the user's PowerShell
+// profile, unless it is there. Like setupPowerShellProfile it makes no profile:
+// the error then says what to add, and where.
+func AddPowerShellLine() error {
+	setup, ok := platform.ShellSetupForAutoSetup()
+	if !ok || !setup.PowerShell {
+		return errors.New("cannot find the PowerShell profile")
+	}
+	var hint strings.Builder
+	setupPowerShellProfile(setup, true, &hint)
+	if said := strings.TrimSpace(hint.String()); said != "" {
+		return errors.New(said)
+	}
+	content, err := os.ReadFile(setup.RcPath)
+	if err != nil {
+		return err
+	}
+	if text, _, ok := decodeTextFile(content); !ok || !platform.PowerShellProfileStartsAgent(text) {
+		return errors.New("could not write to " + setup.RcPath)
+	}
+	return nil
 }
 
 // otherSSHAgent is what was seen on this machine that suggests ssh already

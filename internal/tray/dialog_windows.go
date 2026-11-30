@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/ollykeran/sshush/internal/clipboard"
 	"golang.org/x/sys/windows"
 )
 
@@ -132,6 +131,9 @@ func inputDialogProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		enableOK(hwnd)
 		themeWindow(hwnd)
 		procSetForegroundWindow.Call(hwnd)
+		if dialog.spec.noField {
+			edit = control(hwnd, idOK)
+		}
 		procSetFocus.Call(edit)
 		if dialog.spec.errText != "" {
 			procMessageBeep.Call(mbIconExclamation)
@@ -155,6 +157,9 @@ func inputDialogProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		case id == idEdit && code == enChange:
 			enableOK(hwnd)
 			return 1
+		case id == idOK && dialog.spec.noField:
+			procEndDialog.Call(hwnd, idOK)
+			return 1
 		case id == idOK:
 			pass := readPassphrase(control(hwnd, idEdit))
 			if len(pass) == 0 {
@@ -176,6 +181,9 @@ func inputDialogProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 // enableOK enables the default button once the field holds something.
 func enableOK(hwnd uintptr) {
+	if dialog.spec.noField {
+		return
+	}
 	n, _, _ := procGetWindowTextLengthW.Call(control(hwnd, idEdit))
 	procEnableWindow.Call(control(hwnd, idOK), boolArg(n > 0))
 }
@@ -229,7 +237,7 @@ func phraseProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	case wmCommand:
 		switch wParam & 0xFFFF {
 		case idExtra:
-			if err := clipboard.CopySecret(phraseDialog.phrase); err != nil {
+			if err := osCopySecret(phraseDialog.phrase); err != nil {
 				messageBoxOwned(hwnd, "Could not copy the phrase: "+err.Error(), mbIconError)
 			} else {
 				setText(control(hwnd, idExtra), "Copied")

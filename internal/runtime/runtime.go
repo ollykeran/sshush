@@ -76,8 +76,14 @@ func ResolveDaemonConfigPath() string {
 
 // PidFilePath returns the standard location for the sshushd pidfile.
 // Uses $XDG_RUNTIME_DIR when set, otherwise the same directory as the default config (see platform.RuntimeDataDir).
+// The agent of a profile that SSHUSH_PROFILE names has one of its own.
 func PidFilePath() string {
-	return platform.DefaultPidFilePath()
+	path := platform.DefaultPidFilePath()
+	if name := config.EnvProfile(); name != "" {
+		ext := filepath.Ext(path)
+		return strings.TrimSuffix(path, ext) + "-" + name + ext
+	}
+	return path
 }
 
 // ServerPidFilePath returns the standard location for the SSH server daemon pidfile.

@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ollykeran/sshush/internal/agent"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
@@ -56,6 +58,10 @@ type wslRigOptions struct {
 	// findOnPath leaves [agent].windows_sshush out of the distro's config and
 	// puts the Windows binaries on PATH instead.
 	findOnPath bool
+	// transport is the distro's [agent].windows_transport.
+	transport string
+	// noHyperV turns the Windows agent's Hyper-V socket off.
+	noHyperV bool
 }
 
 func newWSLRig(t *testing.T, opts wslRigOptions) *wslRig {
@@ -102,6 +108,12 @@ func newWSLRig(t *testing.T, opts wslRigOptions) *wslRig {
 	win.WriteString("[agent]\n")
 	fmt.Fprintf(&win, "socket_path = '\\\\.\\pipe\\sshush-e2e-%s'\n", randomSuffix(t))
 	win.WriteString("pageant_emulation = false\n")
+	// A port of its own, as the agent in use has the default one.
+	port := 0
+	if !opts.noHyperV {
+		port = 50000 + os.Getpid()%10000
+	}
+	fmt.Fprintf(&win, "hyperv_port = %d\n", port)
 	if opts.vault {
 		win.WriteString("type = \"vault\"\n")
 	} else {
@@ -125,6 +137,9 @@ func newWSLRig(t *testing.T, opts wslRigOptions) *wslRig {
 	var linux strings.Builder
 	linux.WriteString("[agent]\ntype = \"windows\"\n")
 	fmt.Fprintf(&linux, "socket_path = %q\n", r.socketPath)
+	if opts.transport != "" {
+		fmt.Fprintf(&linux, "windows_transport = %q\n", opts.transport)
+	}
 	if opts.findOnPath {
 		t.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+winBinDir)
 	} else {
@@ -283,6 +298,21 @@ func TestE2E_WSL_SignsThroughTheRelay(t *testing.T) {
 	}
 	if err := keys[0].Verify(data, sig); err != nil {
 		t.Fatalf("verify signature: %v", err)
+	}
+
+	// The Windows agent's log names the program in the distro, not the relay.
+	stdout, stderr, code := r.windows(nil, "logs", "--json", "--via", "wsl")
+	var e agent.Event
+	if code != 0 || json.Unmarshal([]byte(stdout), &e) != nil {
+		t.Fatalf("sshush.exe logs: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
+	}
+	self, _ := os.Executable()
+	if e.Op != agent.EventSign || e.PID != uint32(os.Getpid()) || e.Exe != self || e.Remote != os.Getenv("WSL_DISTRO_NAME") {
+		t.Errorf("the Windows agent recorded %+v, want a signature for %s", e, self)
+	}
+	// sshush in the distro reads that log through the relay.
+	if stdout, stderr, code := r.linux(nil, "logs", "--via", "wsl"); code != 0 || !strings.Contains(stdout, "wsl-sign") {
+		t.Errorf("logs in the distro: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
 	}
 }
 

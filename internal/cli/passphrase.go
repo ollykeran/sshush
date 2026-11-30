@@ -12,7 +12,9 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/style"
+	"github.com/ollykeran/sshush/internal/utils"
 	"golang.org/x/term"
 )
 
@@ -175,4 +177,32 @@ func eraseInlineBlock(w io.Writer, n int) {
 			fmt.Fprint(w, "\033[1A")
 		}
 	}
+}
+
+// keyPassphrasePrompt returns a [keys.PassphraseFunc] that asks for a key
+// file's passphrase on the terminal (or reads it from piped stdin), saying so
+// when the last one given was wrong.
+func keyPassphrasePrompt() keys.PassphraseFunc {
+	asked := map[string]int{}
+	return func(path string) ([]byte, error) {
+		n := asked[path]
+		asked[path]++
+		prompt := fmt.Sprintf("Passphrase for %s:", utils.DisplayPath(path))
+		if n > 0 {
+			prompt = fmt.Sprintf("Wrong passphrase. Try again for %s:", utils.DisplayPath(path))
+		}
+		return readPassphrase(prompt)
+	}
+}
+
+// describeKeyLoadError turns an error loading a key file into what to tell
+// the user.
+func describeKeyLoadError(err error) string {
+	switch {
+	case errors.Is(err, errPassphraseCancelled):
+		return "cancelled: no passphrase given"
+	case errors.Is(err, keys.ErrWrongPassphrase):
+		return fmt.Sprintf("incorrect passphrase (tried %d times)", keys.MaxPassphraseAttempts)
+	}
+	return err.Error()
 }

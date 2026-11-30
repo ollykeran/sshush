@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/quickunlock"
 	"github.com/ollykeran/sshush/internal/secfile"
 	"github.com/ollykeran/sshush/internal/vault"
 )
@@ -25,6 +26,9 @@ type SecretResult struct {
 	// phrase, or removed when there is none; "" when there is no such file
 	// on this machine to keep current.
 	RecoveryFile string
+	// HelloOff is the quick unlock that is off now, as it was of the old
+	// passphrase, or "".
+	HelloOff quickunlock.Method
 }
 
 // CheckNewPassphrase reports whether pass would be accepted as a new
@@ -52,6 +56,7 @@ func ChangePassphrase(env Env, cred vault.Credential, newPass []byte, recovery b
 		}
 		res.Mnemonic = m
 	}
+	before := vaultID(env.secretsFile())
 	err := changeSecrets(env, "passwd", cred,
 		func(s *agent.Session) error { return vault.ChangePassphraseOp(s, cred, newPass, res.Mnemonic) },
 		func(store *vault.VaultStore) error {
@@ -63,6 +68,7 @@ func ChangePassphrase(env Env, cred vault.Credential, newPass []byte, recovery b
 		return SecretResult{}, err
 	}
 	res.RecoveryFile = keepRecoveryFile(env, res.Mnemonic)
+	res.HelloOff = dropStaleHello(env, before)
 	return res, nil
 }
 

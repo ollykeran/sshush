@@ -4,27 +4,38 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
 	"os/signal"
 	goruntime "runtime"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/approval"
+	"github.com/ollykeran/sshush/internal/audit"
 	"github.com/ollykeran/sshush/internal/bridge"
 	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/cygsock"
+	"github.com/ollykeran/sshush/internal/hostrules"
+	"github.com/ollykeran/sshush/internal/hvsock"
+	"github.com/ollykeran/sshush/internal/hw"
+	"github.com/ollykeran/sshush/internal/keymeta"
 	"github.com/ollykeran/sshush/internal/pageant"
 	"github.com/ollykeran/sshush/internal/platform"
+	"github.com/ollykeran/sshush/internal/quickunlock"
 	"github.com/ollykeran/sshush/internal/readypipe"
 	"github.com/ollykeran/sshush/internal/server"
 	"github.com/ollykeran/sshush/internal/transport"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/version"
+	"github.com/ollykeran/sshush/internal/winhello"
+	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
@@ -50,11 +61,7 @@ func RunAgent(ctx context.Context, socketPath string, keyPaths []string, vaultPa
 		resolved := vault.ResolveToFile(vaultPath)
 		if _, err := os.Stat(resolved); err != nil && os.IsNotExist(err) {
 			// Vault file missing; fall back to key_paths
-			keyring := sshagent.NewKeyring()
-			if len(keyPaths) > 0 {
-				agent.LoadKeys(keyring, keyPaths, os.Stderr)
-			}
-			ext = agent.NewKDFLockedKeyring(keyring.(sshagent.ExtendedAgent))
+			ext = agent.NewKeysAgent(keyPaths, agent.EncryptedPrompt, os.Stderr)
 		} else {
 			store, err := vault.Open(resolved)
 			if err != nil {
@@ -63,11 +70,7 @@ func RunAgent(ctx context.Context, socketPath string, keyPaths []string, vaultPa
 			ext = vault.NewVaultAgent(store)
 		}
 	} else {
-		keyring := sshagent.NewKeyring()
-		if len(keyPaths) > 0 {
-			agent.LoadKeys(keyring, keyPaths, os.Stderr)
-		}
-		ext = agent.NewKDFLockedKeyring(keyring.(sshagent.ExtendedAgent))
+		ext = agent.NewKeysAgent(keyPaths, agent.EncryptedPrompt, os.Stderr)
 	}
 	os.Setenv("SSH_AUTH_SOCK", absSocket)
 	return agent.ListenAndServe(ctx, absSocket, ext, agent.WithReady(func() { listening = true }))
@@ -133,39 +136,82 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 	}
 
 	var handle func(net.Conn)
-	var cygwinDone <-chan struct{} // closed once the Cygwin socket has stopped, if it was started
+	var pageantDone <-chan struct{} // closed once the Pageant pipe has stopped, if it was started
+	var cygwinDone <-chan struct{}  // closed once the Cygwin socket has stopped, if it was started
+	var hvDone <-chan struct{}      // the same, for the Hyper-V socket
 	if cfg.RelaysToWindows() {
 		// No keyring here at all: every connection goes to the agent on Windows.
 		windows, err := bridge.Find(cfg.WindowsSSHush)
 		if err != nil {
 			return err
 		}
+		windows.Transport = cfg.WindowsTransport
+		windows.Warn = func(what string) { fmt.Fprintln(os.Stderr, "sshushd: "+what) }
+		defer windows.Close()
+		onSocket := listening
+		listening = func() {
+			// Not before the socket is this daemon's: the file is beside it.
+			windows.SetStatusFile(bridge.StatusPath(socketPath))
+			onSocket()
+		}
 		handle = func(conn net.Conn) { windows.Serve(ctx, conn) }
 	} else {
 		var ext sshagent.ExtendedAgent
+		hub := agent.NewHub()
+		defer context.AfterFunc(ctx, hub.Close)()
+		sink, closeLog := openAgentLog(cfg, hub)
+		defer closeLog()
 		if vp := cfg.VaultPathForAgent(); vp != "" {
 			resolved := vault.ResolveToFile(vp)
 			if _, err := os.Stat(resolved); err != nil && os.IsNotExist(err) {
-				keyring := sshagent.NewKeyring()
-				if len(cfg.KeyPaths) > 0 {
-					agent.LoadKeys(keyring, cfg.KeyPaths, os.Stderr)
-				}
-				ext = agent.NewKDFLockedKeyring(keyring.(sshagent.ExtendedAgent))
+				ext = agent.NewKeysAgentWithLifetime(cfg.KeyPaths, cfg.EncryptedKeys, cfg.DefaultLifetime, os.Stderr)
 			} else {
 				store, err := vault.Open(resolved)
 				if err != nil {
 					return fmt.Errorf("vault: %w", err)
 				}
-				ext = vault.NewVaultAgent(store)
+				va := vault.NewVaultAgent(store)
+				va.SetDefaultLifetime(cfg.DefaultLifetime)
+				va.SetTrackUse(cfg.TrackUse)
+				defer func() {
+					if ownsSocket { // else the vault is another daemon's
+						_ = va.Flush()
+					}
+				}()
+				unlockAtSignIn(va, store, cfg, sink, quickunlock.Windows, os.Stderr)
+				ext = va
 			}
 		} else {
-			keyring := sshagent.NewKeyring()
-			if len(cfg.KeyPaths) > 0 {
-				agent.LoadKeys(keyring, cfg.KeyPaths, os.Stderr)
-			}
-			ext = agent.NewKDFLockedKeyring(keyring.(sshagent.ExtendedAgent))
+			ext = agent.NewKeysAgentWithLifetime(cfg.KeyPaths, cfg.EncryptedKeys, cfg.DefaultLifetime, os.Stderr)
 		}
-		handle = func(conn net.Conn) { _ = sshagent.ServeAgent(ext, conn) }
+		if n, ok := ext.(agent.ExpiryNotifier); ok {
+			n.OnCertExpired(func(fp, comment string, cert *ssh.Certificate) {
+				sink.Record(agent.Event{Time: time.Now(), Op: agent.EventCertExpired, KeyFP: fp, KeyComment: comment,
+					Detail: cert.KeyId, Result: agent.ResultOK})
+				hub.Notify(agent.WatchState)
+			})
+		}
+		approver := newApprover(cfg, hub)
+		asks := agent.WithApprover(approver)
+		rules := agent.WithHostRules(hostrules.Follow(cfg))
+		watch := agent.WithHub(hub)
+		cards := agent.WithCards(cardKeys(cfg.Hardware, os.Stderr))
+		go hub.WatchExpiring(ctx, certNotice, func() []agent.WatchEvent { return certificates(ext) })
+		meta, flush := keyMeta(cfg, ext, os.Stderr)
+		defer func() {
+			if ownsSocket {
+				flush()
+			}
+		}()
+		locks := watchLocks(ctx, cfg, newAutoLocked(ext, approver, sink, hub), os.Stderr)
+		handle = func(conn net.Conn) {
+			agent.ServeClient(ext, conn, agent.ClientOf(conn), sink, asks, rules, meta, watch, cards, agent.WithLockPolicer(locks))
+		}
+		onSocket := listening
+		listening = func() {
+			hub.Serving(agent.Endpoint{Via: ownVia(), Address: socketPath})
+			onSocket()
+		}
 		if cfg.PageantEmulation {
 			// Pageant clients get the same keyring, but only once the pipe is
 			// this daemon's: one refused because another agent answers there
@@ -174,7 +220,22 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			// after `sshush start` finds it.
 			onPipe := listening
 			listening = func() {
-				pageant.Serve(ext, os.Stderr)
+				status := pageant.Serve(func(pid uint32) sshagent.Agent {
+					return agent.WithClient(ext, agent.ClientFor(agent.ViaPageant, transport.PeerProcess(pid)), sink, asks, rules, meta, watch, cards)
+				}, os.Stderr)
+				if status == pageant.Serving {
+					hub.Serving(agent.Endpoint{Via: agent.ViaPageant, Address: "window"})
+				}
+				// A program that has the window may have the pipe's place as
+				// well, or leave it free; either way PuTTY is left to it.
+				if status == pageant.Serving || status == pageant.Failed {
+					pageantDone = pageant.ServePipe(ctx, func(conn net.Conn) {
+						agent.ServeClient(ext, conn, agent.ClientFor(agent.ViaPageant, transport.PeerOf(conn)), sink, asks, rules, meta, watch, cards)
+					}, os.Stderr)
+					if pageantDone != nil {
+						hub.Serving(agent.Endpoint{Via: agent.ViaPageant, Address: "pipe"})
+					}
+				}
 				onPipe()
 			}
 		}
@@ -184,7 +245,21 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 			// is ready.
 			onPipe := listening
 			listening = func() {
-				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext)
+				cygwinDone = serveCygwinSocket(ctx, cfg.CygwinSocket, ext, sink, func() {
+					hub.Serving(agent.Endpoint{Via: agent.ViaCygwin, Address: cfg.CygwinSocket})
+				}, asks, rules, meta, watch, cards)
+				onPipe()
+			}
+		}
+		if cfg.HyperVPort != 0 {
+			// WSL too, with what the pipe's clients get.
+			onPipe := listening
+			listening = func() {
+				hvDone = serveHyperV(ctx, cfg.HyperVPort, socketPath, func(conn net.Conn, c agent.Client) {
+					agent.ServeClient(ext, conn, c, sink, asks, rules, meta, watch, cards, agent.WithLockPolicer(locks))
+				}, func() {
+					hub.Serving(agent.Endpoint{Via: agent.ViaWSL, Address: fmt.Sprintf("Hyper-V socket, port %d", cfg.HyperVPort)})
+				})
 				onPipe()
 			}
 		}
@@ -192,8 +267,14 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 	os.Setenv("SSH_AUTH_SOCK", socketPath)
 	err = agent.ListenAndHandle(ctx, socketPath, handle, agent.WithReady(listening))
 	stop()
+	if pageantDone != nil {
+		<-pageantDone
+	}
 	if cygwinDone != nil {
 		<-cygwinDone // its socket file is removed before the daemon exits
+	}
+	if hvDone != nil {
+		<-hvDone
 	}
 	if pidFileErr != nil {
 		return pidFileErr
@@ -205,6 +286,76 @@ func RunDaemonOnly(cfg config.Config, pidFilePath string, ready *readypipe.Child
 		return err
 	}
 	return nil
+}
+
+// cardKeys gives the keys of the smartcards that [[hardware]] in config names,
+// or nil when it names none. Windows is asked each time: cards come and go.
+func cardKeys(list []config.Hardware, w io.Writer) func() []agent.CardKey {
+	if len(list) == 0 {
+		return nil
+	}
+	if err := hw.Available(hw.KindCard); err != nil {
+		fmt.Fprintf(w, "sshushd: [[hardware]] is not used: %v\n", err)
+		return nil
+	}
+	named := map[string]bool{}
+	auto := false
+	for _, h := range list {
+		auto = auto || h.Auto
+		named[hw.Thumbprint(h.Thumbprint)] = h.Thumbprint != ""
+	}
+	return func() []agent.CardKey {
+		keys, err := hw.ListCards()
+		if err != nil {
+			return nil
+		}
+		return slices.DeleteFunc(keys, func(k agent.CardKey) bool { return !auto && !named[k.Thumbprint] })
+	}
+}
+
+// keyMeta keeps the details of an agent's keys, when that is not for the agent
+// to do. flush writes what is yet to be written.
+func keyMeta(cfg config.Config, ext sshagent.ExtendedAgent, w io.Writer) (opt agent.ClientOption, flush func()) {
+	none := agent.WithKeyMeta(nil)
+	if _, ok := ext.(agent.MetaKeeper); ok || cfg.Dir == "" {
+		return none, func() {}
+	}
+	s, err := keymeta.Open(keymeta.File(cfg.Dir), cfg.TrackUse)
+	if err != nil {
+		fmt.Fprintf(w, "sshushd: keys' details are not kept: %v\n", err)
+		return none, func() {}
+	}
+	return agent.WithKeyMeta(s), func() { _ = s.Flush() }
+}
+
+// newApprover is what asks before keys are used, as [approval] says.
+func newApprover(cfg config.Config, hub *agent.Hub) agent.Approver {
+	return approval.New(approval.Options{
+		Mode:     cfg.Approval.Mode,
+		Method:   cfg.Approval.Method,
+		Remember: cfg.Approval.Remember,
+		Headless: cfg.Approval.Headless,
+
+		SkipTouch: cfg.Approval.SkipTouch,
+		Verify:    winhello.Verify,
+		Changed:   func() { hub.Notify(agent.WatchApproval) },
+	})
+}
+
+// openAgentLog opens the log [log] describes. One that is off is there too, to
+// be turned on while the agent runs.
+func openAgentLog(cfg config.Config, hub *agent.Hub) (sink agent.EventSink, closeLog func()) {
+	opts := audit.Options{
+		Level:        cfg.Log.Level,
+		File:         platform.AgentLogPath(cfg.Log.File),
+		MaxSizeMB:    cfg.Log.MaxSizeMB,
+		Keep:         cfg.Log.Keep,
+		ListRequests: cfg.Log.ListRequests,
+		EventLog:     cfg.Log.EventLog,
+		Recorded:     func() { hub.Notify(agent.WatchActivity) },
+	}
+	l := audit.New(opts, os.Stderr)
+	return l, l.Close
 }
 
 // writePidFile records this process's pid at path, for `sshush stop` and
@@ -412,15 +563,16 @@ func CheckAlreadyRunning(socketPath string) bool {
 // serveCygwinSocket serves ext on a Cygwin socket file at path until ctx is
 // done, and returns once the file is in place, or once it has failed. A
 // failure is said on stderr and leaves the rest of the agent serving. The
-// channel returned is closed when it has stopped and removed its file.
-func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAgent) <-chan struct{} {
+// channel returned is closed when it has stopped and removed its file. up is
+// called if it is in place.
+func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAgent, sink agent.EventSink, up func(), opts ...agent.ClientOption) <-chan struct{} {
 	done := make(chan struct{})
 	ready := make(chan struct{})
 	go func() {
 		defer close(done)
 		err := cygsock.Serve(ctx, path, func(conn net.Conn) {
-			_ = sshagent.ServeAgent(ext, conn)
-			conn.Close()
+			c := agent.ClientFor(agent.ViaCygwin, transport.PeerProcess(cygsock.PeerPID(conn)))
+			agent.ServeClient(ext, conn, c, sink, opts...)
 		}, func() { close(ready) })
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "sshushd: Cygwin socket %s: %v; Git Bash's ssh will not find the agent\n", utils.DisplayPath(path), err)
@@ -428,7 +580,68 @@ func serveCygwinSocket(ctx context.Context, path string, ext sshagent.ExtendedAg
 	}()
 	select {
 	case <-ready:
+		up()
 	case <-done:
 	}
 	return done
+}
+
+// serveHyperV serves the agent to WSL on a Hyper-V socket until ctx is done. A
+// failure is said on stderr and leaves the rest of the agent serving: WSL then
+// gets here through sshush.exe. The channel returned is closed once it has
+// stopped and removed its file.
+func serveHyperV(ctx context.Context, port uint32, socketPath string, serve func(net.Conn, agent.Client), up func()) <-chan struct{} {
+	done, ready := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		path := hvsock.InfoPath(platform.RuntimeDataDir())
+		err := hvsock.Serve(ctx, port, path, socketPath, func(conn net.Conn) {
+			defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
+			_ = bridge.ServeMux(conn, bridge.Hello{Version: version.Version}, func(c agent.Client) (io.ReadWriteCloser, error) {
+				c.Via = agent.ViaWSL // whatever it says
+				near, far := net.Pipe()
+				go serve(far, c)
+				return near, nil
+			})
+		}, func() { close(ready) })
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "sshushd: Hyper-V socket: %v; WSL will use sshush.exe\n", err)
+		}
+	}()
+	select {
+	case <-ready:
+		up()
+	case <-done:
+	}
+	return done
+}
+
+// ownVia is how the agent's own pipe or socket is called.
+func ownVia() string {
+	if goruntime.GOOS == "windows" {
+		return agent.ViaPipe
+	}
+	return agent.ViaUnix
+}
+
+// certNotice is how long before a certificate expires front ends are told.
+const certNotice = 15 * time.Minute
+
+// certificates is those ext holds that expire.
+func certificates(ext sshagent.ExtendedAgent) []agent.WatchEvent {
+	list, err := ext.List()
+	if err != nil {
+		return nil
+	}
+	var out []agent.WatchEvent
+	for _, k := range list {
+		cert := agent.CertOf(k)
+		if cert == nil {
+			continue
+		}
+		if end := agent.CertExpiry(cert); !end.IsZero() {
+			out = append(out, agent.WatchEvent{KeyFP: agent.KeyFingerprint(k), KeyComment: k.Comment, Expires: &end})
+		}
+	}
+	return out
 }

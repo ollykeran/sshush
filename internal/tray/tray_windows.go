@@ -13,6 +13,7 @@ import (
 
 	"fyne.io/systray"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/hygiene"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/runtime"
 	"github.com/ollykeran/sshush/internal/selftest"
@@ -32,9 +33,8 @@ var iconLocked []byte
 //go:embed icons/unlocked.ico
 var iconUnlocked []byte
 
-// pollInterval is how stale the tray may be about a change made elsewhere,
-// such as 'sshush lock' in a terminal. A probe is one local pipe round-trip.
-const pollInterval = 2 * time.Second
+// flashFor is how long the icon shows that a key was used.
+const flashFor = 400 * time.Millisecond
 
 // Options are how the tray was started.
 type Options struct {
@@ -49,7 +49,10 @@ type Options struct {
 // Run shows the tray icon and blocks until the user picks Quit. Quitting the
 // tray never touches the agent.
 func Run(env vaultops.Env, opts Options) {
-	t := &tray{env: env, kick: make(chan struct{}, 1), openOnReady: opts.OpenWindow, keyPaths: opts.KeyPaths}
+	t := &tray{env: env, kick: make(chan struct{}, 1), recheck: make(chan struct{}, 1),
+		redraw: make(chan struct{}, 1), flashes: make(chan struct{}, 1), connects: make(chan struct{}, 1), updates: make(chan struct{}, 1),
+		openOnReady: opts.OpenWindow, keyPaths: opts.KeyPaths,
+		approvalKick: make(chan struct{}, 1)}
 	refreshStartup()
 	initTheme()
 	systray.Run(t.ready, func() {})
@@ -61,13 +64,38 @@ type tray struct {
 	envMu     sync.RWMutex
 	env       vaultops.Env
 	kick      chan struct{}
+	recheck   chan struct{} // see recheckSoon
 	prompting atomic.Bool
 	// openOnReady opens the main window once the icon is up.
 	openOnReady bool
 	keyPaths    []string
-	// policy is when the tray locks the vault by itself; see autolock.go.
-	policyMu sync.Mutex
-	policy   LockPolicy
+	policyMu    sync.Mutex
+	notify      NotifyPolicy // under policyMu; see activity.go
+	// lockNeedsRestart is set when the agent, an older one, must restart to
+	// lock by itself; see autolock_windows.go.
+	lockNeedsRestart atomic.Bool
+	activity         activityLog
+	// audited is what the last audit found; see hygiene_windows.go.
+	audited atomic.Pointer[[]hygiene.Finding]
+	// marked holds the keys the agent has marked to notify of; under policyMu.
+	marked map[string]bool
+	// approvals is what waits in the agent for the user; see approval.go.
+	approvals    approvalQueue
+	approvalKick chan struct{}
+	// watched is set while the agent says itself when something happens; see
+	// watch_windows.go.
+	watched atomic.Bool
+	redraw  chan struct{} // see redrawMenu
+	flashes chan struct{} // see flash
+	hotkeys hotkeys
+	// settings is [tray] as it was last read, one reader at a time, and
+	// connect and update what the menu has because of it.
+	settingsMu sync.Mutex
+	settings   atomic.Pointer[config.TrayConfig]
+	connects   chan struct{} // see connectChanged
+	connect    atomic.Pointer[connectMenu]
+	updates    chan struct{} // see updateChanged
+	update     atomic.Pointer[string]
 }
 
 func (t *tray) ready() {
@@ -75,7 +103,12 @@ func (t *tray) ready() {
 	systray.SetTooltip("sshush")
 	// A click on the icon opens the main window; the menu is on right-click.
 	systray.SetOnTapped(t.openMain)
-	t.watchForLeaving()
+	go t.migrateAutoLock()
+	t.startHotkeys()
+	go t.answerApprovals()
+	t.watchAgent()
+	go t.watchUpdates()
+	go t.watchFiles()
 	if t.openOnReady {
 		t.openMain()
 	}
@@ -85,10 +118,43 @@ func (t *tray) ready() {
 		// SSH_AUTH_SOCK or IdentityAgent naming sshush's other pipe.
 		go config.AlignAgentPipe(t.environment().SocketPath, platform.SSHushPipeName)
 	}
-	go Poll(context.Background(), func() string { return t.environment().SocketPath }, !t.environment().AgentUnmanaged, pollInterval, t.kick, views)
+	go Poll(context.Background(), func() string { return t.environment().SocketPath }, !t.environment().AgentUnmanaged,
+		func(unchanged time.Duration) time.Duration { return pollEvery(t.watched.Load(), unchanged) }, t.kick, views)
+	found := make(chan problems)
+	go t.watchDoctor(found)
 	go func() {
-		for v := range views {
-			t.render(v)
+		// One goroutine draws the icon and menu, whichever of the two changed.
+		var last View
+		drawn, bad := false, problems{}
+		var unflash <-chan time.Time
+		for {
+			select {
+			case v := <-views:
+				if drawn && v.Icon != last.Icon {
+					t.recheckSoon()
+				}
+				last, drawn = v, true
+				notifyMainWindow()
+			case n := <-found:
+				if n == bad {
+					continue
+				}
+				bad = n
+			case <-t.redraw:
+			case <-t.flashes:
+				if drawn {
+					systray.SetIcon(withDot(iconFor(last.Icon), flashed))
+					unflash = time.After(flashFor)
+				}
+				continue
+			case <-unflash:
+				unflash = nil
+				systray.SetIcon(iconOf(last, bad))
+				continue
+			}
+			if drawn {
+				t.render(last, bad)
+			}
 		}
 	}()
 }
@@ -159,15 +225,55 @@ func (t *tray) refresh() {
 	}
 }
 
-// render rebuilds the whole menu: the agent and its keys, to read, and Open
-// for everything else. The poller sends only changed Views, so this runs
+// redrawMenu has the menu drawn again: something other than the agent changed.
+func (t *tray) redrawMenu() {
+	select {
+	case t.redraw <- struct{}{}:
+	default: // it will be
+	}
+}
+
+// flash has the icon show that a key was used, where that is turned on.
+func (t *tray) flash() {
+	if !t.trayConfig().FlashOnUse {
+		return
+	}
+	select {
+	case t.flashes <- struct{}{}:
+	default: // it is about to
+	}
+}
+
+// iconOf is the icon for v, with a badge for any problem.
+func iconOf(v View, bad problems) []byte {
+	icon := iconFor(v.Icon)
+	if bad != (problems{}) {
+		icon = withDot(icon, badged)
+	}
+	return icon
+}
+
+// withDot is icon with what draw adds to it, if it can.
+func withDot(icon []byte, draw func([]byte) ([]byte, error)) []byte {
+	if b, err := draw(icon); err == nil {
+		return b
+	}
+	return icon
+}
+
+// render rebuilds the whole menu: the agent and its keys, to read, and what is
+// wanted quickly. Open is for everything else. The poller sends only changed Views, so this runs
 // rarely and never under an open menu that is still accurate.
-func (t *tray) render(v View) {
-	notifyMainWindow()
-	systray.SetIcon(iconFor(v.Icon))
-	systray.SetTooltip(v.Tooltip)
+// Any problem puts a badge on the icon.
+func (t *tray) render(v View, bad problems) {
+	systray.SetIcon(iconOf(v, bad))
+	systray.SetTooltip(problemTooltip(v.Tooltip, bad))
 	systray.ResetMenu()
 
+	if latest := t.newRelease(); latest != "" {
+		onClick(systray.AddMenuItem("Update available: "+latest, "Get the new version of sshush"), t.getUpdate)
+		systray.AddSeparator()
+	}
 	systray.AddMenuItem(v.Heading, "").Disable()
 	if v.Status != "" {
 		systray.AddMenuItem(v.Status, "").Disable()
@@ -176,7 +282,16 @@ func (t *tray) render(v View) {
 		systray.AddMenuItem("    "+k.Label, "").Disable()
 	}
 	systray.AddSeparator()
+	t.addConnect()
+	switch v.Icon {
+	case IconUnlocked:
+		onClick(systray.AddMenuItem("Lock now", "Lock the vault"), t.lockNow)
+	case IconLocked:
+		onClick(systray.AddMenuItem("Unlock…", "Unlock the vault"), t.unlockNow)
+	}
 	onClick(systray.AddMenuItem("Open sshush", "Manage the agent and its keys"), t.openMain)
+	onClick(systray.AddMenuItem("Show log", "Show the agent's log beside the window"), t.openLog)
+	onClick(systray.AddMenuItem("Info", "What sshush is doing, and where everything is"), t.openInfo)
 	onClick(systray.AddMenuItem("Quit", "Close the tray; the agent keeps running"), systray.Quit)
 }
 
@@ -193,8 +308,9 @@ func onClick(item *systray.MenuItem, f func()) {
 // errPromptOpen reports that an unlock prompt was already open.
 var errPromptOpen = errors.New("tray: an unlock prompt is already open")
 
-// promptUnlock asks for the vault passphrase until it unlocks the vault or
-// the user cancels, which returns errCancelled. The dialog offers the
+// promptUnlock unlocks the vault by quick unlock where that is on, or asks for
+// its passphrase until that unlocks it or the user cancels, which returns
+// errCancelled. The passphrase's dialog offers the
 // recovery phrase instead, for a forgotten passphrase. A vault found already
 // unlocked is not an error.
 func (t *tray) promptUnlock() error {
@@ -202,12 +318,17 @@ func (t *tray) promptUnlock() error {
 		return errPromptOpen
 	}
 	defer t.prompting.Store(false)
+	passphrase, why, err := t.unlockHello()
+	if err != nil || !passphrase {
+		return err
+	}
 	spec := inputSpec{
 		title:      "sshush",
 		message:    "Enter the vault passphrase to unlock the sshush agent.",
 		okLabel:    "Unlock",
 		extraLabel: "Use &recovery phrase…",
 		masked:     true,
+		errText:    why,
 	}
 	for {
 		pass, button, err := promptInput(mainWindowHwnd.Load(), spec)
@@ -345,9 +466,7 @@ func showError(text string) { messageBox(text, mbIconError) }
 // messageBox shows text with flags, brought to the front: the tray has no
 // window of its own for it to sit above.
 func messageBox(text string, flags uint32) {
-	title, _ := windows.UTF16PtrFromString("sshush")
-	body, _ := windows.UTF16PtrFromString(text)
-	_, _ = windows.MessageBox(0, body, title, flags|windows.MB_SETFOREGROUND)
+	osMessageBox(0, text, flags|windows.MB_SETFOREGROUND)
 }
 
 func iconFor(i Icon) []byte {

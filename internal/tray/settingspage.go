@@ -36,6 +36,8 @@ const (
 	idSetPageantCaption
 	idSetCygwin
 	idSetCygwinCaption
+	idSetCards
+	idSetCardsCaption
 	idSetVaultHeader
 	idSetVaultTitle
 	idSetVaultPath
@@ -54,6 +56,10 @@ const (
 	idSetDirsRemove
 	idSetSave
 	idSetDiscard
+	// Not settings, so they are after them: see settingsCommand.
+	idSetWizard
+	idSetWSL
+	idSetMore
 )
 
 // agentTypeChoice is one of the Settings page's choices for [agent].type.
@@ -88,6 +94,7 @@ var settingsCaptions = map[uint16]string{
 	idSetVaultCaption:   "The vault file. It need not exist yet: create it on the Vault page.",
 	idSetPageantCaption: "Lets MobaXterm (Use external Pageant), WinSCP and PuTTY use these keys.",
 	idSetCygwinCaption:  "Lets Git Bash's ssh, and git with its own ssh, use these keys.",
+	idSetCardsCaption:   "Offers the keys of the smartcards Windows knows, which ask for their PIN.",
 	idSetKeysCaption:    "Loaded when the agent serves key files.",
 	idSetDirsCaption:    "Also searched for keys by the TUI and 'sshush find', besides your .ssh folder.",
 }
@@ -186,6 +193,17 @@ func settingsCaptionFor(field uint16, s config.CoreSettings, problems []FieldPro
 	text, problem := settingsCaption(field, problems)
 	if problem == nil && field == idSetCygwinCaption && s.CygwinSocket {
 		return "In Git Bash: export SSH_AUTH_SOCK=" + cygwinSocketShown(s.CygwinSocketPath)
+	}
+	if problem == nil && field == idSetPageantCaption && s.PageantEmulation {
+		if window, pipe := pageantServes(); window {
+			mark := func(on bool) string {
+				if on {
+					return "✓"
+				}
+				return "✗"
+			}
+			return "Pageant: window " + mark(window) + "  pipe " + mark(pipe) + ". For MobaXterm, WinSCP and PuTTY."
+		}
 	}
 	return text
 }

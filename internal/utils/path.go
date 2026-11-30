@@ -326,7 +326,7 @@ func DiscoverKeyPaths(searchDirs []string, cwd bool, ssh bool, recursive bool) [
 		if err != nil || len(data) == 0 {
 			return
 		}
-		if _, err := openssh.ParsePrivateKeyBlob(data); err == nil {
+		if _, err := openssh.ParsePrivateKeyBlob(data); err == nil || openssh.IsHardwareRef(data) {
 			addPath(path)
 		}
 	}

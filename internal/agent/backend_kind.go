@@ -3,6 +3,8 @@ package agent
 import (
 	"errors"
 	"fmt"
+
+	"github.com/ollykeran/sshush/internal/transport"
 )
 
 // Backend describes the agent implementation behind a [Session].
@@ -19,6 +21,18 @@ type Backend struct {
 	// your daemon".
 	SpeaksOps bool
 }
+
+// Version returns the version of the sshushd behind the Session. One too old
+// to say reports [ErrOpUnknown], and another program's agent
+// [ErrOpUnsupported].
+func (s *Session) Version() (string, error) {
+	data, err := s.Op(OpVersion, nil)
+	return string(data), err
+}
+
+// Server identifies the process serving the Session's connection, where that
+// can be told (see [transport.ServerOf]).
+func (s *Session) Server() transport.Peer { return transport.ServerOf(s.conn) }
 
 // Backend reports whether the agent is a vault backend or a plain keyring, and
 // for a vault whether it is currently locked, in one round-trip on this

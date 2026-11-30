@@ -13,8 +13,14 @@ Options are grouped into TOML tables:
 | Section | Purpose |
 |---------|---------|
 | `[agent]` | Socket path, key paths, agent backend type |
+| `[profiles]` | Other vaults the agent can serve, one at a time |
 | `[vault]` | Vault file path; required when `[agent].type` is `"vault"`, optional otherwise (for `sshush vault` CLI while the agent uses `key_paths`) |
 | `[server]` | Optional TCP SSH server: off until `listen_port` is set; auth, host key, shell |
+| `[log]` | The agent's log: which program used which key |
+| `[approval]` | Asking before a program uses a key |
+| `[lock]` | When the agent locks its vault by itself |
+| `[[hardware]]` | Smartcards whose keys are offered |
+| `[tray]` | The Windows tray |
 | `[theme]` | Colours (preset or custom hex) and plain output mode |
 
 ### Migration from flat TOML (breaking)
@@ -144,11 +150,17 @@ See also: [Setup](setup.md) | [TUI](tui.md)
 |--------|-------------|---------|
 | `socket_path` | Unix socket for the agent. Required for `type = "vault"`/`"keys"`/`"windows"`. Optional for `type = "external"` — falls back to `SSH_AUTH_SOCK`, resolved fresh on every run. | `"$XDG_RUNTIME_DIR/sshush.sock"` when set, else `"~/.config/sshush/sshush.sock"` (or under `$XDG_CONFIG_HOME`) |
 | `type` | Agent backend: `"keys"` (in-memory keyring from `key_paths`), `"vault"` (use `[vault].vault_path` as the backend), `"external"` (socket_path points at an agent sshush does not own), or `"windows"` (inside WSL: relay `socket_path` to the agent of the sshush on Windows). Required. | `"keys"` / `"vault"` / `"external"` / `"windows"` |
-| `key_paths` | Paths to private keys to load when `type` is `"keys"` (optional for `"vault"` if you add keys after unlock; ignored for `"external"` and `"windows"`) | `["~/.ssh/id_ed25519"]` |
+| `key_paths` | Paths to private keys to load when `type` is `"keys"` (OpenSSH, PEM, PKCS#8 or PuTTY `.ppk`; see [Key files](key-files.md)) (optional for `"vault"` if you add keys after unlock; ignored for `"external"` and `"windows"`) | `["~/.ssh/id_ed25519"]` |
+| `encrypted_keys` | What the agent does at startup with a passphrase-protected file in `key_paths`, which it cannot ask about: `"prompt"` leaves it out until it is unlocked (`sshush start` asks in a terminal; otherwise `sshush unlock-key`, the TUI or the tray), `"deferred"` lists it at once and lets it sign only once unlocked, `"skip"` leaves it out without asking at start. Optional; `"prompt"` when omitted. See [Key files](key-files.md#encrypted-files-in-key_paths). | `"deferred"` |
 | `search_dirs` | Extra directories to look for private keys in, on top of `~/.ssh` and the current directory: the TUI's Found Keys on the Agent tab (press `f` there to search again; the config is re-read each time) and `sshush find` (unless `--no-defaults`). Not searched recursively. `~` is expanded. Optional; a directory that is missing or cannot be read is skipped, and the TUI notes it in the status line. | `["~/keys", "/mnt/usb/ssh"]` |
-| `pageant_emulation` | Windows only: the agent also answers programs that look for PuTTY's Pageant rather than an OpenSSH agent, such as MobaXterm ("Use external Pageant"), WinSCP, FileZilla and PuTTY, with the same keys. Nothing happens if another program is already acting as Pageant. Optional; `true` when omitted, and ignored for `"external"`. See [Windows](windows.md#pageant-programs-mobaxterm-winscp-putty). | `false` |
+| `pageant_emulation` | Windows only: the agent also answers programs that look for PuTTY's Pageant rather than an OpenSSH agent, such as MobaXterm ("Use external Pageant"), WinSCP, FileZilla and PuTTY, with the same keys. Nothing happens if another program is already acting as Pageant. It covers both Pageant's window and its named pipe. Optional; `true` when omitted, and ignored for `"external"`. See [Windows](windows.md#pageant-programs-mobaxterm-winscp-putty). | `false` |
 | `cygwin_socket` | Windows only: a socket file the agent also answers on for Cygwin and MSYS2 programs, such as Git Bash's `ssh` and `git` with its bundled `ssh`, which cannot use a named pipe. Point `SSH_AUTH_SOCK` at it there; `sshush start --shell bash` prints that line. Optional; `cygwin-agent.sock` beside `config.toml` when omitted, and `""` turns it off. See [Windows](windows.md#git-bash-msys2-and-cygwin). | `"~/.ssh/agent.sock"` |
 | `windows_sshush` | Only for `type = "windows"`: where `sshush.exe` is, as WSL sees it. Optional; when omitted, `sshush.exe` is found on `PATH`, which under WSL includes the Windows `PATH` unless that has been turned off. | `"/mnt/c/Tools/sshush/sshush.exe"` |
+| `windows_transport` | Only for `type = "windows"`: how connections get to Windows. `"vsock"` is a Hyper-V socket (WSL2), `"mux"` one `sshush.exe` for every connection, `"exec"` an `sshush.exe` for each, and `"auto"` the first of those that works. Optional; `"auto"` when omitted. See [Windows](windows.md#how-it-gets-across). | `"mux"` |
+| `hyperv_port` | Windows only: the Hyper-V socket port the agent also serves WSL2 on, from 1024 up. Optional; `47122` when omitted, and `0` turns it off. Applies when the agent next starts. See [Windows](windows.md#how-it-gets-across). | `0` |
+| `default_lifetime` | Forget a key this long after it is loaded, unless it was added with a lifetime of its own. Optional; see [`[approval]`](#approval). | `"8h"` |
+| `track_use` | Keep when each key was last used. Optional; `true` when omitted. See [Looking after keys](hygiene.md#details). | `false` |
+| `profile` | Which of `[profiles]` the agent serves. `sshush profile use` sets it. Optional; `[vault]`'s vault when omitted. | `"work"` |
 | `shell` | Syntax of the `SSH_AUTH_SOCK` line that `sshush` / `sshush start` print for `eval` or `source`: `"posix"` (`"sh"`, `"bash"` and `"zsh"` mean the same), `"fish"`, or `"powershell"` (`"pwsh"` means the same; see [Windows](windows.md)). Optional; `"posix"` when omitted. The default config sets it from the shell that first ran sshush. | `"fish"` |
 
 Example (in-memory keyring):
@@ -201,6 +213,34 @@ With `type = "windows"` the daemon in the distro holds no keys: it listens on `s
 
 CLI overrides: `-s` / `--socket` overrides `[agent].socket_path`; `--shell` (on `sshush` and `sshush start`) overrides `[agent].shell`.
 
+### `[[agent.rules]]`
+
+The hosts a key is offered to. `key` is its fingerprint, its comment or the path of its file, and `hosts` names or patterns. Rules come before the hosts a vault keeps, and a change to them needs no reload. `sshush hosts` edits them; see [Servers, GitHub and git](developer.md#which-hosts-a-key-is-offered-to).
+
+```toml
+[[agent.rules]]
+key   = "work"
+hosts = ["github.com", "*.corp.example"]
+```
+
+### Keys' details
+
+`track_use = false` in `[agent]` has the agent not keep when each key was last used. It is true when left out, and the times are not encrypted; see [Looking after keys](hygiene.md#details).
+
+## `[profiles]`
+
+Vaults to have the agent serve in place of `[vault]`'s. `[agent].profile` is the one it serves, which `sshush profile use` sets. See [Profiles](hygiene.md#profiles).
+
+| Option | Description |
+|--------|-------------|
+| `vault_path` | The profile's vault file. Required |
+| `socket_path` | The endpoint of an agent of its own, in shells where `SSHUSH_PROFILE` names the profile. Optional |
+
+```toml
+[profiles.work]
+vault_path = "~/.config/sshush/work.vault.json"
+```
+
 ## `[vault]`
 
 | Option | Description | Example |
@@ -208,6 +248,91 @@ CLI overrides: `-s` / `--socket` overrides `[agent].socket_path`; `--shell` (on 
 | `vault_path` | Path to the vault file (plaintext JSON; private keys stored encrypted per-identity). Required when `[agent].type` is `"vault"`; optional otherwise (for `sshush vault` CLI while the agent uses `key_paths`) | `"~/.ssh/vault.json"` |
 
 When `[agent].type` is not `"vault"`, `[vault].vault_path` is optional and used only by `sshush vault` subcommands. The daemon ignores it and loads from `key_paths` instead.
+
+## `[log]`
+
+The agent records what it is asked to do: which program asked, the way it reached the agent, the key, and how it went. Read it with `sshush logs`, follow it with `sshush logs -f`, or use the TUI's or tray's Activity page. Every key is optional. Changes to the file apply when the agent restarts. The tray can also change the level while the agent runs, which is always recorded, even when that turns the log off.
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `level` | `"info"` records signatures, keys added, removed, loaded and unloaded, locking and unlocking. `"debug"` adds listings, extension calls, and connections opening and closing. `"off"` records nothing | `"info"` |
+| `file` | Where it goes. A relative path is from the config file's directory | `~/.config/sshush/agent.log` |
+| `max_size_mb` | Size the file is rotated at: it becomes `agent.log.1`, the one before that `agent.log.2`, and so on | `10` |
+| `keep` | How many rotated files are kept | `3` |
+| `list_requests` | Also record key listings at `"info"`. ssh makes one for every connection | `false` |
+| `event_log` | Also write to the Windows Event Log: Application, source `sshush`. The source is not registered, as that needs an administrator, so Event Viewer adds a line saying it has no description | `false` |
+
+```sh
+sshush logs                            # the last 50 events
+sshush logs -f                         # and what comes next
+sshush logs --since 1h --via wsl       # what came from WSL in the last hour
+sshush logs --key SHA256:AbC… --json   # one key's events, as JSON lines
+```
+
+What is signed, signatures, passphrases and private keys are never recorded. Key comments and fingerprints, program paths and account names are. The file and its rotated copies are readable only by you. The tray's own polling is left out at every level.
+
+`via` is `pipe`, `unix`, `pageant`, `cygwin`, `wsl` or `forwarded`. `host` is the fingerprint of the server's host key, when OpenSSH 8.9 or later gave it, and `name` (`host_name` in JSON) what your `known_hosts` calls that host, unless its names are hashed. A program in WSL is named when the sshush there and the one on Windows are both recent enough; otherwise it shows as `wsl` with no program, or as `sshush.exe`.
+
+In WSL with `type = "windows"`, `sshush logs` shows what the Windows agent remembers (its last 500 events), as the file is on the Windows side.
+
+## `[approval]`
+
+Asks you before a program uses a key. Off unless you turn it on, apart from keys that say themselves that they must be asked about. Changes apply when the agent restarts.
+
+| Option | Values | Default |
+|--------|--------|---------|
+| `mode` | `off`; `new-app` (ask the first time each program uses each key); `every-use` | `off` |
+| `method` | `click`; `hello` (Windows only: Windows Hello also verifies you) | `click` |
+| `remember` | how long an answer holds that does not say: `once`, `15m`, `1h`, `until-lock` | `until-lock` |
+| `headless` | what happens while nothing is running that can ask: `deny`, `allow` | `deny` |
+
+The tray, the TUI and `sshush approve --watch` ask, whichever are running. A request that is not answered in 30 seconds is denied, as is one while 8 others wait. Through the Pageant window, other Pageant programs wait while one is being asked about.
+
+- **What a remembered answer covers**: one key, for one program started by the same chain of programs (`ssh.exe ← git.exe ← Code.exe`), as nearly anything can run `ssh`. A program whose file has changed is asked about again. "Any program" covers every program on the machine, but never a forwarded connection.
+- **When it ends**: when its time is up, when the agent is locked or stops, and when the screen locks, you switch user, or the computer sleeps. `sshush grants` lists what is remembered, and `sshush grants --revoke` takes it back.
+- **Per key**: `ssh-add -c` or `sshush add -C` asks before every use of the key, whatever `mode` is, and remembers nothing. (`-c` is `--config` in sshush.) `sshush policy` changes that for a loaded key, and says what becomes of requests over a forwarded connection: `--forward allow|deny|ask`, and `--host` for the only host keys it may sign in to. A vault keeps these; in keys mode they last until the agent stops. Such keys are refused while nothing can ask, even with `headless = "allow"`.
+- **Forwarding** is known only where OpenSSH (8.9 and later) announces it.
+
+**What it protects against.** It stops keys being used without your knowing, by a program or a host that just asks the agent. A program you allow can go on using the key for as long as you said. It is not a barrier against malware that runs as you and knows sshush: that can run `sshush approve` itself. With `method = "hello"` it cannot, as the agent itself has Windows Hello verify you, but it could still edit this file, or change a key's policy. The tray's dialog takes no answer injected by another program; the on-screen keyboard and other assistive input count as that too, and `sshush approve` takes their place.
+
+`[agent].default_lifetime` (such as `"8h"`) forgets a key that long after it is loaded, unless it was added with a lifetime of its own. It counts for `key_paths` too. In a vault it applies to keys loaded for the session only, and unloads them: they stay in the vault.
+
+`[approval].skip_touch = true` leaves asking about a key in a security key to the security key (see [Hardware keys](hardware-keys.md)). The default is `false`.
+
+## `[[hardware]]`
+
+The smartcards whose keys the agent offers. Each has `kind = "cng-cert"` and either `thumbprint` or `auto = true`. See [Hardware keys](hardware-keys.md#smartcards).
+
+## `[lock]`
+
+When the agent locks its vault by itself. It never does unless told to. The daemon does the locking, so it holds with no tray or terminal open. `sshush reload` applies a change, and the tray's Vault page applies its own at once.
+
+| Option | Meaning | Default |
+|--------|---------|---------|
+| `on_session_lock` | lock when the screen locks, or you switch user or disconnect | `false` |
+| `on_sleep` | lock when the computer goes to sleep | `false` |
+| `idle_minutes` | lock after so many minutes without keyboard or mouse input; `0` is never | `0` |
+| `max_unlocked` | lock so long after the vault was unlocked, such as `"12h"`; `"0"` is never | `"0"` |
+
+A time limit is noticed up to 20 seconds late. A keys-mode agent has no passphrase to be unlocked with again, so it is not locked; as with a vault, what was [approved](#approval) is forgotten.
+
+- **Windows** tells the daemon of all of these, before the PC sleeps.
+- **Linux** goes by systemd-logind, over D-Bus: the session locking, sleep, and the session being idle, which begins when your desktop says so. Without logind only `max_unlocked` works.
+- **macOS**: a locked screen is noticed within 5 seconds, and sleep on waking.
+
+Inside WSL with `type = "windows"`, the agent on Windows goes by the config there.
+
+## `[tray]`
+
+What the Windows tray does. **More settings…** on its Settings page changes these, and a change made in the file takes effect within a few seconds. What else the tray keeps, such as where its window was, is in the registry.
+
+| Option | Meaning | Default |
+|--------|---------|---------|
+| `hotkey_lock`, `hotkey_unlock` | keys that lock the vault or ask to unlock it, whichever program is in front, such as `"win+alt+l"`: at least two of `win`, `ctrl`, `alt` and `shift` (or `win` and a function key), and a letter, digit or `f1` to `f11` | none |
+| `terminal` | what **Connect** opens `ssh` in: `"wt"`, `"conhost"`, or `"custom:"` and a command with `%h` where the host goes. The command is run as it is, without a shell | Windows Terminal if installed, else `conhost` |
+| `putty_sessions` | list PuTTY's saved sessions under **Connect** too | `false` |
+| `check_updates` | ask GitHub once a day for a newer release. A Microsoft Store install never does | `false` |
+| `flash_on_use` | flash the icon when a key is used | `false` |
 
 ## `[server]`
 
@@ -426,7 +551,7 @@ When `[agent].type` is `"vault"` and `[vault].vault_path` points to a vault file
 **Master passphrase policy** (applies only at `vault init`, not when unlocking):
 
 - The passphrase must be non-empty (whitespace-only is rejected).
-- Minimum length defaults to 1 character (UTF-8 runes); additional rules (uppercase, lowercase, digits, ASCII specials) are defined in code as `DefaultPassphrasePolicy` in `internal/vault/passphrase_policy.go` and can be tightened over time.
+- Minimum length is 8 characters (UTF-8 runes); additional rules (uppercase, lowercase, digits, ASCII specials) are defined in code as `DefaultPassphrasePolicy` in `internal/vault/passphrase_policy.go` and can be tightened over time.
 - Unlock (`sshush start`, `sshush unlock`, recovery flow) does not re-check this policy so existing vaults keep working with passphrases created under older rules.
 
 Strength checks are policy-based (length and character classes), not a statistical entropy estimate.
@@ -481,7 +606,9 @@ Set theme from the CLI: `sshush theme show`, `sshush theme list`, `sshush theme 
 
 If `[agent].socket_path` changes in config, `reload` restarts the daemon with the new socket.
 
+If the config names another vault than the one the agent serves, because `[agent].profile` or `vault_path` changed, `reload` locks that and restarts the daemon with the other. No key is removed from either.
+
 All of that is for an agent this config describes, `type = "keys"` or `"vault"`. Where the agent lives somewhere else, `key_paths` says nothing about what it should hold, and reconciling against it would remove every key the agent has, which from a vault is deleting them. So there reload leaves the keys alone:
 
-- **`type = "windows"`**: restarts the relay in the distro, so it picks up `socket_path` and `windows_sshush`. The agent on Windows is reloaded from Windows.
+- **`type = "windows"`**: restarts the relay in the distro, so it picks up `socket_path`, `windows_sshush` and `windows_transport`. The agent on Windows is reloaded from Windows.
 - **`type = "external"`**: refuses, whether or not the agent answers.

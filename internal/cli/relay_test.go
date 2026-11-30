@@ -11,8 +11,8 @@ import (
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
-// stdio joins a reader and a writer into the stream an agent client talks over.
-type stdio struct {
+// testStdio joins a reader and a writer into the stream an agent client talks over.
+type testStdio struct {
 	io.Reader
 	io.Writer
 }
@@ -29,9 +29,9 @@ func TestRelay_carriesTheAgentProtocolOverStdio(t *testing.T) {
 	toRelay, clientWrites := io.Pipe()
 	clientReads, fromRelay := io.Pipe()
 	relayDone := make(chan error, 1)
-	go func() { relayDone <- relayAgent(socketPath, toRelay, fromRelay) }()
+	go func() { relayDone <- relayAgent(socketPath, agent.Client{Via: agent.ViaWSL}, toRelay, fromRelay) }()
 
-	client := sshagent.NewClient(stdio{clientReads, clientWrites})
+	client := sshagent.NewClient(testStdio{clientReads, clientWrites})
 	keys, err := client.List()
 	if err != nil {
 		t.Fatalf("list through the relay: %v", err)
@@ -56,7 +56,7 @@ func TestRelay_carriesTheAgentProtocolOverStdio(t *testing.T) {
 // nothing answers, so it has to name the problem and the fix.
 func TestRelay_noAgentSaysSo(t *testing.T) {
 	t.Parallel()
-	err := relayAgent(filepath.Join(t.TempDir(), "no-agent-here.sock"), strings.NewReader(""), io.Discard)
+	err := relayAgent(filepath.Join(t.TempDir(), "no-agent-here.sock"), agent.Client{}, strings.NewReader(""), io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "no agent is running") {
 		t.Fatalf("want an error saying no agent is running, got: %v", err)
 	}

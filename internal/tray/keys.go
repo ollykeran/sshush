@@ -1,9 +1,6 @@
 package tray
 
 import (
-	"crypto/ed25519"
-	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -17,7 +14,6 @@ import (
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/vaultops"
 	ssh "golang.org/x/crypto/ssh"
-	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
 // AskKeyPassphrase asks for the passphrase of the key file at path. wrong
@@ -60,96 +56,75 @@ func AddKeys(socketPath string, paths []string, ask AskKeyPassphrase) (added int
 }
 
 func addKey(s *agent.Session, inVault bool, path string, ask AskKeyPassphrase) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	defer clear(data)
-	_, err = ssh.ParseRawPrivateKey(data)
-	var missing *ssh.PassphraseMissingError
-	if !errors.As(err, &missing) {
-		// Not encrypted, or not a key at all: the usual path says which.
-		if inVault {
-			return vault.AddPrivateKeyFile(s, path, true)
+	pass := keyPassphrase(ask)
+	if inVault {
+		if err := vault.AddPrivateKeyFileWithPassphrase(s, path, true, pass); err != nil {
+			return err
 		}
-		return s.AddKeyFromPath(path)
+		if _, err := s.AttachCertificateBeside(path); err != nil {
+			return fmt.Errorf("the key was added, but not its certificate: %w", err)
+		}
+		return nil
 	}
-
-	key, err := decryptKey(data, path, ask)
-	if err != nil {
-		return err
-	}
-	signer, err := ssh.NewSignerFromKey(key)
-	if err != nil {
-		return err
-	}
-	comment := keyComment(path, signer.PublicKey())
-	if !inVault {
-		return s.Add(sshagent.AddedKey{PrivateKey: key, Comment: comment})
-	}
-	block, err := ssh.MarshalPrivateKey(key, comment)
-	if err != nil {
-		return err
-	}
-	defer clear(block.Bytes)
-	plain := pem.EncodeToMemory(block)
-	defer clear(plain)
-	return vault.AddPrivateKeyPEM(s, plain, path, true)
+	return s.AddKeyFromPathWithPassphrase(path, pass)
 }
 
-// decryptKey asks for the passphrase until it decrypts data or the user gives up.
-func decryptKey(data []byte, path string, ask AskKeyPassphrase) (any, error) {
+// keyPassphrase adapts ask to [keys.PassphraseFunc], which calls again for
+// the same path after a wrong passphrase. A cancelled prompt becomes
+// errSkipped. With ask nil an encrypted file is refused as such.
+func keyPassphrase(ask AskKeyPassphrase) keys.PassphraseFunc {
 	if ask == nil {
-		return nil, openssh.ErrEncryptedPrivateKey
+		return nil
 	}
-	wrong := false
-	for {
+	asked := map[string]bool{}
+	return func(path string) ([]byte, error) {
+		wrong := asked[path]
+		asked[path] = true
 		pass, err := ask(path, wrong)
 		if errors.Is(err, errCancelled) {
 			return nil, errSkipped
 		}
-		if err != nil {
-			return nil, err
-		}
-		key, err := ssh.ParseRawPrivateKeyWithPassphrase(data, pass)
-		clear(pass)
-		if errors.Is(err, x509.IncorrectPasswordError) {
-			wrong = true
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if k, ok := key.(*ed25519.PrivateKey); ok {
-			key = *k // the form ssh.MarshalPrivateKey takes
-		}
-		return key, nil
+		return pass, err
 	}
-}
-
-// keyComment names a decrypted key: an encrypted file hides its comment, so
-// take the one in the .pub beside it when that is the same key, else the file
-// name, as the agent does for a key without one.
-func keyComment(path string, pub ssh.PublicKey) string {
-	if data, err := os.ReadFile(path + ".pub"); err == nil {
-		filePub, comment, _, _, err := ssh.ParseAuthorizedKey(data)
-		if err == nil && comment != "" && ssh.FingerprintSHA256(filePub) == ssh.FingerprintSHA256(pub) {
-			return comment
-		}
-	}
-	return filepath.Base(path)
 }
 
 func describeAddError(err error) string {
 	switch {
 	case errors.Is(err, errSkipped):
-		return err.Error()
+		return errSkipped.Error()
+	case errors.Is(err, keys.ErrWrongPassphrase):
+		return "the passphrase was wrong three times"
 	case errors.Is(err, openssh.ErrEncryptedPrivateKey):
 		return "the key is protected by a passphrase"
 	case errors.Is(err, agent.ErrVaultLocked):
 		return "the vault is locked; unlock it first"
 	}
 	return err.Error()
+}
+
+// AttachCertificate gives the key with fingerprint the certificate in the file
+// at path, replacing one it has from the same CA.
+func AttachCertificate(socketPath, path, fingerprint string) error {
+	cert, err := agent.ReadCertificate(path)
+	if err != nil {
+		return err
+	}
+	if agent.KeyFingerprint(cert) != fingerprint {
+		return errors.New("that certificate is for another key")
+	}
+	if err := agent.CheckCertificate(cert, cert.Key); err != nil {
+		return err
+	}
+	s, err := agent.Open(socketPath)
+	if err != nil {
+		return fmt.Errorf("the agent is not running: %w", err)
+	}
+	defer s.Close()
+	err = s.SetCertificate(cert)
+	if errors.Is(err, agent.ErrOpUnknown) || errors.Is(err, agent.ErrOpUnsupported) {
+		return errors.New("the running agent is too old to attach certificates; restart it")
+	}
+	return err
 }
 
 // UnloadKey takes the key with fingerprint out of the running agent and

@@ -431,3 +431,57 @@ func TestVerifyBinaryChecksum_releaseBuildNotListed(t *testing.T) {
 		t.Fatalf("expected no checksum published, got %v", err)
 	}
 }
+
+func TestLatest(t *testing.T) {
+	origURL := LatestReleaseURL
+	defer func() { LatestReleaseURL = origURL }()
+	for body, want := range map[string]string{
+		`{"tag_name": "v1.2.3"}`:                 "1.2.3",
+		`{"tag_name": "1.2.3-rc.1"}`:             "1.2.3-rc.1",
+		`{"tag_name": "v1 <b>click here</b>"}`:   "",
+		`{}`:                                     "",
+		`not json`:                               "",
+		`{"tag_name": "https://evil.example/1"}`: "",
+	} {
+		var agent string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			agent = r.Header.Get("User-Agent")
+			w.Write([]byte(body))
+		}))
+		LatestReleaseURL = server.URL
+		got, err := Latest(t.Context())
+		server.Close()
+		if got != want || (err == nil) != (want != "") {
+			t.Errorf("%s: %q, %v; want %q", body, got, err, want)
+		}
+		if agent != "sshush" {
+			t.Errorf("User-Agent %q says more than the program's name", agent)
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden) // the rate limit
+		w.Write([]byte(`{"message": "rate limit"}`))
+	}))
+	defer server.Close()
+	LatestReleaseURL = server.URL
+	if _, err := Latest(t.Context()); err == nil {
+		t.Error("a refusal was taken for an answer")
+	}
+}
+
+func TestNewer(t *testing.T) {
+	orig := Version
+	defer func() { Version = orig }()
+	for _, tc := range []struct {
+		have, latest string
+		want         bool
+	}{
+		{"1.2.3", "1.2.4", true}, {"1.2.3", "1.10.0", true}, {"1.2.3", "1.2.3", false}, {"1.3.0", "1.2.9", false},
+		{"1.2.3+dirty", "1.2.4", true}, {"1.2.3+dirty", "1.2.3", false}, {"dev", "9.9.9", false},
+	} {
+		Version = tc.have
+		if got := Newer(tc.latest); got != tc.want {
+			t.Errorf("%s with %s: %v", tc.have, tc.latest, got)
+		}
+	}
+}

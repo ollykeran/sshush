@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>sshush</id>
+    <version>@VERSION@</version>
+    <title>sshush</title>
+    <authors>ollykeran</authors>
+    <owners>ollykeran</owners>
+    <projectUrl>https://github.com/ollykeran/sshush</projectUrl>
+    <licenseUrl>https://github.com/ollykeran/sshush/blob/master/LICENSE</licenseUrl>
+    <projectSourceUrl>https://github.com/ollykeran/sshush</projectSourceUrl>
+    <packageSourceUrl>https://github.com/ollykeran/sshush/tree/master/packaging/chocolatey</packageSourceUrl>
+    <bugTrackerUrl>https://github.com/ollykeran/sshush/issues</bugTrackerUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <tags>ssh ssh-agent openssh pageant putty wsl foss</tags>
+    <summary>SSH agent for OpenSSH, PuTTY, Git Bash and WSL, with a tray, a TUI and an optional encrypted key vault</summary>
+    <description>sshush is an SSH agent that OpenSSH, Git, PuTTY, WinSCP, Git Bash and WSL all use at once, with one set of keys. Keys can be kept in an encrypted vault that unlocks with a passphrase or Windows Hello, the agent can ask before a key is used, and a log says which program used which key.
+
+This installs sshush for everyone on the PC. Each user's config and vault are in ~\.config\sshush, and stay there when it is uninstalled.</description>
+    <releaseNotes>https://github.com/ollykeran/sshush/releases/tag/v@VERSION@</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

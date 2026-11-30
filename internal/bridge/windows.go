@@ -11,9 +11,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/hvsock"
 	"github.com/ollykeran/sshush/internal/utils"
 )
 
@@ -29,6 +32,52 @@ const startTimeout = 30 * time.Second
 type Windows struct {
 	// Path is sshush.exe as this side sees it, e.g. /mnt/c/Tools/sshush/sshush.exe.
 	Path string
+
+	// Transport is [agent].windows_transport; "" is TransportAuto.
+	Transport string
+	// StatusFile is where to keep a [Status], "" for nowhere.
+	StatusFile string
+	// Warn, if set, is told what the user should know of.
+	Warn func(string)
+
+	mu sync.Mutex
+	// help is what "relay --help" said, which names what that sshush.exe can
+	// do, and asked is when: it may since have been replaced.
+	help  string
+	asked time.Time
+
+	sessionMu  sync.Mutex // held while a session is made
+	session    *mux
+	kind       string
+	vsock, mux backoff
+	info       *hvsock.Info
+	status     Status
+	warned     string
+}
+
+// helpFor is how long what sshush.exe said it can do is believed.
+const helpFor = 10 * time.Minute
+
+// can reports whether sshush.exe's relay takes flag, asking it the first
+// time: one older than the flag refuses to run with it.
+func (w *Windows) can(ctx context.Context, flag string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.help == "" || time.Since(w.asked) > helpFor {
+		ctx, cancel := context.WithTimeout(ctx, startTimeout)
+		defer cancel()
+		help, _ := w.command(ctx, "relay", "--help").CombinedOutput()
+		w.help, w.asked = string(help)+"\n", time.Now()
+	}
+	return strings.Contains(w.help, flag)
+}
+
+// forgetAbilities has can ask again: sshush.exe may have been replaced by
+// another version.
+func (w *Windows) forgetAbilities() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.help = ""
 }
 
 // Find locates sshush.exe. configured is [agent].windows_sshush; when it is
@@ -64,9 +113,10 @@ func (w *Windows) command(ctx context.Context, args ...string) *exec.Cmd {
 // Serve relays one agent connection to the Windows agent, and returns when
 // either end is done or ctx is. It closes conn.
 //
-// The relay is started only once the client has said something. In the agent
-// protocol the client always speaks first, so nothing is lost by waiting, and
-// a great many connections never speak at all: "is something listening?" is
+// The connection goes over the session there is, or an sshush.exe of its own
+// (see [Windows.Transport]), and only once the client has said something. In
+// the agent protocol the client always speaks first, so nothing is lost by
+// waiting, and a great many connections never speak at all: "is something listening?" is
 // asked by connecting and hanging up, and each of those would otherwise cost a
 // Windows process started for nothing.
 //
@@ -84,7 +134,34 @@ func (w *Windows) Serve(ctx context.Context, conn net.Conn) {
 		return
 	}
 
-	cmd := w.command(ctx, "relay")
+	c := agent.ClientOf(conn).WithParents()
+	c.Via, c.Remote = agent.ViaWSL, os.Getenv("WSL_DISTRO_NAME")
+	stream, err := w.open(ctx, c)
+	if err == nil {
+		defer stream.Close()
+		if _, err := stream.Write(first[:n]); err == nil {
+			Relay(stream, conn, conn)
+		}
+		return
+	}
+	// Refused, there is nobody behind the relay, and a process of its own would
+	// find the same. The client sees its connection close.
+	if !errors.Is(err, errNoSession) || !w.tries(TransportExec) {
+		return
+	}
+	w.serveExec(ctx, conn, c, first[:n])
+}
+
+// serveExec carries conn, which c has sent first on, with an sshush.exe of its
+// own.
+func (w *Windows) serveExec(ctx context.Context, conn net.Conn, c agent.Client, first []byte) {
+	args := []string{"relay"}
+	var preamble []byte
+	if w.can(ctx, "--client-info") {
+		args = append(args, "--client-info")
+		preamble = EncodeClientInfo(c)
+	}
+	cmd := w.command(ctx, args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return
@@ -99,15 +176,17 @@ func (w *Windows) Serve(ctx context.Context, conn net.Conn) {
 	go func() {
 		// The client hanging up closes the relay's stdin, which is what tells
 		// the Windows process to exit.
-		if _, err := stdin.Write(first[:n]); err == nil {
+		if _, err := stdin.Write(append(preamble, first...)); err == nil {
 			_, _ = io.Copy(stdin, conn)
 		}
 		_ = stdin.Close()
 	}()
-	_, _ = io.Copy(conn, stdout)
+	answered, _ := io.Copy(conn, stdout)
 	// The relay has nothing more to say, so stop reading from the client too.
 	_ = conn.Close()
-	_ = cmd.Wait()
+	if err := cmd.Wait(); err != nil && answered == 0 && preamble != nil {
+		w.forgetAbilities()
+	}
 }
 
 // StartDaemon runs "sshush.exe start", which starts the Windows daemon if it is
@@ -135,6 +214,30 @@ func (w *Windows) StartDaemon(ctx context.Context) error {
 		return fmt.Errorf("%s start failed: %s", utils.DisplayPath(w.Path), said)
 	}
 	return fmt.Errorf("run %s start: %w", utils.DisplayPath(w.Path), err)
+}
+
+// helloTimeout bounds "sshush.exe unlock --hello", which waits for the user.
+const helloTimeout = 2 * time.Minute
+
+// UnlockHello runs "sshush.exe unlock --hello", which has Windows ask the
+// user, on the Windows desktop. What it says goes to out.
+func (w *Windows) UnlockHello(ctx context.Context, out io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, helloTimeout)
+	defer cancel()
+	var output bytes.Buffer
+	cmd := w.command(ctx, "unlock", "--hello", "--no-color")
+	cmd.Stdout = io.Discard
+	cmd.Stderr = &output
+	err := cmd.Run()
+	said := tidy(output.String())
+	switch {
+	case err == nil:
+		fmt.Fprintln(out, said)
+		return nil
+	case said != "":
+		return errors.New(said)
+	}
+	return fmt.Errorf("run %s unlock --hello: %w", utils.DisplayPath(w.Path), err)
 }
 
 // Diagnose runs one relay with nothing to say and returns what it printed, for

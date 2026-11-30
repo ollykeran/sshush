@@ -11,8 +11,9 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/ollykeran/sshush/internal/clipboard"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/forge"
+	"github.com/ollykeran/sshush/internal/knownhosts"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/runtime"
 	"github.com/ollykeran/sshush/internal/selftest"
@@ -219,7 +220,9 @@ type mainWindow struct {
 	// restartPending is set when settings the agent reads at start were
 	// saved while it ran, until it next starts.
 	restartPending bool
-	ui             *uiCache
+	// wizardDue is set until the setup wizard has come up by itself.
+	wizardDue bool
+	ui        *uiCache
 	// frame is how much bigger the window is than its client area.
 	frame [2]int32
 	// hidden holds the controls show has hidden.
@@ -230,6 +233,17 @@ type mainWindow struct {
 	settings settingsForm
 	// probe finds the WSL distro of keys recorded without one.
 	probe distroProbe
+	// The Activity page: how many events its list shows, and the icons of
+	// the programs in it, by path.
+	activityShown int
+	panel         *logPanel // the log panel, or nil when it is hidden
+	appImages     uintptr
+	appIcons      map[string]int32
+	// profilesShown is what the header's list of profiles has, and mergeAsked
+	// the conflict copies of the vault the user was asked about.
+	profilesShown, mergeAsked []string
+	// The Known hosts page: every entry, and those its list shows.
+	knownAll, known []knownhosts.Entry
 
 	mu     sync.Mutex
 	result *opResult
@@ -243,6 +257,11 @@ type opResult struct {
 	// report, when set, is shown in a message box with reportFlags.
 	report      string
 	reportFlags uint32
+	// onYes, when set, makes the report a question: the box gets Yes and No
+	// buttons, and Yes calls onYes on the window's thread.
+	onYes func()
+	// after, when set, runs on the window's thread once the rest is shown.
+	after func()
 	// background marks a refresh nobody asked for, after the agent changed:
 	// it leaves the last action's message unless the agent's state moved on.
 	background bool
@@ -253,6 +272,8 @@ const (
 	pageKeys = iota
 	pageVault
 	pageSettings
+	pageActivity
+	pageHosts // last, as the numbers are kept in the registry
 )
 
 // pageValue is the registry value that remembers the page last shown.
@@ -324,6 +345,7 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		w.init()
 		themeWindow(hwnd)
 		mainWindowHwnd.Store(hwnd)
+		procPostMessageW.Call(hwnd, wmMainPanel, 0, 0) // once this one is shown
 		w.run("Asking the agent…", nil)
 		procSetFocus.Call(control(hwnd, idMainList))
 		return 0 // focus set here
@@ -331,8 +353,21 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	case wmSize:
 		if wParam != sizeMinimized && w.ui != nil {
 			w.layout()
+			if w.panel != nil {
+				w.panel.dock()
+			}
 		}
 		return 0
+
+	case wmMove:
+		if w.panel != nil {
+			w.panel.dock()
+		}
+		return 0
+
+	case wmMainPanel:
+		w.syncPanel()
+		return 1
 
 	case wmGetMinMaxInfo:
 		if w.ui != nil {
@@ -427,10 +462,34 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			}
 			return 1
 		}
+		if id == idMainProfile {
+			if code == cbnSelChange {
+				w.profileSelected()
+			}
+			return 1
+		}
 		if id == idAutoLockIdle {
 			if code == cbnSelChange {
 				w.autoLockChanged()
 			}
+			return 1
+		}
+		if id == idLogLevel {
+			if code == cbnSelChange {
+				w.levelSelected(control(hwnd, idLogLevel))
+			}
+			return 1
+		}
+		if id == idMainFilter {
+			if code == enChange {
+				w.filterChanged()
+			}
+			return 1
+		}
+		if w.hostsCommand(uint16(id), uint16(code)) {
+			return 1
+		}
+		if w.activityCommand(uint16(id), uint16(code)) {
 			return 1
 		}
 		if w.settingsCommand(uint16(id), uint16(code)) {
@@ -450,6 +509,10 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 
+	case wmDropFiles:
+		w.dropped(wParam)
+		return 1
+
 	case wmMainDone:
 		w.finish()
 		return 1
@@ -457,6 +520,14 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	case wmMainRefresh:
 		if !w.busy {
 			w.run("", nil)
+		}
+		return 1
+
+	case wmMainActivity:
+		w.fillActivity()
+		w.showLevel()
+		if w.panel != nil {
+			w.panel.changed()
 		}
 		return 1
 
@@ -482,7 +553,15 @@ func (w *mainWindow) command(id uint16) bool {
 	case idMainCreateVault:
 		w.createVault()
 	case idMainAdd:
+		w.addMenu()
+	case idMenuAddFile:
 		w.add()
+	case idMenuImportWindows:
+		w.importWindowsAgent()
+	case idMenuImportPageant:
+		w.importPageant()
+	case idMenuExportPPK:
+		w.exportPPK()
 	case idMainCreateKey:
 		w.createKey()
 	case idMainRemove:
@@ -497,8 +576,32 @@ func (w *mainWindow) command(id uint16) bool {
 		w.copyFingerprint()
 	case idMainCopyPub:
 		w.copyPublicKey()
+	case idMainAttachCert:
+		w.attachCertificate()
 	case idMainSelftest:
 		w.selftest()
+	case idMainAudit:
+		w.audit()
+	case idMenuTags:
+		w.editTags()
+	case idMenuNotes:
+		w.editNotes()
+	case idMenuExpires:
+		w.editExpires()
+	case idMenuRotate:
+		w.rotate()
+	case idMenuRotateFinish:
+		w.finishRotation()
+	case idMainInfo:
+		w.infoWindow()
+	case idSetMore:
+		w.moreSettings()
+	case idMainDoctor:
+		w.doctorWindow()
+	case idSetWizard:
+		w.wizard()
+	case idSetWSL:
+		w.wslWindow()
 	case idMainRefresh:
 		w.run("Asking the agent…", nil)
 	case idMainStartup:
@@ -509,6 +612,28 @@ func (w *mainWindow) command(id uint16) bool {
 		w.selectPage(pageVault)
 	case idMainTabSettings:
 		w.selectPage(pageSettings)
+	case idMainTabActivity:
+		w.selectPage(pageActivity)
+	case idMainTabHosts:
+		w.selectPage(pageHosts)
+	case idMenuDeploy:
+		w.deploy()
+	case idMenuGitHub:
+		w.addToSite(forge.GitHub)
+	case idMenuGitLab:
+		w.addToSite(forge.GitLab)
+	case idMenuSigning:
+		w.useForSigning()
+	case idMenuHosts:
+		w.editHosts()
+	case idMenuSSHHost:
+		w.addSSHHost()
+	case idMainLogPanel, idLogShow:
+		w.setPanel(w.panel == nil)
+	case idMenuConfirm:
+		w.toggleConfirm()
+	case idMenuNotify:
+		w.toggleNotify()
 	case idVaultOpenFolder:
 		w.showVaultInExplorer()
 	case idMainOpenFrom:
@@ -523,6 +648,8 @@ func (w *mainWindow) command(id uint16) bool {
 		w.restart()
 	case idAutoLockSession, idAutoLockSleep:
 		w.autoLockChanged()
+	case idVaultHello, idVaultSignIn:
+		w.helloToggled(id)
 	case idVaultPasswd:
 		w.changePassphrase()
 	case idVaultRecovery:
@@ -575,11 +702,17 @@ func (w *mainWindow) init() {
 	}
 	procSendMessageW.Call(control(w.hwnd, idMainStartup), bmSetCheck, boolArg(startupEnabled()), 0)
 	w.initAutoLock()
-	if b := loadSetting(pageValue); len(b) == 1 && b[0] <= pageSettings {
+	w.initActivity()
+	w.initHosts()
+	fillLevels(control(w.hwnd, idLogLevel))
+	if b := loadSetting(pageValue); len(b) == 1 && b[0] <= pageHosts {
 		w.page = int(b[0])
 	}
+	w.loadHosts()
 	w.loadSettings()
 	w.checkTab()
+	w.wizardDue = wizardDue()
+	procDragAcceptFiles.Call(w.hwnd, 1)
 	setText(control(w.hwnd, idMainVersion), "sshush "+version.Version)
 
 	var wr, cr [4]int32
@@ -675,6 +808,10 @@ func (w *mainWindow) finish() {
 	}
 	before := agentLine(w.state.Reachable, w.state.Managed, w.state.Backend)
 	w.state = res.state
+	if w.state.Meta != nil {
+		w.t.setMarks(w.state.Meta)
+	}
+	w.fillProfiles()
 	w.fill(keep)
 	w.busy = false
 	tone, icon := headerOf(w.state)
@@ -683,6 +820,9 @@ func (w *mainWindow) finish() {
 	setText(control(w.hwnd, idMainAgent), agentLine(w.state.Reachable, w.state.Managed, w.state.Backend))
 	setText(control(w.hwnd, idMainSource), sourceLine(w.state))
 
+	if w.t.lockNeedsRestart.Swap(false) {
+		w.restartPending = true
+	}
 	if !w.state.Reachable {
 		w.restartPending = false // it starts with the settings as they are
 	}
@@ -700,8 +840,24 @@ func (w *mainWindow) finish() {
 	}
 	w.setStatus(text, isErr)
 	w.updateButtons()
-	if res.report != "" {
+	if w.page == pageActivity && res.background && !isErr {
+		w.fillActivity() // its own status
+	}
+	switch {
+	case res.report != "" && res.onYes != nil:
+		if messageBoxOwned(w.hwnd, res.report, res.reportFlags|mbYesNo) == idYes {
+			res.onYes()
+		}
+	case res.report != "":
 		messageBoxOwned(w.hwnd, res.report, res.reportFlags)
+	}
+	if res.after != nil {
+		res.after()
+	}
+	w.offerMerge()
+	if w.wizardDue {
+		w.wizardDue = false
+		procPostMessageW.Call(w.hwnd, wmCommand, idSetWizard, 0)
 	}
 }
 
@@ -710,7 +866,7 @@ func (w *mainWindow) finish() {
 func (w *mainWindow) fill(keep string) {
 	list := control(w.hwnd, idMainList)
 	procSendMessageW.Call(list, lvmDeleteAllItems, 0, 0)
-	w.rows = w.state.Rows()
+	w.rows = filterRows(w.state, w.state.Rows(), w.filter())
 	inVault := w.state.showsVault()
 	selected := -1
 	for i, id := range w.rows {
@@ -775,6 +931,7 @@ func (w *mainWindow) actions() MainActions {
 
 // detailControls are hidden while no key is selected.
 var detailControls = []uint16{idMainFpLabel, idMainFp, idMainCopyFp, idMainPubLabel, idMainPub, idMainCopyPub,
+	idMainCertLabel, idMainCert, idMainAttachCert,
 	idMainFromLabel, idMainFrom, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove}
 
 // updateButtons enables what the state and selection allow, fills the
@@ -790,7 +947,7 @@ func (w *mainWindow) updateButtons() {
 	}
 	onKeys := func(id uint16, visible bool) { w.show(id, visible && w.page == pageKeys) }
 	onVault := func(id uint16, visible bool) { w.show(id, visible && w.page == pageVault) }
-	for _, id := range []uint16{idMainCreateKey, idMainRefresh, idMainList, idMainDetailTitle, idMainDetailSub} {
+	for _, id := range []uint16{idMainCreateKey, idMainAudit, idMainRefresh, idMainList, idMainDetailTitle, idMainDetailSub} {
 		onKeys(id, true)
 	}
 
@@ -799,22 +956,30 @@ func (w *mainWindow) updateButtons() {
 	needsVault := w.state.needsVault()
 	enable(idMainAdd, a.Add)
 	enable(idMainCreateKey, !w.busy)
+	setText(control(w.hwnd, idMainAudit), auditLabel(w.t.lastAudit()))
+	enable(idMainAudit, !w.busy)
+	w.show(idMainProfile, w.state.Managed && len(w.state.Profiles) > 0)
+	enable(idMainProfile, !w.busy)
+	w.show(idMainProfileLabel, w.state.Managed && len(w.state.Profiles) > 0)
 	onKeys(idMainAdd, !needsVault)
 	enable(idMainRemove, a.Remove)
 	enable(idMainAutoload, a.Autoload)
 	enable(idMainRename, a.Rename)
 	enable(idMainCopyFp, a.Copy)
 	enable(idMainCopyPub, a.Copy)
+	enable(idMainAttachCert, a.AttachCert)
 	if a.Autoload {
 		setText(control(w.hwnd, idMainAutoload), autoloadLabel(a.AutoloadOn))
 	}
-	if a.Unload {
+	if a.UnlockKey {
+		setText(control(w.hwnd, idMainLoad), "Un&lock…")
+	} else if a.Unload {
 		setText(control(w.hwnd, idMainLoad), "&Unload")
 	} else {
 		setText(control(w.hwnd, idMainLoad), "L&oad")
 	}
-	enable(idMainLoad, a.Load || a.Unload)
-	w.setButtonIcon(idMainLoad, loadGlyph(a), a.Load || a.Unload)
+	enable(idMainLoad, a.Load || a.Unload || a.UnlockKey)
+	w.setButtonIcon(idMainLoad, loadGlyph(a), a.Load || a.Unload || a.UnlockKey)
 	// Named by the agent's state, not by what is enabled, so a stopped agent
 	// that cannot start yet (a vault agent with no vault) reads Start, greyed.
 	toggle := MainActions{Start: !w.state.Reachable, Stop: w.state.Reachable}
@@ -835,6 +1000,13 @@ func (w *mainWindow) updateButtons() {
 	w.show(idMainRestart, w.state.Managed)
 	enable(idMainRestart, canRestart(w.state) && !w.busy)
 	enable(idMainSelftest, !w.busy)
+	enable(idMainDoctor, !w.busy)
+	enable(idSetWizard, !w.busy)
+	enable(idSetWSL, !w.busy)
+	enable(idSetMore, !w.busy)
+	enable(idMainInfo, !w.busy)
+	onKeys(idMainFilterLabel, w.filtered())
+	onKeys(idMainFilter, w.filtered())
 	enable(idMainRefresh, !w.busy)
 
 	w.detail = detailOf(w.state, w.selected())
@@ -850,6 +1022,7 @@ func (w *mainWindow) updateButtons() {
 	setText(control(w.hwnd, idMainDetailSub), w.detail.Sub)
 	setText(control(w.hwnd, idMainFp), w.detail.Fingerprint)
 	setText(control(w.hwnd, idMainPub), w.detail.PublicKey)
+	setText(control(w.hwnd, idMainCert), strings.Join(w.detail.Certificate, "\r\n"))
 	setText(control(w.hwnd, idMainFrom), w.detail.From)
 	for _, id := range detailControls {
 		onKeys(id, !w.detail.Empty)
@@ -893,10 +1066,27 @@ func (w *mainWindow) updateButtons() {
 	enable(idVaultRecovery, va.NewRecovery)
 	enable(idVaultBackup, va.Backup)
 	enable(idVaultImport, va.Import)
-	// Auto-lock is a setting the tray keeps, whatever the agent serves now.
+	w.showHello()
+	// Auto-lock is a setting in the config, whatever the agent serves now.
 	for _, id := range autoLockControls {
 		procEnableWindow.Call(control(w.hwnd, int(id)), boolArg(!w.busy))
 	}
+
+	// The Activity page.
+	for id := range activityPage {
+		w.show(id, w.page == pageActivity)
+	}
+	enable(idActOpenLog, true)
+	w.updateActivity()
+
+	// The Known hosts page.
+	for id := range hostsPage {
+		w.show(id, w.page == pageHosts)
+	}
+	enable(idHostsRefresh, true)
+	enable(idHostsRemove, true)
+
+	w.showLevel()
 
 	// The Settings page.
 	for id := range settingsPage {
@@ -916,6 +1106,10 @@ func (w *mainWindow) updateButtons() {
 				to = idMainTabVault
 			case pageSettings:
 				to = idMainTabSettings
+			case pageActivity:
+				to = idMainTabActivity
+			case pageHosts:
+				to = idMainTabHosts
 			}
 			procSendMessageW.Call(w.hwnd, wmNextDlgCtl, control(w.hwnd, to), 1)
 		}
@@ -938,14 +1132,21 @@ func (w *mainWindow) selectPage(page int) {
 	switch {
 	case page == pageSettings:
 		w.loadSettings() // the file may have changed since
-	case page == pageVault && !w.busy:
-		w.run("", nil)
+	case page == pageActivity:
+		w.fillActivity()
+	case page == pageHosts:
+		w.loadHosts() // ssh may have added to it since
+	case page == pageVault:
+		w.showAutoLock() // the file may have changed since
+		if !w.busy {
+			w.run("", nil)
+		}
 	}
 }
 
 // checkTab draws the page tabs again, the one for the page shown selected.
 func (w *mainWindow) checkTab() {
-	for _, id := range []int{idMainTabKeys, idMainTabVault, idMainTabSettings} {
+	for _, id := range []int{idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabSettings} {
 		procRedrawWindow.Call(control(w.hwnd, id), 0, 0, rdwInvalidate|rdwErase)
 	}
 }
@@ -959,7 +1160,7 @@ func isVaultRowLabel(id uint16) bool {
 func (w *mainWindow) layout() {
 	var cr [4]int32
 	procGetClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&cr)))
-	m := layoutMetrics{dpi: w.ui.dpi, natural: w.naturalWidths(), hidden: w.hidden}
+	m := layoutMetrics{dpi: w.ui.dpi, natural: w.naturalWidths(), hidden: w.hidden, certLines: len(w.detail.Certificate)}
 	// The public key's field is as tall as the key wraps to. The field
 	// breaks the line after the key's type, and the rest, one long word,
 	// wherever it reaches the edge.
@@ -999,9 +1200,9 @@ func (w *mainWindow) layout() {
 func (w *mainWindow) naturalWidths() map[uint16]int {
 	pad, iconW, minW := scale(buttonPad, w.ui.dpi), scale(glyphPixels+glyphGap, w.ui.dpi), scale(buttonMinWidth, w.ui.dpi)
 	out := map[uint16]int{}
-	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainRefresh,
-		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest,
-		idMainTabKeys, idMainTabVault, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
+	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainAudit, idMainRefresh,
+		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idMainAutoload, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idSetWSL, idSetMore,
+		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsRefresh, idHostsRemove, idActOpenLog, idActAskLabel, idActGrants, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
 		content := textWidth(w.hwnd, windowText(control(w.hwnd, int(id))))
@@ -1022,6 +1223,9 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	for _, id := range []uint16{idAutoLockSession, idAutoLockSleep} {
 		out[id] = textWidth(w.hwnd, windowText(control(w.hwnd, int(id)))) + iconW + scale(8, w.ui.dpi)
 	}
+	out[idMainFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainFilterLabel)))
+	out[idActFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idActFilterLabel)))
+	out[idHostsFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idHostsFilterLabel)))
 	out[idMainThemeLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainThemeLabel)))
 	out[idMainVersion] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainVersion))) + scale(4, w.ui.dpi)
 	return out
@@ -1112,15 +1316,51 @@ func (w *mainWindow) contextMenu(pos uintptr) {
 	item(idMainCopyPub, "Copy public key\tCtrl+C", a.Copy)
 	item(idMainCopyFp, "Copy fingerprint", a.Copy)
 	sep()
-	if a.Unload {
+	switch {
+	case a.UnlockKey:
+		item(idMainLoad, "Unlock with its passphrase…\tEnter", true)
+	case a.Unload:
 		item(idMainLoad, "Unload from the agent\tEnter", true)
-	} else {
+	default:
 		item(idMainLoad, "Load into the agent\tEnter", a.Load)
 	}
 	if w.state.showsVault() {
 		item(idMainAutoload, strings.ReplaceAll(autoloadLabel(a.AutoloadOn), "&", ""), a.Autoload)
 	}
+	item(idMainAttachCert, "Attach certificate…", a.AttachCert)
 	item(idMainRename, "Rename…\tF2", a.Rename)
+	notify := "Notify when used"
+	if w.t.notifyPolicy().Marked[sel.Fingerprint] {
+		notify = "Stop notifying when used"
+	}
+	item(idMenuNotify, notify, sel.Fingerprint != "")
+	confirm := "Require approval for each use"
+	if w.state.Policies[sel.Fingerprint].Confirm {
+		confirm = "Stop requiring approval for each use"
+	}
+	item(idMenuConfirm, confirm, w.state.Policies != nil && sel.Fingerprint != "" && !w.busy)
+	sep()
+	give := canGive(w.state, sel) && !w.busy
+	item(idMenuDeploy, "Deploy to server…", give)
+	item(idMenuGitHub, "Add to GitHub…", give)
+	item(idMenuGitLab, "Add to GitLab…", give)
+	item(idMenuSigning, "Use for git signing…", give)
+	item(idMenuHosts, "Hosts…", give)
+	item(idMenuSSHHost, "Add to ssh config…", give)
+	sep()
+	work := keyWork(w.state, sel)
+	item(idMenuTags, "Tags…", work.Details && !w.busy)
+	item(idMenuNotes, "Notes…", work.Details && !w.busy)
+	item(idMenuExpires, "Expiry reminder…", work.Details && !w.busy)
+	if w.state.showsVault() {
+		if work.Finish {
+			item(idMenuRotateFinish, "Remove the replaced key…", !w.busy)
+		} else {
+			item(idMenuRotate, "Replace with a new key…", work.Rotate && !w.busy)
+		}
+	}
+	sep()
+	item(idMenuExportPPK, "Export as PPK…", a.ExportPPK)
 	if w.state.showsVault() {
 		sep()
 		item(idMainRemove, "Remove from the vault…\tDel", a.Remove)
@@ -1129,6 +1369,25 @@ func (w *mainWindow) contextMenu(pos uintptr) {
 	if cmd != 0 {
 		w.command(uint16(cmd))
 	}
+}
+
+// attachCertificate asks for a certificate file and gives it to the selected key.
+func (w *mainWindow) attachCertificate() {
+	sel := w.selected()
+	if sel == nil || !w.actions().AttachCert {
+		return
+	}
+	id, hwnd, socketPath := *sel, w.hwnd, w.t.environment().SocketPath
+	w.run("Waiting for a certificate file…", func() opResult {
+		path, err := pickCertificate(hwnd)
+		if errors.Is(err, errCancelled) {
+			return opResult{}
+		}
+		if err != nil {
+			return opResult{err: err}
+		}
+		return done("Attached the certificate to "+identityName(id)+".", AttachCertificate(socketPath, path, id.Fingerprint))
+	})
 }
 
 // The actions. Each checks it is allowed now, since a key press or double
@@ -1274,12 +1533,17 @@ func (w *mainWindow) add() {
 	if !w.actions().Add {
 		return
 	}
+	w.addFrom(pickKeyFiles)
+}
+
+// addFrom adds the key files that find returns.
+func (w *mainWindow) addFrom(find func() ([]string, error)) {
 	socketPath, into := w.t.environment().SocketPath, "the agent"
 	if w.state.isVault() {
 		into = "the vault"
 	}
 	w.run("Adding keys…", func() opResult {
-		paths, err := pickKeyFiles()
+		paths, err := find()
 		if errors.Is(err, errCancelled) {
 			return opResult{}
 		}
@@ -1351,6 +1615,10 @@ func (w *mainWindow) remove() {
 func (w *mainWindow) toggleLoaded() {
 	sel := w.selected()
 	a := w.actions()
+	if sel != nil && a.UnlockKey {
+		w.unlockKey()
+		return
+	}
 	if sel == nil || !(a.Load || a.Unload) {
 		return
 	}
@@ -1435,7 +1703,7 @@ func (w *mainWindow) copyPublicKey() {
 }
 
 func (w *mainWindow) copied(text, what string) {
-	if err := clipboard.Copy(text); err != nil {
+	if err := osCopy(text); err != nil {
 		w.setStatus("Could not copy the "+what+": "+err.Error(), true)
 		return
 	}
@@ -1485,7 +1753,7 @@ func (w *mainWindow) revealInExplorer(path, moved, gone string) {
 	verb, _ := windows.UTF16PtrFromString("open")
 	exe, _ := windows.UTF16PtrFromString("explorer.exe")
 	params, _ := windows.UTF16PtrFromString(args)
-	if err := windows.ShellExecute(windows.Handle(w.hwnd), verb, exe, params, nil, windows.SW_SHOWNORMAL); err != nil {
+	if err := osShellExecute(windows.Handle(w.hwnd), verb, exe, params, nil, windows.SW_SHOWNORMAL); err != nil {
 		w.setStatus("Could not open Explorer: "+err.Error(), true)
 	}
 }
@@ -1494,7 +1762,7 @@ func (w *mainWindow) copyVaultPath() {
 	if w.vault.Path == "" {
 		return
 	}
-	if err := clipboard.Copy(w.vault.Path); err != nil {
+	if err := osCopy(w.vault.Path); err != nil {
 		w.setStatus("Could not copy the vault's path: "+err.Error(), true)
 		return
 	}
@@ -1509,6 +1777,23 @@ func (w *mainWindow) selftest() {
 		// is the value new terminals, and so ssh, will get.
 		persisted, _ := platform.PersistedEnv("SSH_AUTH_SOCK")
 		report := selftest.Run(socketPath, persisted, persisted)
+		res := opResult{report: selftestText(report), reportFlags: selftestIcon(report.Worst())}
+		if last := report.Checks[len(report.Checks)-1]; last.Name == "sign" && last.Status == selftest.OK {
+			res.report += "\n\n" + extendedQuestion
+			res.onYes = func() { w.selftestExtended(socketPath, report) }
+		}
+		return res
+	})
+}
+
+// extendedQuestion offers the extended selftest under a passing report.
+const extendedQuestion = "Run the extended test? It logs in over SSH to a temporary sshush server on this PC, using the agent's first key. Nothing leaves this PC."
+
+// selftestExtended adds the SSH login check to report, which passed as far as
+// signing, and shows the whole report again.
+func (w *mainWindow) selftestExtended(socketPath string, report selftest.Report) {
+	w.run("Running the extended selftest…", func() opResult {
+		report.Checks = append(report.Checks, selftest.Extended(socketPath))
 		return opResult{report: selftestText(report), reportFlags: selftestIcon(report.Worst())}
 	})
 }
@@ -1567,8 +1852,5 @@ func (w *mainWindow) show(id uint16, visible bool) {
 
 // messageBoxOwned asks from the main window, which it disables until answered.
 func messageBoxOwned(owner uintptr, text string, flags uint32) int {
-	title, _ := windows.UTF16PtrFromString("sshush")
-	body, _ := windows.UTF16PtrFromString(text)
-	r, _, _ := procMessageBoxW.Call(owner, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), uintptr(flags))
-	return int(r)
+	return osMessageBox(owner, text, flags)
 }

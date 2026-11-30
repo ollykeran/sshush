@@ -50,15 +50,16 @@ type Skeleton struct {
 	showThemePicker         bool
 	themePickerIndex        int
 	themePickerScrollOffset int
-	themeBeforePicker       theme.Theme // restored on Esc so we don't save
-	themeMessage            string      // footer message: session only, saved, save failed
-	themeMessageGeneration  int         // incremented each time message is set, so timeout only clears if still current
-	agentBackendMode        string      // "vault" or "keys"; shown in footer (from config at TUI start)
-	socketPath              string      // agent socket, for a Vault tab registered after startup
-	vaultPath               string      // configured vault file, if any, for the same
-	vaultMode               string      // live backend mode read from the running agent ("vault"/"keys")
-	vaultLocked             bool        // true when the running vault agent reports locked
-	vaultKnown              bool        // true when the vault lock state has been read from a running agent
+	themeBeforePicker       theme.Theme     // restored on Esc so we don't save
+	themeMessage            string          // footer message: session only, saved, save failed
+	themeMessageGeneration  int             // incremented each time message is set, so timeout only clears if still current
+	agentBackendMode        string          // "vault" or "keys"; shown in footer (from config at TUI start)
+	socketPath              string          // agent socket, for a Vault tab registered after startup
+	vaultPath               string          // configured vault file, if any, for the same
+	vaultMode               string          // live backend mode read from the running agent ("vault"/"keys")
+	vaultLocked             bool            // true when the running vault agent reports locked
+	approval                *approvalPrompt // nil with no agent to ask for it
+	vaultKnown              bool            // true when the vault lock state has been read from a running agent
 }
 
 // Styles returns the current styles (derived from theme). Use for all TUI rendering.
@@ -269,6 +270,9 @@ func (s *Skeleton) Init() tea.Cmd {
 		if cmd := p.model.Init(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	}
+	if s.approval != nil {
+		cmds = append(cmds, s.approval.start())
 	}
 	return tea.Batch(cmds...)
 }
@@ -613,6 +617,23 @@ func (s *Skeleton) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.UpdateVaultState(vs.Mode, vs.Locked, vs.Known)
 		s.ensureVaultPage()
 		return s, nil
+	}
+	if s.approval != nil {
+		switch msg := msg.(type) {
+		case approvalStateMsg:
+			s.approval.take(msg.state)
+			return s, s.approval.next()
+		case approvalAnsweredMsg:
+			if msg.err != nil {
+				s.themeMessage = "approval: " + msg.err.Error()
+				s.themeMessageGeneration++
+				return s, themeMessageTimeoutCmd(s.themeMessageGeneration)
+			}
+			return s, nil
+		}
+		if handled, cmd := s.approval.update(msg); handled {
+			return s, cmd
+		}
 	}
 	if len(s.pages) == 0 {
 		return s, nil
@@ -1176,6 +1197,13 @@ func (s *Skeleton) View() tea.View {
 	w := s.GetTerminalWidth()
 	h := s.GetTerminalHeight()
 
+	if s.approval != nil && s.approval.shown != nil {
+		v := tea.NewView(zone.Scan(s.approval.view(s.styles, w, h)))
+		v.AltScreen = true
+		v.MouseMode = tea.MouseModeCellMotion
+		return v
+	}
+
 	var entries []string
 	if hp, ok := s.pages[s.activeTab].model.(HelpProvider); ok {
 		entries = hp.HelpEntries()
@@ -1194,7 +1222,7 @@ func (s *Skeleton) View() tea.View {
 			st.HelpRow("x", "Stop daemon"),
 			st.HelpRow("r", "Reload daemon"),
 			st.HelpRow("L", "Lock vault"),
-			st.HelpRow("u", "Unlock vault"),
+			st.HelpRow("u", "Unlock vault, or a key waiting for its passphrase"),
 			"",
 			st.HelpRow("t", "Theme picker"),
 			"",

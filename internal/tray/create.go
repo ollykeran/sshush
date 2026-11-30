@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ollykeran/sshush/internal/editcomment"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/utils"
 )
@@ -18,15 +19,36 @@ type keyChoice struct {
 	label   string
 	keyType string
 	bits    int
+	with    keys.Spec // the options of a key in hardware
 }
 
 // keyChoices are what the create dialog offers, the recommended one first.
 var keyChoices = []keyChoice{
-	{"ED25519 (recommended)", "ed25519", 0},
-	{"RSA 4096", "rsa", 4096},
-	{"RSA 3072", "rsa", 3072},
-	{"ECDSA P-256", "ecdsa", 256},
-	{"ECDSA P-384", "ecdsa", 384},
+	{label: "ED25519 (recommended)", keyType: "ed25519"},
+	{label: "RSA 4096", keyType: "rsa", bits: 4096},
+	{label: "RSA 3072", keyType: "rsa", bits: 3072},
+	{label: "ECDSA P-256", keyType: "ecdsa", bits: 256},
+	{label: "ECDSA P-384", keyType: "ecdsa", bits: 384},
+	{label: "Security key: ED25519-SK", keyType: keys.TypeED25519SK},
+	{label: "Security key: ED25519-SK, requires PIN", keyType: keys.TypeED25519SK, with: keys.Spec{Verify: true}},
+	{label: "Security key: ED25519-SK, resident", keyType: keys.TypeED25519SK, with: keys.Spec{Resident: true}},
+	{label: "Security key: ED25519-SK, resident, requires PIN", keyType: keys.TypeED25519SK, with: keys.Spec{Resident: true, Verify: true}},
+	{label: "Security key: ECDSA-SK", keyType: keys.TypeECDSASK},
+	{label: "Security key: ECDSA-SK, requires PIN", keyType: keys.TypeECDSASK, with: keys.Spec{Verify: true}},
+	{label: "TPM: ECDSA P-256", keyType: keys.TypeECDSATPM},
+	{label: "TPM: ECDSA P-256, requires PIN", keyType: keys.TypeECDSATPM, with: keys.Spec{Protect: hw.ProtectPIN}},
+	{label: "TPM: ECDSA P-256, asks Windows Hello", keyType: keys.TypeECDSATPM, with: keys.Spec{Protect: hw.ProtectHello}},
+	{label: "TPM: RSA 2048", keyType: keys.TypeRSATPM},
+	{label: "TPM: RSA 2048, requires PIN", keyType: keys.TypeRSATPM, with: keys.Spec{Protect: hw.ProtectPIN}},
+}
+
+// createHint is the create dialog's line for a kind of key, before anything is
+// wrong.
+func createHint(choice int) string {
+	if choice >= 0 && choice < len(keyChoices) && keys.IsHardwareType(keyChoices[choice].keyType) {
+		return "It cannot be copied or backed up: add a second key to your servers too."
+	}
+	return ""
 }
 
 // errKeyExists reports a key file that would be overwritten.
@@ -35,10 +57,12 @@ var errKeyExists = errors.New("a file with that name already exists; choose anot
 // suggestKeyPath is where a new key of keyType goes by default:
 // ~/.ssh/id_<type>, or id_<type>_2 and so on when that is taken.
 func suggestKeyPath(sshDir, keyType string) string {
-	base := filepath.Join(sshDir, "id_"+keyType)
-	path := base
+	name := keys.FileName(keyType)
+	ext := filepath.Ext(name)
+	base := filepath.Join(sshDir, strings.TrimSuffix(name, ext))
+	path := base + ext
 	for n := 2; exists(path) || exists(path+".pub"); n++ {
-		path = fmt.Sprintf("%s_%d", base, n)
+		path = fmt.Sprintf("%s_%d%s", base, n, ext)
 	}
 	return path
 }
@@ -65,10 +89,8 @@ func CreateKey(choice int, comment, path string) error {
 		return errKeyExists
 	}
 	k := keyChoices[choice]
-	priv, pub, err := keys.Generate(k.keyType, k.bits, comment)
-	if err != nil {
-		return err
-	}
-	defer clear(priv)
-	return keys.SavePair(filepath.Dir(path), filepath.Base(path), priv, pub)
+	spec := k.with
+	spec.Type, spec.Bits, spec.Comment = k.keyType, k.bits, comment
+	_, err := keys.CreatePair(spec, filepath.Dir(path), filepath.Base(path))
+	return err
 }

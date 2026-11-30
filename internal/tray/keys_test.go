@@ -3,17 +3,15 @@
 package tray
 
 import (
-	"context"
 	"crypto/ed25519"
 	"encoding/pem"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
-	"github.com/ollykeran/sshush/internal/vault"
+	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/vaultops"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
@@ -22,35 +20,7 @@ import (
 // serveVault serves an initialized, unlocked vault and returns its socket.
 func serveVault(t *testing.T) string {
 	t.Helper()
-	// Not t.TempDir(): its path can be too long for a Unix socket on macOS.
-	dir, err := os.MkdirTemp("/tmp", "sshush-tray-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	store, err := vault.Open(filepath.Join(dir, "vault.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pass := []byte("tray-test")
-	if err := vault.Init(store, pass); err != nil {
-		t.Fatal(err)
-	}
-	va := vault.NewVaultAgent(store)
-	if err := va.Unlock(pass); err != nil {
-		t.Fatal(err)
-	}
-	sock := filepath.Join(dir, "agent.sock")
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	ready := make(chan struct{})
-	go func() { _ = agent.ListenAndServe(ctx, sock, va, agent.WithReady(func() { close(ready) })) }()
-	select {
-	case <-ready:
-	case <-time.After(2 * time.Second):
-		t.Fatal("vault agent did not become ready")
-	}
-	return sock
+	return newVault(t).sock
 }
 
 // asker answers each passphrase prompt with the next of answers; an empty
@@ -244,5 +214,12 @@ func TestUnloadFromVaultKeepsTheIdentity(t *testing.T) {
 func TestAddKeysAgentDown(t *testing.T) {
 	if _, err := AddKeys(filepath.Join(t.TempDir(), "nothing.sock"), []string{"x"}, nil); err == nil {
 		t.Error("want an error when no agent answers")
+	}
+}
+
+// An agent that cannot lock by itself takes the policy when it is restarted.
+func TestApplyLockPolicyToAnOlderAgent(t *testing.T) {
+	if ok, err := applyLockPolicy(serveVault(t), config.LockConfig{OnSleep: true}); ok || err != nil {
+		t.Errorf("%v, %v", ok, err)
 	}
 }

@@ -32,7 +32,8 @@ This page matches the implementation in `internal/vault/` (the store and the age
 - **At-rest secrecy**: Without the passphrase (or recovery phrase, if enabled), disk theft or backup leakage does not expose private keys; only ciphertext, salts, and public data are present.
 - **Strong KDF**: Argon2id is a modern memory-hard password hash, intended to resist GPU and ASIC guessing compared to fast hashes.
 - **Authenticated encryption**: GCM provides confidentiality and integrity for each blob; tampering should fail at decrypt.
-- **Lock**: `Lock` zeroes the master key slice in process memory; until unlock, operations that need decryption fail.
+- **Memory**: The master key, and an identity's bytes while they are decrypted for a signature, are in memory off Go's heap that is locked against being paged out (`internal/securemem`). Signing itself makes copies on the heap, which are not.
+- **Lock**: `Lock` zeroes the master key in process memory and frees it; until unlock, operations that need decryption fail.
 
 **Limits (honest caveats)**:
 
@@ -66,9 +67,10 @@ The vault agent speaks the standard SSH agent protocol over `SSH_AUTH_SOCK`, ser
 - **Lock / Unlock state**: locking an already-locked vault fails; unlocking an already-unlocked vault, or unlocking with the wrong passphrase, fails (OpenSSH reply rules).
 - **Remove of an unknown key**: `ssh-add -d` for a key the vault does not hold fails, like OpenSSH's SSH_AGENT_FAILURE.
 - **rsa-sha2 signing**: RSA identities sign with `rsa-sha2-256` / `rsa-sha2-512` when the client requests them (what `ssh` needs for modern RSA host/client auth). Non-RSA keys and unknown flag values are rejected.
-- **Add constraints**: `ssh-add -t` (lifetime) is honored — the identity expires and is dropped lazily on the next List/Sign. `ssh-add -c` (confirm), constraint extensions, and certificates are **rejected** rather than silently ignored, because the daemon has no confirm UI and cannot store cert identities.
-- **Extensions**: extension replies use the OpenSSH shape — a raw body, or SUCCESS / FAILURE / EXTENSION_FAILURE — never the RFC 9987 type-29 wrapper. The OpenSSH `query` extension returns the supported names: `query`, `sshush-op`.
-- **`sshush-op`**: the single extension carrying every sshush operation — vault-locked, lock, unlock, unlock-recovery, session-load, session-unload, set-autoload, set-comment, add-key, list-identities, change-passphrase, set-recovery. A failed request answers with protocol-level *success* and a status byte in the body, because the agent protocol discards the body of a failed extension reply; that is how a caller learns the vault was locked rather than the identity being absent. Requests are `[version][op][payload]`, responses `[version][status][data]`. It replaces the per-operation extensions that preceded it, so an `sshush` and an `sshushd` from different versions will not interoperate — restart the daemon after upgrading. See [Architecture](architecture.md#why-a-failure-knows-its-own-reason).
+- **Add constraints**: `ssh-add -t` (lifetime) is honored — the identity expires and is dropped lazily on the next List/Sign; one the vault already kept is only unloaded. `ssh-add -c` (confirm) is stored with the identity, and every use then needs your approval (see [Config](config.md#approval)). `ssh-add -h` (destination constraints) is enforced, for this run of the agent unless it is asked to be kept (see [Key files](key-files.md#destination-constraints)). Any other constraint extension is **rejected** rather than silently ignored.
+- **Certificates**: kept with the identity of their key, and listed after it. One that has expired is dropped lazily on the next List/Sign and logged as `cert-expired`. See [Key files](key-files.md#certificates).
+- **Extensions**: extension replies use the OpenSSH shape — a raw body, or SUCCESS / FAILURE / EXTENSION_FAILURE — never the RFC 9987 type-29 wrapper. The OpenSSH `query` extension returns the supported names: `query`, `sshush-op`, `session-bind@openssh.com`.
+- **`sshush-op`**: the single extension carrying every sshush operation (`internal/agent/op.go` lists them all). The vault's include vault-locked, lock, unlock, unlock-recovery, session-load, session-unload, set-autoload, set-comment, add-key, list-identities, change-passphrase, set-recovery, wrap-master-key, unlock-wrapped, set-certificate, rotate-key, merge-vault and add-hardware. A failed request answers with protocol-level *success* and a status byte in the body, because the agent protocol discards the body of a failed extension reply; that is how a caller learns the vault was locked rather than the identity being absent. Requests are `[version][op][payload]`, responses `[version][status][data]`. It replaces the per-operation extensions that preceded it, so an `sshush` and an `sshushd` from different versions will not interoperate — restart the daemon after upgrading. See [Architecture](architecture.md#why-a-failure-knows-its-own-reason).
 
 ### Lock: wipe vs OpenSSH soft-lock
 
@@ -76,7 +78,7 @@ OpenSSH's lock is a soft gate: keys stay in the agent and a passphrase gate is s
 
 ### Out of scope
 
-- **Smartcard / PKCS#11** requests (opcodes 20/21/26) → FAILURE, the same class of failure as an OpenSSH agent without PKCS#11 support.
+- **Smartcard / PKCS#11** requests (opcodes 20/21/26) → FAILURE, the same class of failure as an OpenSSH agent without PKCS#11 support. Smartcards are used on Windows without them: see [Hardware keys](hardware-keys.md).
 - **Ed 448** keys — not in `golang.org/x/crypto/ssh` and not needed by common OpenSSH clients.
 - **Agent forwarding** — an SSH connection feature, not agent-socket work.
 - **Custom `ServeAgent`** — the wire stays on `x/crypto`.
@@ -127,7 +129,7 @@ A locked vault tells whoever connects to its socket nothing, the same as it list
 
 ### `vault add`
 
-Adds **unencrypted** OpenSSH private key files through the **running** vault agent. Keys are encrypted and persisted to the vault.
+Adds private key files through the **running** vault agent: OpenSSH, PEM, PKCS#8 or PuTTY `.ppk`. A file protected by a passphrase is decrypted where you run the command, after asking for it, and the agent receives the plain key, which the vault then encrypts and persists. See [Key files](key-files.md).
 
 ```
 sshush vault add <key_paths...> [--no-autoload]
@@ -206,6 +208,30 @@ An `sshushd` older than this command reports that it cannot make the change. Res
 
 Gives the vault a new recovery phrase, shown once; the old phrase stops working. The passphrase, and so every key's encryption, is unchanged. Takes `--vault-path` and `--use-recovery` as `vault passwd` does.
 
+### `vault hello`
+
+`vault hello enable`, `disable` and `status` have Windows Hello unlock the vault on this PC. Windows only; see [Windows](windows.md#windows-hello).
+
+| Flag of `enable` | Meaning |
+|------|---------|
+| `--tpm` | Use a TPM key with a PIN, even where Windows Hello is set up |
+| `--at-sign-in` | Ask nothing: unlock whenever the agent starts (less secure) |
+| `--use-recovery` | Prove the change with the recovery phrase |
+
+A wrapping key is made, and the agent returns the master key encrypted under it, given the passphrase: being unlocked is not enough. That goes in `hello.bin`, readable only by you, with the vault's ID (a hash of its salt) and no wrapping key:
+
+- **Windows Hello** (`KeyCredentialManager`): the wrapping key is HKDF-SHA256 of a signature of a random challenge. The signature must be the same each time, so it is checked to be RSA PKCS #1 v1.5, of which there is one for each key and message.
+- **TPM**: a random wrapping key, encrypted with RSA-OAEP by a key in the TPM that Windows asks a PIN for.
+- **At sign-in**: a random wrapping key, encrypted with DPAPI.
+
+To unlock, the front end gets the wrapping key from Windows and sends both to the agent, which unwraps the master key and proves it against the canary. The front end never holds the master key. The daemon does it itself when it starts, for a vault that unlocks at sign-in.
+
+A new passphrase means a new master key, so `vault passwd` deletes `hello.bin`: what it wraps would still open a backup from before.
+
+### `vault tag`, `vault note`, `vault expires`, `vault notify`, `vault merge`
+
+What is kept of each key, and merging another PC's copy of the vault: see [Looking after keys](hygiene.md).
+
 ---
 
 ## TUI
@@ -225,6 +251,7 @@ One behavior is deliberately **not** shared with the CLI: the **Agent** tab's re
 
 - **`sshush start`**: Unlocks the vault (passphrase prompt) when in vault mode.
 - **`sshush unlock`**: Unlocks a locked agent with the master passphrase (vault) or the passphrase it was locked with (keys mode); to unlock a vault with the recovery phrase, use `sshush vault unlock-recovery`. See `internal/cli/unlock.go`.
+- **`sshush unlock --hello`**: Unlocks the vault with Windows Hello.
 - **`sshush lock`**: Locks the agent; for vault, wipes the master key from memory.
 - **`sshush add`**: When the agent is a vault, adds keys into the vault (with agent-specific autoload defaults); see `internal/cli/add.go`.
 

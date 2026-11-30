@@ -27,6 +27,12 @@ func newVaultCommand() *cobra.Command {
 	vaultCmd.AddCommand(newUnlockRecoveryCommand())
 	vaultCmd.AddCommand(newVaultPasswdCommand())
 	vaultCmd.AddCommand(newVaultRecoveryCommand())
+	vaultCmd.AddCommand(newVaultHelloCommand())
+	vaultCmd.AddCommand(newVaultTagCommand())
+	vaultCmd.AddCommand(newVaultNoteCommand())
+	vaultCmd.AddCommand(newVaultExpiresCommand())
+	vaultCmd.AddCommand(newVaultNotifyCommand())
+	vaultCmd.AddCommand(newVaultMergeCommand())
 	return vaultCmd
 }
 
@@ -223,6 +229,7 @@ func runVaultAdd(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	e.AskKeyPassphrase = keyPassphrasePrompt()
 	// Resolve every argument to a real file before touching the agent, so an
 	// unrecognised one costs nothing rather than half a command.
 	paths := make([]string, 0, len(args))

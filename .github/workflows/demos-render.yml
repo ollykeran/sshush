@@ -18,6 +18,7 @@ on:
           - cli-basics
           - tui-basics
           - server-connect
+          - vault
 
 permissions:
   contents: write
@@ -45,7 +46,11 @@ jobs:
       - name: Open PR with updated GIFs
         uses: peter-evans/create-pull-request@v8
         with:
-          add-paths: demos/*.gif
+          add-paths: |
+            demos/cli-basics.gif
+            demos/server-connect.gif
+            demos/tui-basics.gif
+            demos/vault.gif
           commit-message: "chore(demos): regenerate GIFs"
           title: "chore(demos): regenerate GIFs"
           body: Regenerated via the `demos-render` workflow (`${{ inputs.tape }}`).

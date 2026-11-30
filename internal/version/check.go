@@ -1,14 +1,17 @@
 package version
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strconv"
@@ -22,42 +25,71 @@ type githubRelease struct {
 	TagName string `json:"tag_name"`
 }
 
-func CheckLatest() (string, error) {
-	if Version == "dev" {
-		return "", nil
-	}
+// userAgent is all the check says of itself. It names no version, system or
+// user.
+const userAgent = "sshush"
 
-	client := &http.Client{Timeout: 5 * time.Second}
-	req, err := http.NewRequest("GET", LatestReleaseURL, nil)
+// maxReleaseBody is more than the description of a release takes.
+const maxReleaseBody = 4 << 20
+
+// Latest asks GitHub for the version of the latest release, without its v.
+func Latest(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", LatestReleaseURL, nil)
 	if err != nil {
 		return "", fmt.Errorf("version: create request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
-
-	resp, err := client.Do(req)
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("version: fetch latest: %w", err)
 	}
 	defer resp.Body.Close()
-
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("version: fetch latest: HTTP %d", resp.StatusCode)
+	}
 	var rel githubRelease
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxReleaseBody)).Decode(&rel); err != nil {
 		return "", fmt.Errorf("version: decode response: %w", err)
 	}
-
-	latest := strings.TrimPrefix(rel.TagName, "v")
-	if compareSemver(Version, latest) < 0 {
-		return fmt.Sprintf(
-			"New version available: %s (current: %s) — run `go install github.com/ollykeran/sshush/cmd/sshush@latest` to upgrade",
-			rel.TagName, Version,
-		), nil
+	// It is shown to people: it may be no more than a version.
+	if !releaseTag.MatchString(rel.TagName) {
+		return "", errors.New("version: the latest release has no version for a name")
 	}
-	return "", nil
+	return strings.TrimPrefix(rel.TagName, "v"), nil
 }
 
+var releaseTag = regexp.MustCompile(`^v?[0-9]+(\.[0-9]+){0,3}(-[0-9A-Za-z.-]{1,32})?$`)
+
+// Newer reports whether version latest is newer than this program, which a
+// development build cannot tell.
+func Newer(latest string) bool {
+	return Version != "dev" && compareSemver(Version, latest) < 0
+}
+
+// CheckLatest asks GitHub whether there is a newer release, and returns what to
+// tell the user, or "" when there is none.
+func CheckLatest() (string, error) {
+	if Version == "dev" {
+		return "", nil
+	}
+	latest, err := Latest(context.Background())
+	if err != nil || !Newer(latest) {
+		return "", err
+	}
+	return fmt.Sprintf(
+		"New version available: v%s (current: %s) — run `go install github.com/ollykeran/sshush/cmd/sshush@latest` to upgrade",
+		latest, Version,
+	), nil
+}
+
+// semverCore is v without its pre-release and build metadata.
+func semverCore(v string) string { return v[:len(v)-len(strings.TrimLeft(v, "0123456789."))] }
+
 func compareSemver(a, b string) int {
-	a = strings.SplitN(a, "-", 2)[0]
-	b = strings.SplitN(b, "-", 2)[0]
+	a, b = semverCore(a), semverCore(b)
 
 	aParts := strings.Split(a, ".")
 	bParts := strings.Split(b, ".")
@@ -85,6 +117,10 @@ func compareSemver(a, b string) int {
 	return 0
 }
 
+// ErrChecksumMismatch means this is not the binary, or not built from the
+// source, that was published.
+var ErrChecksumMismatch = errors.New("checksum mismatch")
+
 // ChecksumResult is what VerifyBinaryChecksum found. Verified is true when a check
 // ran and passed; Message says what was checked, or why nothing was.
 type ChecksumResult struct {
@@ -100,7 +136,9 @@ var SumDBLookupURL = "https://sum.golang.org/lookup/"
 // its version.
 //
 // A release build is compared byte for byte with its SHA-256 in the GitHub
-// release's checksums.txt. A go install build cannot be: the go command compiled it locally, with
+// release's checksums.txt. Those are of the files as published, so whether the
+// files are signed makes no difference, as long as they are signed before they
+// are hashed. A go install build cannot be: the go command compiled it locally, with
 // different settings, so its bytes never match. Instead the module source hash Go
 // embedded in it is compared with the Go checksum database, which the go command
 // checks downloaded modules against by default. That proves the binary was built
@@ -186,7 +224,7 @@ func verifyModuleSum(m debug.Module) (ChecksumResult, error) {
 		return ChecksumResult{}, err
 	}
 	if recorded != m.Sum {
-		return ChecksumResult{}, fmt.Errorf("version: module source for %s does not match sum.golang.org", m.Version)
+		return ChecksumResult{}, fmt.Errorf("version: %w: module source for %s does not match sum.golang.org", ErrChecksumMismatch, m.Version)
 	}
 	return ChecksumResult{Verified: true, Message: "built with go install: source matches sum.golang.org"}, nil
 }
@@ -245,7 +283,7 @@ func verifyChecksum(binPath string, r io.Reader) (string, error) {
 		return "", nil
 	}
 	platformKey := platformKeyFor(binPath)
-	return "", fmt.Errorf("version: checksum mismatch for %s", platformKey)
+	return "", fmt.Errorf("version: %w for %s", ErrChecksumMismatch, platformKey)
 }
 
 func readHash(r io.Reader) (string, error) {

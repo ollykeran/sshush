@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/kdf"
+	"github.com/ollykeran/sshush/internal/securemem"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
@@ -21,9 +23,23 @@ const ExtensionQuery = "query"
 type VaultAgent struct {
 	store            *VaultStore
 	mu               sync.RWMutex
-	masterKey        []byte              // nil when locked; wiped on Lock()
-	sessionAutoload0 map[string]struct{} // fingerprints added this run with autoload=0 (visible until restart)
-	sessionUnloaded  map[string]struct{} // autoload=1 fingerprints hidden this run only (see sessionUnload)
+	masterKey        []byte               // nil when locked; freed on Lock(), so used only under mu (see setMasterKey)
+	unlockedAt       time.Time            // when masterKey was set
+	sessionAutoload0 map[string]struct{}  // fingerprints added this run with autoload=0 (visible until restart)
+	sessionExpiry    map[string]time.Time // when keys in sessionAutoload0 leave it, for those that do
+	defaultLifetime  time.Duration        // how long a key stays in sessionAutoload0; 0 for ever
+	sessionUnloaded  map[string]struct{}  // autoload=1 fingerprints hidden this run only (see sessionUnload)
+
+	// sessionDest is what keys are constrained to for this run, over what the
+	// identity says.
+	sessionDest map[string]*agent.Destinations
+	// goneCerts are certificates that went with their key, by blob. ssh-add -d
+	// removes the key and then its certificate, which must not fail.
+	goneCerts map[string]struct{}
+	onExpired func(fp, comment string, cert *ssh.Certificate)
+
+	trackUse bool
+	flushed  time.Time // when the vault was last written for that alone
 }
 
 // NewVaultAgent returns a VaultAgent that uses the given store. The vault is
@@ -33,10 +49,36 @@ func NewVaultAgent(store *VaultStore) *VaultAgent {
 		store:            store,
 		sessionAutoload0: make(map[string]struct{}),
 		sessionUnloaded:  make(map[string]struct{}),
+		sessionExpiry:    make(map[string]time.Time),
+		sessionDest:      make(map[string]*agent.Destinations),
+		goneCerts:        make(map[string]struct{}),
+		flushed:          time.Now(),
 	}
 }
 
-// purgeExpired removes identities whose lifetime has elapsed, mirroring the
+// SetDefaultLifetime has keys loaded from now on for this session only, and
+// without a lifetime of their own, unloaded after d. They stay in the vault.
+func (a *VaultAgent) SetDefaultLifetime(d time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.defaultLifetime = d
+}
+
+// loadForSession makes fp usable in this session, for as long as lifetime, or
+// with none the default. The caller holds a.mu.
+func (a *VaultAgent) loadForSession(fp string, lifetime time.Duration) {
+	a.sessionAutoload0[fp] = struct{}{}
+	delete(a.sessionExpiry, fp)
+	if lifetime <= 0 {
+		lifetime = a.defaultLifetime
+	}
+	if lifetime > 0 {
+		a.sessionExpiry[fp] = time.Now().Add(lifetime)
+	}
+}
+
+// purgeExpired removes identities whose lifetime has elapsed, and certificates
+// that are no longer valid, mirroring the
 // x/crypto keyring's lazy drop on List/Sign. No-op when the vault is locked.
 func (a *VaultAgent) purgeExpired() error {
 	a.mu.Lock()
@@ -44,22 +86,38 @@ func (a *VaultAgent) purgeExpired() error {
 	if a.masterKey == nil {
 		return nil
 	}
+	// What another PC wrote, where the vault is in a synced folder. If it cannot
+	// be had, what is in memory serves as before.
+	_ = a.store.Refresh()
 	now := time.Now()
+	for fp, at := range a.sessionExpiry {
+		if now.After(at) {
+			delete(a.sessionExpiry, fp)
+			delete(a.sessionAutoload0, fp)
+		}
+	}
 	var expired []string
 	for _, id := range a.store.AllIdentities() {
 		if !id.ExpiresAt.IsZero() && now.After(id.ExpiresAt) {
 			expired = append(expired, id.Fingerprint)
 		}
 	}
-	if len(expired) == 0 {
+	certs, err := a.dropExpiredCerts(now)
+	if err != nil {
+		return err
+	}
+	if len(expired) == 0 && !certs {
 		return nil
 	}
 	for _, fp := range expired {
 		a.store.RemoveIdentity(fp)
 		delete(a.sessionAutoload0, fp)
 		delete(a.sessionUnloaded, fp)
+		delete(a.sessionDest, fp)
 	}
-	if err := a.store.Save(); err != nil {
+	// A file that is another vault now cannot be written, which is no reason
+	// not to serve what is unlocked.
+	if err := a.store.Save(); err != nil && !errors.Is(err, ErrOtherVault) && !errors.Is(err, ErrChanged) {
 		return fmt.Errorf("vault: save store: %w", err)
 	}
 	return nil
@@ -125,28 +183,33 @@ func (a *VaultAgent) listing() (Listing, error) {
 
 // Add encrypts the private key and adds it to the store with autoload=false,
 // and adds the fingerprint to the session set so the key is visible until restart.
-// Constraints the vault cannot honor (confirm, constraint extensions, certificates)
-// are rejected so clients are never silently mis-served (OpenSSH reply rule).
+// A certificate is kept with the identity of its key.
+// Confirm and destination constraints are enforced by the wrapper each connection
+// is served through (see [agent.KeyPolicer] and [agent.DestinationKeeper]): the
+// first becomes the identity's policy, the second lasts for this run.
+// Constraints the vault cannot honor are rejected so clients are never silently
+// mis-served (OpenSSH reply rule).
 func (a *VaultAgent) Add(key sshagent.AddedKey) error {
-	if key.ConfirmBeforeUse {
-		return errors.New("agent: confirm before use constraint is not supported")
+	dest, err := agent.DestinationsOf(key.ConstraintExtensions)
+	if err != nil {
+		return err
 	}
-	if len(key.ConstraintExtensions) > 0 {
-		return errors.New("agent: constraint extensions are present but not supported")
-	}
-	if key.Certificate != nil {
-		return errors.New("agent: certificate identities are not supported")
-	}
-	return a.addKeyWithAutoload(key, false, "")
+	return a.addKey(key, dest, false, "")
 }
 
 // addKeyWithAutoload adds the key with the given autoload.
 // When autoload is false, the fingerprint is added to sessionAutoload0 so the key is visible until restart.
 // A nonzero LifetimeSecs on key is honored: the identity expires and is lazily dropped.
 func (a *VaultAgent) addKeyWithAutoload(key sshagent.AddedKey, autoload bool, keyFilepath string) error {
+	return a.addKey(key, nil, autoload, keyFilepath)
+}
+
+// addKey is addKeyWithAutoload with what the key is constrained to for this
+// run, or nil to leave that as it is.
+func (a *VaultAgent) addKey(key sshagent.AddedKey, dest *agent.Destinations, autoload bool, keyFilepath string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	signer, err := ssh.NewSignerFromKey(key.PrivateKey)
+	signer, err := hw.NewSigner(key.PrivateKey)
 	if err != nil {
 		return fmt.Errorf("vault: create signer: %w", err)
 	}
@@ -156,6 +219,12 @@ func (a *VaultAgent) addKeyWithAutoload(key sshagent.AddedKey, autoload bool, ke
 	if a.masterKey == nil {
 		return errLocked
 	}
+	if key.Certificate != nil {
+		if err := agent.CheckCertificate(key.Certificate, pub); err != nil {
+			return err
+		}
+	}
+	key.PrivateKey = a.keepProtection(key.PrivateKey, fp)
 	plain, err := marshalPrivateKey(key.PrivateKey)
 	if err != nil {
 		return fmt.Errorf("vault: marshal private key: %w", err)
@@ -172,9 +241,38 @@ func (a *VaultAgent) addKeyWithAutoload(key sshagent.AddedKey, autoload bool, ke
 		Comment:       key.Comment,
 		Filepath:      keyFilepath,
 		Autoload:      autoload,
+		Hardware:      hardwareOf(key.PrivateKey),
 	}
-	if key.LifetimeSecs > 0 {
+	// Adding a key again never takes away what must be asked before its use.
+	old, stored := a.identity(fp)
+	if stored {
+		id.Confirm, id.ForwardPolicy, id.ForwardHosts = old.Confirm, old.ForwardPolicy, old.ForwardHosts
+		id.Certificates, id.Destinations = old.Certificates, old.Destinations
+		id.Hosts = old.Hosts
+		id.setMeta(old.meta(time.Time{}))
+	}
+	if dest != nil {
+		a.sessionDest[fp] = dest // before the key is there to be used
+	}
+	id.Confirm = id.Confirm || key.ConfirmBeforeUse
+	lifetime := time.Duration(key.LifetimeSecs) * time.Second
+	// A key the vault was keeping is not deleted when a lifetime given to it
+	// later ends, only unloaded.
+	if key.LifetimeSecs > 0 && !(stored && old.ExpiresAt.IsZero()) {
 		id.ExpiresAt = time.Now().UTC().Add(time.Duration(key.LifetimeSecs) * time.Second)
+	}
+	if key.Certificate != nil {
+		if stored {
+			// A certificate for a key the vault has leaves the key as it is.
+			id.Autoload, id.Filepath, id.Comment = old.Autoload, old.Filepath, old.Comment
+			if old.ExpiresAt.IsZero() || id.ExpiresAt.Before(old.ExpiresAt) && !id.ExpiresAt.IsZero() {
+				id.ExpiresAt = old.ExpiresAt
+			}
+			if autoload = old.Autoload; autoload {
+				delete(a.sessionUnloaded, fp)
+			}
+		}
+		id.Certificates = withCertificate(id.Certificates, key.Certificate, lifetime)
 	}
 	if err := a.store.AddOrReplaceIdentity(id); err != nil {
 		return fmt.Errorf("vault: store identity: %w", err)
@@ -182,13 +280,15 @@ func (a *VaultAgent) addKeyWithAutoload(key sshagent.AddedKey, autoload bool, ke
 	if err := a.store.Save(); err != nil {
 		return fmt.Errorf("vault: save store: %w", err)
 	}
+	delete(a.sessionExpiry, fp)
 	if !autoload {
-		a.sessionAutoload0[fp] = struct{}{}
+		a.loadForSession(fp, lifetime)
 	}
 	return nil
 }
 
-// Remove deletes the identity with the given public key. Fails if the key is not
+// Remove deletes the identity with the given public key, or for a certificate
+// only that. Fails if the key is not
 // present (OpenSSH reply rule).
 func (a *VaultAgent) Remove(key ssh.PublicKey) error {
 	a.mu.Lock()
@@ -196,10 +296,17 @@ func (a *VaultAgent) Remove(key ssh.PublicKey) error {
 	if a.masterKey == nil {
 		return errLocked
 	}
+	if cert := agent.CertOf(key); cert != nil {
+		return a.removeCertificate(cert)
+	}
 	fp := fingerprint(key)
+	if id, ok := a.identity(fp); ok {
+		a.certsGone(id)
+	}
 	removed := a.store.RemoveIdentity(fp)
 	delete(a.sessionAutoload0, fp)
 	delete(a.sessionUnloaded, fp)
+	delete(a.sessionDest, fp)
 	if !removed {
 		return errKeyNotFound
 	}
@@ -217,6 +324,8 @@ func (a *VaultAgent) RemoveAll() error {
 		return errLocked
 	}
 	a.store.RemoveAllIdentities()
+	a.sessionDest = make(map[string]*agent.Destinations)
+	a.goneCerts = make(map[string]struct{})
 	a.sessionAutoload0 = make(map[string]struct{})
 	a.sessionUnloaded = make(map[string]struct{})
 	if err := a.store.Save(); err != nil {
@@ -233,8 +342,8 @@ func (a *VaultAgent) Lock(passphrase []byte) error {
 	if a.masterKey == nil {
 		return errAgentLocked
 	}
-	wipe(a.masterKey)
-	a.masterKey = nil
+	a.setMasterKey(nil)
+	_ = a.store.Flush() // when keys were used can wait for the next time
 	return nil
 }
 
@@ -242,6 +351,7 @@ func (a *VaultAgent) Lock(passphrase []byte) error {
 func (a *VaultAgent) UnlockWithRecovery(mnemonic string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.adopt()
 	meta := a.store.GetMetadata()
 	if meta == nil || len(meta.RecoverySalt) == 0 || len(meta.WrappedMasterKey) == 0 {
 		// The vault was created with --no-recovery, so no phrase can ever work.
@@ -258,10 +368,7 @@ func (a *VaultAgent) UnlockWithRecovery(mnemonic string) error {
 		// to whoever is guessing at phrases.
 		return errWrongPassphrase
 	}
-	if a.masterKey != nil {
-		wipe(a.masterKey)
-	}
-	a.masterKey = masterKey
+	a.setMasterKey(masterKey)
 	return nil
 }
 
@@ -273,46 +380,57 @@ func (a *VaultAgent) Unlock(passphrase []byte) error {
 	if a.masterKey != nil {
 		return errAgentNotLocked
 	}
+	a.adopt()
 	masterKey, err := masterKeyFromPassphrase(a.store.GetMetadata(), passphrase)
 	if err != nil {
 		return err
 	}
-	if a.masterKey != nil {
-		wipe(a.masterKey)
-	}
-	a.masterKey = masterKey
+	a.setMasterKey(masterKey)
 	return nil
+}
+
+// adopt takes what has become of the file while the vault was locked. If it
+// cannot be had, what is in memory is unlocked. The caller holds a.mu.
+func (a *VaultAgent) adopt() {
+	if a.masterKey == nil {
+		_ = a.store.Adopt()
+	}
 }
 
 // signerForKey decrypts the identity blob for key and returns an ssh.Signer.
 // Only allows signing for keys that are listed (autoload=true or in session set).
 // The decrypted key material is wiped before returning.
 func (a *VaultAgent) signerForKey(key ssh.PublicKey) (ssh.Signer, error) {
+	// Held until the key is decrypted: locking frees the master key.
 	a.mu.RLock()
+	defer a.mu.RUnlock()
 	if a.masterKey == nil {
-		a.mu.RUnlock()
 		return nil, errLocked
 	}
 	fp := fingerprint(key)
 	encrypted, autoload, found := a.store.GetIdentity(fp)
 	_, inSession := a.sessionAutoload0[fp]
-	a.mu.RUnlock()
 	if !found {
 		return nil, errKeyNotFound
 	}
 	if !autoload && !inSession {
 		return nil, errKeyNotFound
 	}
-	plain, err := decryptBlob(a.masterKey, encrypted)
+	// A certificate's signatures are its key's, but it must be one of ours.
+	base := agent.BaseKey(key)
+	if cert := agent.CertOf(key); cert != nil && !a.hasCertificate(fp, cert) {
+		return nil, errKeyNotFound
+	}
+	plain, err := decryptBlobSecure(a.masterKey, encrypted)
 	if err != nil {
 		return nil, fmt.Errorf("vault: decrypt key for signing: %w", err)
 	}
-	defer wipe(plain)
-	priv, err := unmarshalPrivateKey(plain, key.Type())
+	defer securemem.Free(plain)
+	priv, err := unmarshalPrivateKey(plain, base.Type())
 	if err != nil {
 		return nil, fmt.Errorf("vault: unmarshal private key: %w", err)
 	}
-	signer, err := ssh.NewSignerFromKey(priv)
+	signer, err := hw.NewSigner(priv)
 	if err != nil {
 		return nil, fmt.Errorf("vault: create signer: %w", err)
 	}
@@ -328,7 +446,17 @@ func (a *VaultAgent) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error
 	if err != nil {
 		return nil, err
 	}
-	return signer.Sign(nil, data)
+	return a.signWith(signer, data, 0)
+}
+
+// signWith has signer sign. One whose key is in hardware waits for the user,
+// and it counts for nothing if the vault was locked in the meantime.
+func (a *VaultAgent) signWith(signer ssh.Signer, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
+	sig, err := agent.SignWithSigner(signer, data, flags)
+	if _, ok := hw.InfoOf(signer); ok && err == nil && a.Locked() {
+		return nil, errLocked
+	}
+	return sig, err
 }
 
 // Signers is not supported: we do not keep decrypted keys in memory.
@@ -350,20 +478,7 @@ func (a *VaultAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshagen
 	if err != nil {
 		return nil, err
 	}
-	var algorithm string
-	switch flags {
-	case sshagent.SignatureFlagRsaSha256:
-		algorithm = ssh.KeyAlgoRSASHA256
-	case sshagent.SignatureFlagRsaSha512:
-		algorithm = ssh.KeyAlgoRSASHA512
-	default:
-		return nil, fmt.Errorf("vault: unsupported signature flags: %d", flags)
-	}
-	algorithmSigner, ok := signer.(ssh.AlgorithmSigner)
-	if !ok {
-		return nil, fmt.Errorf("vault: key does not support non-default signature algorithm: %T", signer)
-	}
-	return algorithmSigner.SignWithAlgorithm(nil, data, algorithm)
+	return a.signWith(signer, data, flags)
 }
 
 // sessionLoad marks a non-autoload identity as visible in this session (until daemon restart).
@@ -381,7 +496,7 @@ func (a *VaultAgent) sessionLoad(fp string) error {
 	if autoload {
 		return nil
 	}
-	a.sessionAutoload0[fp] = struct{}{}
+	a.loadForSession(fp, 0)
 	return nil
 }
 
@@ -484,7 +599,7 @@ func (a *VaultAgent) setIdentityComment(fp, comment string) error {
 func (a *VaultAgent) Extension(extensionType string, contents []byte) ([]byte, error) {
 	if extensionType == ExtensionQuery {
 		// OpenSSH's ssh-agent returns one SSH string per extension name.
-		names := []string{ExtensionQuery, agent.ExtensionOp}
+		names := []string{ExtensionQuery, agent.ExtensionOp, agent.ExtensionSessionBind}
 		var buf bytes.Buffer
 		for _, name := range names {
 			buf.Write(ssh.Marshal(struct{ Name string }{Name: name}))

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/openssh"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
@@ -35,7 +36,9 @@ func statusForError(err error) byte {
 		return agent.StatusWrongPassphrase
 	case errors.Is(err, errAgentNotLocked):
 		return agent.StatusNotLocked
-	case errors.Is(err, ErrWeakPassphrase), errors.Is(err, ErrBadMnemonic):
+	case errors.Is(err, ErrOtherVault):
+		return agent.StatusOtherVault
+	case errors.Is(err, ErrWeakPassphrase), errors.Is(err, ErrBadMnemonic), errors.Is(err, ErrNotVault):
 		return agent.StatusBadRequest
 	default:
 		return agent.StatusInternal
@@ -129,6 +132,20 @@ func (a *VaultAgent) handleOp(contents []byte) []byte {
 		}
 		return resultFor(a.changePassphrase(cred, newPass, mnemonic))
 
+	case agent.OpWrapMasterKey:
+		defer clear(payload)
+		return a.wrapMasterKeyOp(payload)
+
+	case agent.OpUnlockWrapped:
+		defer clear(payload)
+		return a.unlockWrappedOp(payload)
+
+	case agent.OpRotateKey:
+		return a.rotateOp(payload)
+
+	case agent.OpMergeVault:
+		return resultFor(a.merge(payload))
+
 	case agent.OpSetRecovery:
 		defer clear(payload)
 		cred, mnemonic, perr := parseSetRecoveryPayload(payload)
@@ -141,6 +158,47 @@ func (a *VaultAgent) handleOp(contents []byte) []byte {
 		return agent.EncodeOpResponse(agent.StatusUnsupportedOp, nil)
 	}
 }
+
+// DescribeOp implements [agent.OpDescriber]: the key an operation is about,
+// when it is one of the vault's or is being added to it.
+func (a *VaultAgent) DescribeOp(op byte, payload []byte) (fp, comment string) {
+	switch op {
+	case agent.OpAddKey:
+		key, _, _, err := parseAddKeyOptsPayload(payload)
+		if err != nil {
+			return "", ""
+		}
+		signer, err := hw.NewSigner(key.PrivateKey)
+		if err != nil {
+			return "", ""
+		}
+		return fingerprint(signer.PublicKey()), key.Comment
+	case agent.OpSessionLoad, agent.OpSessionUnload:
+		fp = strings.TrimSpace(string(payload))
+	case agent.OpSetAutoload:
+		fp, _, _ = parseSetAutoloadPayload(payload)
+	case agent.OpSetComment:
+		fp, _, _ = parseSetCommentPayload(payload)
+	}
+	if fp == "" {
+		return "", ""
+	}
+	// Not from List, which leaves out what is not loaded. A locked vault does
+	// not say what it holds here either.
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.masterKey == nil {
+		return "", ""
+	}
+	for _, id := range a.store.AllIdentities() {
+		if id.Fingerprint == fp {
+			return fp, id.Comment
+		}
+	}
+	return "", ""
+}
+
+var _ agent.OpDescriber = (*VaultAgent)(nil)
 
 // parseSetAutoloadPayload parses the vault-set-autoload body:
 // 4-byte big-endian fingerprint length, fingerprint, 1 byte autoload flag.
@@ -223,6 +281,12 @@ func splitAddKeyOptsPayload(contents []byte) (pemData []byte, autoload bool, key
 // addedKeyFromPEM parses PEM key material into an AddedKey, carrying the
 // comment across when the blob has one.
 func addedKeyFromPEM(pemData []byte) (sshagent.AddedKey, error) {
+	if k, comment, ok, err := hw.Parse(pemData, nil); ok {
+		if err != nil {
+			return sshagent.AddedKey{}, fmt.Errorf("vault: add-key-opts: %w", err)
+		}
+		return sshagent.AddedKey{PrivateKey: k, Comment: comment}, nil
+	}
 	key, err := ssh.ParseRawPrivateKey(pemData)
 	if err != nil {
 		return sshagent.AddedKey{}, fmt.Errorf("vault: add-key-opts: parse PEM: %w", err)

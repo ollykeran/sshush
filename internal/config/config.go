@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/ollykeran/sshush/internal/platform"
@@ -49,6 +50,12 @@ type Config struct {
 	// WindowsSSHush is [agent].windows_sshush: sshush.exe as WSL sees it, for
 	// AgentType "windows". Empty means sshush.exe on PATH.
 	WindowsSSHush string
+	// WindowsTransport is [agent].windows_transport, for AgentType "windows":
+	// how connections get to Windows. "auto" when the file leaves it out.
+	WindowsTransport string
+	// HyperVPort is [agent].hyperv_port: on Windows, the Hyper-V socket port
+	// the agent also serves WSL2 on; 0 for none.
+	HyperVPort uint32
 	// PageantEmulation is [agent].pageant_emulation: on Windows the agent also
 	// answers programs that look for PuTTY's Pageant (MobaXterm, WinSCP). True
 	// when the file leaves it out.
@@ -58,7 +65,51 @@ type Config struct {
 	// expanded. The platform default when the file leaves it out; "" when the
 	// file sets it to "", which turns it off.
 	CygwinSocket string
-	Theme        ThemeSection
+	// EncryptedKeys is [agent].encrypted_keys: what the agent does at startup
+	// with a passphrase-protected file in key_paths: "prompt" (the default)
+	// records it for the front end to unlock, "deferred" lists it and asks on
+	// first use, "skip" records it but nothing prompts.
+	EncryptedKeys string
+	Theme         ThemeSection
+
+	// DefaultLifetime is [agent].default_lifetime: how long a key added without
+	// a lifetime is kept; 0 for as long as the agent runs.
+	DefaultLifetime time.Duration
+
+	// Rules is [[agent.rules]]: the hosts keys are offered to.
+	Rules []KeyRule
+
+	// TrackUse is [agent].track_use: the agent keeps when each key was last
+	// used. True when the file leaves it out.
+	TrackUse bool
+
+	// Profiles is [profiles], the vaults to have the agent serve, and Profile
+	// the one this config is of, "" for [vault]'s. VaultPath is that one's;
+	// BaseVaultPath is [vault]'s own.
+	Profiles      map[string]Profile
+	Profile       string
+	BaseVaultPath string
+	// OwnAgent reports that this is the config of an agent beside the main
+	// one, which a profile named by SSHUSH_PROFILE has.
+	OwnAgent bool
+
+	// Approval is [approval]: what is asked before a key is used.
+	Approval ApprovalConfig
+
+	// Lock is [lock]: when the agent locks its vault by itself.
+	Lock LockConfig
+
+	// Hardware is [[hardware]]: the smartcards whose keys the agent offers.
+	Hardware []Hardware
+
+	// Tray is [tray]: what the tray does. The agent has no use for it.
+	Tray TrayConfig
+
+	// Path is the file this was loaded from, and Dir its directory, or "".
+	Path, Dir string
+
+	// Log is [log]: the agent's record of what it was asked.
+	Log LogConfig
 
 	ServerListenPort     int64  // From [server].listen_port.
 	ServerAuthorizedKeys string // From [server].authorized_keys.
@@ -91,7 +142,16 @@ type configDocument struct {
 	Agent  agentSection  `toml:"agent"`
 	Vault  vaultSection  `toml:"vault"`
 	Server serverSection `toml:"server"`
+	Log    *logSection   `toml:"log,omitempty"`
 	Theme  ThemeSection  `toml:"theme"`
+
+	Approval *approvalSection `toml:"approval,omitempty"`
+	Lock     *lockSection     `toml:"lock,omitempty"`
+	Tray     *traySection     `toml:"tray,omitempty"`
+
+	Profiles map[string]profileSection `toml:"profiles,omitempty"`
+
+	Hardware []hardwareSection `toml:"hardware,omitempty"`
 }
 
 type agentSection struct {
@@ -103,11 +163,26 @@ type agentSection struct {
 	SearchDirs []string `toml:"search_dirs,omitempty"`
 	// WindowsSSHush is only meaningful for type = "windows".
 	WindowsSSHush string `toml:"windows_sshush,omitempty"`
+	// WindowsTransport too. Empty means "auto".
+	WindowsTransport string `toml:"windows_transport,omitempty"`
+	// HyperVPort is a pointer so that leaving it out (the default port) and 0
+	// (off) differ.
+	HyperVPort *int64 `toml:"hyperv_port,omitempty"`
 	// PageantEmulation is a pointer so a file that leaves it out means true.
 	PageantEmulation *bool `toml:"pageant_emulation,omitempty"`
 	// CygwinSocket is a pointer so that leaving it out (the default path) and
 	// "" (off) differ.
 	CygwinSocket *string `toml:"cygwin_socket,omitempty"`
+	// EncryptedKeys is empty when left out, which means "prompt".
+	EncryptedKeys string `toml:"encrypted_keys,omitempty"`
+	// DefaultLifetime is a duration; empty or "0" is none.
+	DefaultLifetime string `toml:"default_lifetime,omitempty"`
+	// Profile is one of [profiles], or empty.
+	Profile string `toml:"profile,omitempty"`
+	// TrackUse is a pointer so a file that leaves it out means true.
+	TrackUse *bool `toml:"track_use,omitempty"`
+	// Rules must be last: what follows an array of tables is in it.
+	Rules []ruleSection `toml:"rules,omitempty"`
 }
 
 // pageantEmulation is [agent].pageant_emulation, true when the file leaves it
@@ -149,9 +224,18 @@ type configDocumentThemePreset struct {
 	Agent  agentSection  `toml:"agent"`
 	Vault  vaultSection  `toml:"vault"`
 	Server serverSection `toml:"server"`
+	Log    *logSection   `toml:"log,omitempty"`
 	Theme  struct {
 		Name string `toml:"name"`
 	} `toml:"theme"`
+
+	Approval *approvalSection `toml:"approval,omitempty"`
+	Lock     *lockSection     `toml:"lock,omitempty"`
+	Tray     *traySection     `toml:"tray,omitempty"`
+
+	Profiles map[string]profileSection `toml:"profiles,omitempty"`
+
+	Hardware []hardwareSection `toml:"hardware,omitempty"`
 }
 
 func toDocument(cfg Config) configDocument {
@@ -163,6 +247,15 @@ func toDocument(cfg Config) configDocument {
 		SearchDirs: cfg.SearchDirs,
 
 		WindowsSSHush: cfg.WindowsSSHush,
+		EncryptedKeys: encryptedKeysForFile(cfg.EncryptedKeys),
+
+		DefaultLifetime: lifetimeForFile(cfg.DefaultLifetime),
+		Rules:           rulesForFile(cfg.Rules),
+		Profile:         cfg.Profile,
+	}
+	if !cfg.TrackUse {
+		// Only false is written: left out, it is true.
+		a.TrackUse = &cfg.TrackUse
 	}
 	if !cfg.PageantEmulation {
 		// Only false is written: left out, it is true.
@@ -172,11 +265,22 @@ func toDocument(cfg Config) configDocument {
 		// Only a path other than the default, or "" for off, is written.
 		a.CygwinSocket = &cfg.CygwinSocket
 	}
+	if cfg.WindowsTransport != TransportAuto {
+		a.WindowsTransport = cfg.WindowsTransport
+	}
+	if goruntime.GOOS == "windows" && cfg.HyperVPort != DefaultHyperVPort {
+		port := int64(cfg.HyperVPort)
+		a.HyperVPort = &port
+	}
 	if a.KeyPaths == nil {
 		a.KeyPaths = []string{}
 	}
-	doc := configDocument{Agent: a, Theme: cfg.Theme}
-	if cfg.VaultPath != "" {
+	doc := configDocument{Agent: a, Log: logForFile(cfg.Log), Theme: cfg.Theme, Approval: approvalForFile(cfg.Approval), Lock: lockForFile(cfg.Lock), Tray: trayForFile(cfg.Tray),
+		Profiles: profilesForFile(cfg.Profiles), Hardware: hardwareForFile(cfg.Hardware)}
+	if cfg.Profile != "" {
+		// Its vault is not [vault]'s.
+		doc.Vault = vaultSection{VaultPath: cfg.BaseVaultPath}
+	} else if cfg.VaultPath != "" {
 		doc.Vault = vaultSection{VaultPath: cfg.VaultPath}
 	}
 	if cfg.ServerListenPort != 0 || cfg.ServerAuthorizedKeys != "" || cfg.ServerHostKey != "" || cfg.ServerShell != "" || cfg.ServerPasswordAuth ||
@@ -199,9 +303,15 @@ func (d configDocument) toPresetDocument(name string) configDocumentThemePreset 
 		Agent:  d.Agent,
 		Vault:  d.Vault,
 		Server: d.Server,
+		Log:    d.Log,
 		Theme: struct {
 			Name string `toml:"name"`
 		}{Name: name},
+		Approval: d.Approval,
+		Lock:     d.Lock,
+		Tray:     d.Tray,
+		Profiles: d.Profiles,
+		Hardware: d.Hardware,
 	}
 }
 
@@ -239,6 +349,9 @@ func LoadConfig(path string) (Config, error) {
 		return Config{}, fmt.Errorf("config: validate %s: %w", path, err)
 	}
 
+	if abs, err := filepath.Abs(path); err == nil {
+		cfg.Path, cfg.Dir = abs, filepath.Dir(abs)
+	}
 	cfg.SocketPath = utils.ExpandHomeDirectory(cfg.SocketPath)
 	if cfg.SocketPath != "" {
 		absConfigPath, err := filepath.Abs(path)
@@ -264,12 +377,23 @@ func LoadConfig(path string) (Config, error) {
 	cfg.ServerAuthorizedKeys = utils.ExpandHomeDirectory(cfg.ServerAuthorizedKeys)
 	cfg.ServerHostKey = utils.ExpandHomeDirectory(cfg.ServerHostKey)
 	cfg.ServerShell = utils.ExpandHomeDirectory(cfg.ServerShell)
+	cfg.Log.File = utils.ExpandHomeDirectory(cfg.Log.File)
+	if cfg.Log.File != "" && !filepath.IsAbs(cfg.Log.File) {
+		absConfigPath, err := filepath.Abs(path)
+		if err != nil {
+			absConfigPath = path
+		}
+		cfg.Log.File = filepath.Clean(filepath.Join(filepath.Dir(absConfigPath), cfg.Log.File))
+	}
 	cfg.ServerLogFile = utils.ExpandHomeDirectory(cfg.ServerLogFile)
 	for i, p := range cfg.KeyPaths {
 		cfg.KeyPaths[i] = utils.ExpandHomeDirectory(p)
 	}
 	cfg.SearchDirs = expandSearchDirs(cfg.SearchDirs)
 
+	if err := cfg.applyProfile(EnvProfile()); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -332,10 +456,30 @@ func documentToConfig(doc *configDocument) (Config, error) {
 			AsError()
 	}
 
+	encryptedKeys := strings.TrimSpace(doc.Agent.EncryptedKeys)
+	switch encryptedKeys {
+	case "":
+		encryptedKeys = EncryptedKeysPrompt
+	case EncryptedKeysPrompt, EncryptedKeysDeferred, EncryptedKeysSkip:
+	default:
+		return Config{}, style.NewOutput().
+			Error("[agent].encrypted_keys must be \"prompt\", \"deferred\" or \"skip\"").
+			AsError()
+	}
+
+	transport, err := windowsTransport(doc.Agent.WindowsTransport)
+	if err != nil {
+		return Config{}, err
+	}
+	hyperVPort, err := doc.Agent.hyperVPort()
+	if err != nil {
+		return Config{}, err
+	}
+
 	vaultPath := doc.Vault.VaultPath
 	switch doc.Agent.Type {
 	case AgentTypeVault:
-		if vaultPath == "" {
+		if vaultPath == "" && doc.Profiles[strings.TrimSpace(doc.Agent.Profile)].VaultPath == "" {
 			return Config{}, style.NewOutput().
 				Error("when [agent].type is \"vault\", [vault].vault_path must be set").
 				AsError()
@@ -355,7 +499,54 @@ func documentToConfig(doc *configDocument) (Config, error) {
 		// Nor here: the keys are the Windows agent's, and the daemon only relays to it.
 	}
 
+	logCfg, err := logFromFile(doc.Log)
+	if err != nil {
+		return Config{}, err
+	}
+
+	approvalCfg, err := approvalFromFile(doc.Approval)
+	if err != nil {
+		return Config{}, err
+	}
+	lockCfg, err := lockFromFile(doc.Lock)
+	if err != nil {
+		return Config{}, err
+	}
+	trayCfg, err := trayFromFile(doc.Tray)
+	if err != nil {
+		return Config{}, err
+	}
+	lifetime, err := lifetimeFromFile(doc.Agent.DefaultLifetime)
+	if err != nil {
+		return Config{}, err
+	}
+
+	rules, err := rulesFromFile(doc.Agent.Rules)
+	if err != nil {
+		return Config{}, err
+	}
+
+	profiles, err := profilesFromFile(doc.Profiles)
+	if err != nil {
+		return Config{}, err
+	}
+
+	hardware, err := hardwareFromFile(doc.Hardware)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
+		Hardware:             hardware,
+		Profiles:             profiles,
+		Profile:              strings.TrimSpace(doc.Agent.Profile),
+		TrackUse:             doc.Agent.TrackUse == nil || *doc.Agent.TrackUse,
+		Rules:                rules,
+		Approval:             approvalCfg,
+		Lock:                 lockCfg,
+		Tray:                 trayCfg,
+		DefaultLifetime:      lifetime,
+		Log:                  logCfg,
 		SocketPath:           doc.Agent.SocketPath,
 		KeyPaths:             doc.Agent.KeyPaths,
 		AgentType:            doc.Agent.Type,
@@ -363,8 +554,11 @@ func documentToConfig(doc *configDocument) (Config, error) {
 		SearchDirs:           doc.Agent.SearchDirs,
 		VaultPath:            vaultPath,
 		WindowsSSHush:        doc.Agent.WindowsSSHush,
+		WindowsTransport:     transport,
+		HyperVPort:           hyperVPort,
 		PageantEmulation:     doc.Agent.pageantEmulation(),
 		CygwinSocket:         doc.Agent.cygwinSocket(),
+		EncryptedKeys:        encryptedKeys,
 		Theme:                doc.Theme,
 		ServerListenPort:     doc.Server.ListenPort,
 		ServerAuthorizedKeys: doc.Server.AuthorizedKeys,
@@ -417,4 +611,21 @@ func decodeConfigDocument(data []byte) (configDocument, error) {
 	var doc configDocument
 	_, err := toml.Decode(string(data), &doc)
 	return doc, err
+}
+
+// Values of [agent].encrypted_keys. They match the agent package's
+// Encrypted constants, which this package cannot import.
+const (
+	EncryptedKeysPrompt   = "prompt"
+	EncryptedKeysDeferred = "deferred"
+	EncryptedKeysSkip     = "skip"
+)
+
+// encryptedKeysForFile is [agent].encrypted_keys as written to a file: left
+// out when it is the default.
+func encryptedKeysForFile(v string) string {
+	if v == EncryptedKeysPrompt {
+		return ""
+	}
+	return v
 }

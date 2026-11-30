@@ -1,9 +1,13 @@
 package vault
 
 import (
+	"encoding/pem"
 	"fmt"
+	"os"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/hw"
+	"github.com/ollykeran/sshush/internal/keys"
 )
 
 // This file is the vault's half of the agent seam: package agent owns the
@@ -111,4 +115,33 @@ func SetRecoveryOp(s *agent.Session, cred Credential, mnemonic string) error {
 	defer clear(payload)
 	_, err := s.Op(agent.OpSetRecovery, payload)
 	return err
+}
+
+// AddPrivateKeyFileWithPassphrase is [AddPrivateKeyFile] for a key file in
+// any format sshush reads, protected by a passphrase or not. An encrypted
+// file is decrypted here with passphrases from ask, and a file that is not
+// an OpenSSH key is converted to one, so the vault only ever receives the
+// plain OpenSSH key. With ask nil an encrypted file reports an error matching
+// [openssh.ErrEncryptedPrivateKey].
+func AddPrivateKeyFileWithPassphrase(s *agent.Session, path string, autoload bool, ask keys.PassphraseFunc) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("vault: read key file %s: %w", path, err)
+	}
+	defer clear(data)
+	d, err := keys.Decode(data, path, ask)
+	if err != nil {
+		return err
+	}
+	if !d.Encrypted && d.Format == keys.FormatOpenSSH {
+		return AddPrivateKeyFile(s, path, autoload)
+	}
+	block, err := hw.MarshalPrivateKey(d.Raw, d.Comment)
+	if err != nil {
+		return fmt.Errorf("vault: marshal key: %w", err)
+	}
+	defer clear(block.Bytes)
+	plain := pem.EncodeToMemory(block)
+	defer clear(plain)
+	return AddPrivateKeyPEM(s, plain, path, autoload)
 }

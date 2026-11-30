@@ -17,7 +17,7 @@ const openssh_auth_magic = "openssh-key-v1\x00"
 var ErrNotOpenSSHKey = errors.New("openssh: not an unencrypted OpenSSH private key")
 
 // ErrEncryptedPrivateKey is returned when the file is a passphrase-protected private key.
-var ErrEncryptedPrivateKey = errors.New("openssh: encrypted private key (passphrase-protected); sshush only supports unencrypted keys")
+var ErrEncryptedPrivateKey = errors.New("the private key is protected by a passphrase")
 
 // ParsedKey holds parsed OpenSSH key metadata.
 type ParsedKey struct {
@@ -106,7 +106,39 @@ func ParsePrivateKeyBlob(data []byte) (*ParsedKey, error) {
 			return nil, fmt.Errorf("openssh: parse ECDSA key: %w", err)
 		}
 		out.Comment = ec.Comment
+	case ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256:
+		_, comment, err := ParseSKFile(data, nil)
+		if err != nil {
+			return nil, fmt.Errorf("openssh: parse security key: %w", err)
+		}
+		out.Comment = comment
 	}
 
 	return out, nil
+}
+
+// PublicKeyBlob returns the public key of an OpenSSH private key file in SSH
+// wire format, and whether the private half is encrypted. The public half is
+// stored in the clear even in an encrypted file, so no passphrase is needed.
+func PublicKeyBlob(data []byte) (pub []byte, encrypted bool, err error) {
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "OPENSSH PRIVATE KEY" {
+		return nil, false, ErrNotOpenSSHKey
+	}
+	key := block.Bytes
+	if len(key) < len(openssh_auth_magic) || string(key[:len(openssh_auth_magic)]) != openssh_auth_magic {
+		return nil, false, ErrNotOpenSSHKey
+	}
+	var outer struct {
+		CipherName string
+		KdfName    string
+		KdfOpts    string
+		NumKeys    uint32
+		PublicKey  []byte
+		Rest       []byte `ssh:"rest"`
+	}
+	if err := ssh.Unmarshal(key[len(openssh_auth_magic):], &outer); err != nil || outer.NumKeys != 1 {
+		return nil, false, ErrNotOpenSSHKey
+	}
+	return outer.PublicKey, outer.CipherName != "none", nil
 }

@@ -10,6 +10,10 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/audit"
+	"github.com/ollykeran/sshush/internal/hygiene"
+	"github.com/ollykeran/sshush/internal/quickunlock"
+	"github.com/ollykeran/sshush/internal/syncdir"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/vaultops"
@@ -38,6 +42,7 @@ const (
 	idMainLoad
 	idMainAutoload
 	idMainSelftest
+	idMainDoctor
 	idMainThemeLabel
 	idMainTheme
 	idMainRefresh
@@ -50,6 +55,9 @@ const (
 	idMainPubLabel
 	idMainPub
 	idMainCopyPub
+	idMainCertLabel
+	idMainCert
+	idMainAttachCert
 	idMainFromLabel
 	idMainFrom
 	idMainRename
@@ -59,6 +67,7 @@ const (
 	idMainTabKeys
 	idMainTabVault
 	idMainTabSettings
+	idMainTabActivity
 	idMainTabLine
 	idMainCreateVault
 	idVaultTitle
@@ -87,6 +96,10 @@ const (
 	idVaultFileTitle
 	idVaultFileCaption
 	idMainOpenFrom
+	// Quick unlock, in the Security group.
+	idVaultHello
+	idVaultSignIn
+	idVaultHelloCaption
 	// The Vault page's facts take two IDs each, from here on; see
 	// vaultRowLabel. Nothing may follow this in the list.
 	idVaultRows
@@ -146,7 +159,10 @@ var buttonGlyphs = map[uint16]rune{
 	idMainRename:      0xE8AC, // Rename
 	idMainCopyFp:      0xE8C8, // Copy
 	idMainCopyPub:     0xE8C8, // Copy
+	idMainAttachCert:  0xEB95, // Certificate
 	idMainSelftest:    0xE9D9, // Diagnostic
+	idMainDoctor:      0xE95E, // Health
+	idMainAudit:       0xE9D5, // CheckList
 	idMainRefresh:     0xE72C, // Refresh
 	idVaultOpenFolder: 0xE838, // FolderOpen
 	idMainOpenFrom:    0xE838, // FolderOpen
@@ -157,6 +173,11 @@ var buttonGlyphs = map[uint16]rune{
 	idMainCreateVault: 0xE8F4, // NewFolder
 	idVaultPasswd:     0xE8D7, // Permissions: a key
 	idVaultRecovery:   0xE895, // Sync
+	idActOpenLog:      0xE8E5, // OpenFile
+	idMainLogPanel:    0xE90D, // DockRight
+	idMainInfo:        0xE946, // Info
+	idHostsRefresh:    0xE72C, // Refresh
+	idHostsRemove:     0xE74D, // Delete
 }
 
 // hasGlyph reports whether the button id shows an icon.
@@ -175,6 +196,9 @@ func agentGlyph(a MainActions) rune {
 
 // loadGlyph is the load button's icon.
 func loadGlyph(a MainActions) rune {
+	if a.UnlockKey {
+		return 0xE785 // Unlock
+	}
 	if a.Unload {
 		return 0xE898 // Upload: out of the agent
 	}
@@ -202,6 +226,9 @@ func mainTemplate() []uint16 {
 		label(idMainStateIcon, ssIcon|ssCenterImage, ""),
 		label(idMainAgent, ssEndEllipsis, ""),
 		label(idMainSource, ssPathEllipsis, ""),
+		// A screen reader names a control by the label before it, or its text.
+		{style: wsChild | ssNoPrefix, id: idMainProfileLabel, class: classStatic, text: "Profile"},
+		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idMainProfile, class: classComboBox},
 		btn(idMainLock, "&Lock vault"),
 		btn(idMainRestart, "Restart agent"),
 		btn(idMainAgentToggle, "S&top agent"),
@@ -210,14 +237,19 @@ func mainTemplate() []uint16 {
 		// tab control does not. A line runs under them.
 		{style: stop | wsGroup | bsOwnerDraw, id: idMainTabKeys, class: classButton, text: "&Keys"},
 		{style: stop | bsOwnerDraw, id: idMainTabVault, class: classButton, text: "&Vault"},
+		{style: stop | bsOwnerDraw, id: idMainTabActivity, class: classButton, text: "Activity"},
+		{style: stop | bsOwnerDraw, id: idMainTabHosts, class: classButton, text: "Known hosts"},
 		{style: stop | bsOwnerDraw, id: idMainTabSettings, class: classButton, text: "Settin&gs"},
 		label(idMainTabLine, 0, ""),
 		// The Keys page's command bar. Add ends the tabs' group.
 		{style: stop | wsGroup, id: idMainAdd, class: classButton, text: "&Add keys…"},
 		btn(idMainCreateKey, "Create ke&y…"),
+		btn(idMainAudit, auditLabel(nil)),
 		btn(idMainRefresh, "Refresh"),
-		// The list.
-		{style: stop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idMainList, className: classListView},
+		// The list, and the filter it has when it is long.
+		{style: wsChild, id: idMainFilterLabel, class: classStatic, text: "Filter"},
+		{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: idMainFilter, class: classEdit},
+		{style: stop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idMainList, className: classListView, text: "Keys"},
 		// Details.
 		label(idMainDetailTitle, ssEndEllipsis, ""),
 		label(idMainDetailSub, ssEndEllipsis, ""),
@@ -227,6 +259,9 @@ func mainTemplate() []uint16 {
 		label(idMainPubLabel, 0, "Public key"),
 		field(idMainPub, esMultiline|esAutoVScroll),
 		btn(idMainCopyPub, "Co&py"),
+		label(idMainCertLabel, 0, "Certificate and details"),
+		field(idMainCert, esMultiline|esAutoVScroll),
+		btn(idMainAttachCert, "Attach…"),
 		label(idMainFromLabel, 0, "Added from"),
 		label(idMainFrom, ssPathEllipsis, ""),
 		btn(idMainOpenFrom, "Show in E&xplorer"),
@@ -259,6 +294,9 @@ func mainTemplate() []uint16 {
 		hiddenLabel(idVaultRecoveryTitle, ssEndEllipsis, "Recovery phrase"),
 		hiddenLabel(idVaultRecoveryCaption, ssEndEllipsis, ""),
 		hiddenBtn(idVaultRecovery, "Ne&w phrase…"),
+		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idVaultHello, class: classButton, text: helloLabel},
+		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idVaultSignIn, class: classButton, text: "Unlock automatically when I sign in"},
+		hiddenLabel(idVaultHelloCaption, ssEndEllipsis, ""),
 		// Auto-lock.
 		hiddenLabel(idAutoLockTitle, ssEndEllipsis, "Auto-lock"),
 		hiddenLabel(idAutoLockCaption, ssEndEllipsis, ""),
@@ -272,11 +310,16 @@ func mainTemplate() []uint16 {
 		hiddenBtn(idVaultBackup, "&Back up…"),
 		hiddenBtn(idVaultImport, "Import…"),
 	)
+	items = append(items, activityTemplate(hiddenBtn, hiddenLabel)...)
+	items = append(items, hostsTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, settingsTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, []dlgItem{
 		// Status and footer.
 		label(idMainStatus, ssEndEllipsis, ""),
 		btn(idMainSelftest, "Run s&elftest"),
+		btn(idMainDoctor, "Doctor…"),
+		btn(idMainLogPanel, "Show log"),
+		btn(idMainInfo, "Info…"),
 		label(idMainVersion, ssEndEllipsis, ""),
 	}...)
 	style := uint32(wsPopup | wsCaption | wsSysMenu | wsMinimizeBox | wsMaximizeBox | wsThickFrame | wsClipChildren |
@@ -306,16 +349,21 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		label(idSetPageantCaption, ssEndEllipsis, ""),
 		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idSetCygwin, class: classButton, text: "Also answer Git Bash (Cygwin socket)"},
 		label(idSetCygwinCaption, ssEndEllipsis, ""),
+		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idSetCards, class: classButton, text: "Show smartcard certificates"},
+		label(idSetCardsCaption, ssEndEllipsis, ""),
 		label(idSetVaultHeader, ssEndEllipsis, "Vault"),
 		label(idSetVaultTitle, ssEndEllipsis, "Vault file"),
 		edit(idSetVaultPath),
 		btn(idSetVaultBrowse, "Browse…"),
 		label(idSetVaultCaption, ssEndEllipsis, ""),
 		label(idSetTrayHeader, ssEndEllipsis, "This app"),
+		btn(idSetMore, "More settings…"),
 		// The label's mnemonic moves the focus to the drop-down after it.
 		{style: wsChild, id: idMainThemeLabel, class: classStatic, text: "T&heme"},
 		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idMainTheme, class: classComboBox},
 		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idMainStartup, class: classButton, text: "Start at sign-&in"},
+		btn(idSetWSL, "WSL…"),
+		btn(idSetWizard, "Run setup again…"),
 		label(idSetKeysHeader, ssEndEllipsis, "Key files"),
 		label(idSetKeysCaption, ssEndEllipsis, ""),
 		list(idSetKeysList),
@@ -326,6 +374,10 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		list(idSetDirsList),
 		btn(idSetDirsAdd, "Add folder…"),
 		btn(idSetDirsRemove, "Remove"),
+		label(idLogHeader, ssEndEllipsis, "Logging"),
+		label(idLogLevelLabel, ssEndEllipsis, "Record what the agent does"),
+		{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idLogLevel, class: classComboBox},
+		{style: wsChild | wsTabStop | bsAutoCheckbox, id: idLogShow, class: classButton, text: "Show the log beside this window"},
 		btn(idSetDiscard, "Discard changes"),
 		btn(idSetSave, "Save"),
 	}
@@ -368,6 +420,29 @@ type MainState struct {
 	Backend   agent.Backend
 	// Keys is what the agent serves, for an agent that is not a vault.
 	Keys []*sshagent.Key
+	// Pending is the key files such an agent could not load.
+	Pending []agent.PendingKey
+	// Policies is what must be asked before keys are used, by fingerprint;
+	// nil when the agent does not say: it is locked, or keeps none.
+	Policies map[string]agent.KeyPolicy
+	// Constraints is where keys are constrained to be used, by fingerprint.
+	Constraints map[string][]string
+	// Hosts is the hosts keys are offered to, by fingerprint.
+	Hosts map[string]agent.KeyHosts
+	// Meta is what is kept of keys, by fingerprint; nil when the agent does
+	// not say: it is locked, or keeps nothing.
+	Meta map[string]agent.KeyMeta
+	// Profiles are the config's, when there is a choice, and Profile the one
+	// the agent serves.
+	Profiles []string
+	Profile  string
+	// Synced names what syncs the vault's folder, and Conflicts are the copies
+	// of the vault there that can be merged into it.
+	Synced    string
+	Conflicts []string
+	// KeyFiles maps the fingerprints of the files in [agent].key_paths to
+	// the files, for an agent that is not a vault.
+	KeyFiles map[string]string
 	// Listed is the vault's contents, when there is a vault to list: the
 	// agent's, or with no agent the configured file. Valid when ListErr is
 	// nil, and only when Listing is set.
@@ -392,6 +467,10 @@ type MainState struct {
 	FileFound   bool
 	FileSize    int64
 	FileModTime time.Time
+	// Hello is how quick unlock stands, and HelloMethod the method that asks
+	// the user that this PC has, or "".
+	Hello       vaultops.HelloStatus
+	HelloMethod quickunlock.Method
 }
 
 // ProbeMain asks the agent what it is and what it holds, and lists the vault
@@ -400,12 +479,29 @@ type MainState struct {
 func ProbeMain(env vaultops.Env) MainState {
 	s := MainState{Managed: !env.AgentUnmanaged}
 	if snap := Probe(env.SocketPath); snap.Err == nil {
-		s.Reachable, s.Backend, s.Keys = true, snap.Backend, snap.Keys
+		s.Reachable, s.Backend, s.Keys, s.Pending = true, snap.Backend, snap.Keys, snap.Pending
+	}
+	if s.Reachable && s.Backend.SpeaksOps {
+		if session, err := agent.Open(env.SocketPath); err == nil {
+			s.Policies, _ = session.KeyPolicies()
+			s.Constraints, _ = session.KeyConstraints()
+			s.Hosts, _ = session.KeyHosts()
+			s.Meta, _ = session.KeyMeta()
+			session.Close()
+		}
+	}
+	if s.Reachable && !s.isVault() {
+		s.KeyFiles = keyFiles()
 	}
 	if env.VaultPath != "" {
 		s.ConfiguredVault = vault.ResolveToFile(utils.ExpandHomeDirectory(env.VaultPath))
 	}
+	s.probeProfiles()
 	s.ConfigIsVault = env.AgentVaultPath != ""
+	s.Hello = vaultops.Hello(env)
+	if s.isVault() {
+		s.HelloMethod, _ = vaultops.HelloMethod(env)
+	}
 	switch {
 	case s.isVault() || (!s.Reachable && s.ConfigIsVault):
 		s.Listing = true
@@ -423,6 +519,8 @@ func ProbeMain(env vaultops.Env) MainState {
 	if s.hasVault() {
 		if fi, err := os.Stat(s.Listed.VaultPath); err == nil && fi.Mode().IsRegular() {
 			s.FileFound, s.FileSize, s.FileModTime = true, fi.Size(), fi.ModTime()
+			s.Synced = syncdir.Provider(s.Listed.VaultPath)
+			s.Conflicts, _ = vaultops.Conflicts(s.Listed.VaultPath)
 		}
 	}
 	return s
@@ -481,14 +579,71 @@ func (s MainState) Rows() []vaultops.IdentityView {
 		return nil
 	}
 	rows := make([]vaultops.IdentityView, 0, len(s.Keys))
+	certs := map[string][][]byte{}
 	for _, k := range s.Keys {
+		if cert := agent.CertOf(k); cert != nil {
+			fp := agent.KeyFingerprint(cert)
+			certs[fp] = append(certs[fp], k.Blob)
+		}
+	}
+	for _, k := range agent.WithoutCertificates(s.Keys) {
 		row := vaultops.IdentityView{Comment: k.Comment, KeyType: k.Format, Loaded: vaultops.LoadYes, PublicKey: k.Blob}
 		if pub, err := ssh.ParsePublicKey(k.Blob); err == nil {
-			row.Fingerprint = ssh.FingerprintSHA256(pub)
+			row.Fingerprint = agent.KeyFingerprint(pub)
+			row.Certificates = certs[row.Fingerprint]
+			if agent.CertOf(pub) != nil { // with no key beside it
+				base := agent.BaseKey(pub)
+				row.PublicKey, row.KeyType = base.Marshal(), base.Type()
+			}
+		}
+		row.Filepath = s.KeyFiles[row.Fingerprint]
+		if p := s.pendingFor(row.Fingerprint); p != nil {
+			// Listed already (deferred), but it needs its passphrase to sign.
+			row.NeedsPassphrase, row.Filepath = true, p.Path
+		}
+		rows = append(rows, row)
+	}
+	for _, p := range s.Pending {
+		if p.Reason != agent.PendingEncrypted || p.Deferred {
+			continue
+		}
+		row := vaultops.IdentityView{Comment: p.Name(), Loaded: vaultops.LoadNo, Filepath: p.Path, NeedsPassphrase: true}
+		if p.PublicKey != nil {
+			row.PublicKey, row.Fingerprint, row.KeyType = p.PublicKey.Marshal(), p.Fingerprint(), p.PublicKey.Type()
 		}
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// pendingFor is the pending key with fingerprint fp, or nil.
+func (s MainState) pendingFor(fp string) *agent.PendingKey {
+	for i, p := range s.Pending {
+		if fp != "" && p.Fingerprint() == fp {
+			return &s.Pending[i]
+		}
+	}
+	return nil
+}
+
+// filterFrom is how many keys the list has before it can be filtered.
+const filterFrom = 8
+
+// filterRows is the rows that have every word of filter somewhere in their
+// name, type, fingerprint, file or tags.
+func filterRows(s MainState, rows []vaultops.IdentityView, filter string) []vaultops.IdentityView {
+	words := strings.Fields(strings.ToLower(filter))
+	if len(words) == 0 {
+		return rows
+	}
+	var out []vaultops.IdentityView
+	for _, id := range rows {
+		text := strings.ToLower(strings.Join(append([]string{identityName(id), keyTypeLabel(id), id.Fingerprint, id.Filepath}, s.Meta[id.Fingerprint].Tags...), "\n"))
+		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) }) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // loadRank orders rows: loaded, then unknown, then not loaded.
@@ -510,8 +665,15 @@ func Dimmed(id vaultops.IdentityView) bool { return id.Loaded != vaultops.LoadYe
 type MainActions struct {
 	Add, Remove, Load, Unload, Autoload bool
 	Rename, Copy                        bool
-	Lock, Unlock, CreateVault           bool
-	Start, Stop                         bool
+	// AttachCert gives the selected key a certificate.
+	AttachCert                bool
+	Lock, Unlock, CreateVault bool
+	// UnlockKey asks for the selected key file's passphrase and gives the
+	// agent the key: it is waiting for one.
+	UnlockKey bool
+	// ExportPPK writes the selected key's file as a PuTTY .ppk.
+	ExportPPK   bool
+	Start, Stop bool
 	// AutoloadOn is what the autoload button would set: the opposite of sel's.
 	AutoloadOn bool
 }
@@ -533,10 +695,17 @@ func mainActions(s MainState, sel *vaultops.IdentityView) MainActions {
 	}
 	// Copying a public key needs nothing from the agent.
 	a.Copy = sel != nil && len(sel.PublicKey) > 0
+	// Exporting reads the key file, which needs no agent either.
+	a.ExportPPK = sel != nil && sel.Filepath != "" && utils.LocalPath(sel.Filepath) != ""
+	if sel != nil && sel.NeedsPassphrase && s.open() && sel.Filepath != "" {
+		a.UnlockKey = true
+		return a
+	}
 	if sel == nil || !s.open() || sel.Fingerprint == "" {
 		return a
 	}
 	a.Unload = sel.Loaded == vaultops.LoadYes
+	a.AttachCert = s.Backend.SpeaksOps
 	if inVault {
 		a.Remove = true
 		a.Load = sel.Loaded == vaultops.LoadNo
@@ -640,6 +809,9 @@ func keyTypeLabel(id vaultops.IdentityView) string {
 // statusLabel says whether ssh can use the key now and, in a vault, whether
 // it will be loaded when the vault is unlocked.
 func statusLabel(id vaultops.IdentityView, inVault bool) string {
+	if id.NeedsPassphrase {
+		return "Needs passphrase"
+	}
 	var s string
 	switch id.Loaded {
 	case vaultops.LoadYes:
@@ -671,6 +843,9 @@ type DetailView struct {
 	// FromLinux is the Linux path of a key added from WSL by a client too
 	// old to record the distro, which the window looks for in each distro.
 	FromLinux string
+	// Certificate describes the key's certificates and where it is constrained
+	// to be used, a line for each thing.
+	Certificate []string
 	// Empty reports that nothing is selected, and the fields are hidden.
 	Empty bool
 }
@@ -703,6 +878,9 @@ func detailOf(s MainState, sel *vaultops.IdentityView) DetailView {
 	inVault := s.showsVault()
 	d := DetailView{Title: identityName(*sel), Fingerprint: sel.Fingerprint, PublicKey: authorizedLine(*sel)}
 	parts := []string{keyTypeLabel(*sel)}
+	if h := metaOf(s, sel).Hardware; h != nil {
+		parts = append(parts, h.String())
+	}
 	switch sel.Loaded {
 	case vaultops.LoadYes:
 		parts = append(parts, "loaded in the agent")
@@ -717,6 +895,13 @@ func detailOf(s MainState, sel *vaultops.IdentityView) DetailView {
 		}
 	}
 	d.Sub = strings.Join(parts, " · ")
+	d.Certificate = certificateLines(*sel, s.Constraints[sel.Fingerprint], time.Now())
+	if line := hostsLine(s.Hosts[sel.Fingerprint]); line != "" {
+		d.Certificate = append(d.Certificate, line)
+	}
+	for _, line := range hygiene.MetaLines(metaOf(s, sel), time.Now()) {
+		d.Certificate = append(d.Certificate, audit.Clean(line))
+	}
 	switch {
 	case sel.Filepath != "":
 		d.setSource(utils.KeySource(sel.Filepath))
@@ -729,6 +914,24 @@ func detailOf(s MainState, sel *vaultops.IdentityView) DetailView {
 		d.Fingerprint = "The key does not parse"
 	}
 	return d
+}
+
+// certificateLines describes id's certificates, and the destinations it is
+// constrained to.
+func certificateLines(id vaultops.IdentityView, destinations []string, now time.Time) []string {
+	var lines []string
+	for _, blob := range id.Certificates {
+		if cert := agent.CertOf(&sshagent.Key{Blob: blob}); cert != nil {
+			lines = append(lines, agent.CertLines(cert, now)...)
+		}
+	}
+	if len(lines) == 0 {
+		lines = []string{"None"}
+	}
+	if len(destinations) > 0 {
+		lines = append(lines, "Key only for: "+strings.Join(destinations, ", "))
+	}
+	return lines
 }
 
 // authorizedLine is id's public key as one authorized_keys line, or "".
@@ -768,7 +971,7 @@ func mainStatus(s MainState) (text string, isErr bool) {
 	case s.ListErr != nil:
 		return describeLine(s.ListErr), true
 	case s.Reachable && !s.isVault():
-		return plural(len(s.Keys), "key") + " in the agent.", false
+		return plural(len(agent.WithoutCertificates(s.Keys)), "key") + " in the agent.", false
 	case !s.Reachable && !s.showsVault():
 		if s.Managed {
 			return "The agent is not running. Start it to use your keys.", false

@@ -42,6 +42,7 @@ func TestE2E_GitBashSSHAddUsesTheAgentsKeys(t *testing.T) {
 	binDir := buildBins(t)
 	keyPath := writeE2ETestKey(t, dir, "id_ed25519", "e2e-cygwin-key")
 	configPath := writeE2EConfig(t, dir, e2eAgentAddress(t, dir), "", []string{keyPath})
+	appendToFile(t, configPath, "list_requests = true\n") // in [log], the last section
 	t.Cleanup(func() { runSSHush(t, binDir, configPath, dir, nil, "stop") })
 	stdout, stderr, code := runSSHush(t, binDir, configPath, dir, nil, "start", "--shell", "bash")
 	if code != 0 {
@@ -62,6 +63,11 @@ func TestE2E_GitBashSSHAddUsesTheAgentsKeys(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "e2e-cygwin-key") {
 		t.Fatalf("ssh-add -l: %v\n%s", err, out)
+	}
+
+	// The log says which program that was, though it came over TCP.
+	if stdout, stderr, code := runSSHush(t, binDir, configPath, dir, nil, "logs", "--via", "cygwin"); code != 0 || !strings.Contains(stdout, "ssh-add.exe") {
+		t.Errorf("logs: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
 	}
 
 	if _, stderr, code := runSSHush(t, binDir, configPath, dir, nil, "stop"); code != 0 {

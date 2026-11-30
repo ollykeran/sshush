@@ -181,6 +181,7 @@ func TestExtension_Query(t *testing.T) {
 	want := []string{
 		ExtensionQuery,
 		agent.ExtensionOp,
+		agent.ExtensionSessionBind,
 	}
 	if len(names) != len(want) {
 		t.Fatalf("query names: want %v, got %v", want, names)
@@ -197,16 +198,13 @@ func TestExtension_Query(t *testing.T) {
 }
 
 // TestVaultAgent_AddRejectsUnsupportedConstraints verifies Add fails closed on
-// confirm and extension constraints and on certificates.
+// extension constraints it does not know and on certificates that are none.
 func TestVaultAgent_AddRejectsUnsupportedConstraints(t *testing.T) {
 	va, _, _ := newUnlockedVaultAgent(t)
 
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if err := va.Add(sshagent.AddedKey{PrivateKey: priv, ConfirmBeforeUse: true}); err == nil {
-		t.Error("Add with confirm constraint: want error, got nil")
 	}
 	if err := va.Add(sshagent.AddedKey{PrivateKey: priv, ConstraintExtensions: []sshagent.ConstraintExtension{{ExtensionName: "foo@example.com"}}}); err == nil {
 		t.Error("Add with constraint extension: want error, got nil")
@@ -354,9 +352,17 @@ func TestVaultAgent_ServeAgent_OpenSSHInterop(t *testing.T) {
 		t.Error("wire Remove of missing key: want failure, got nil")
 	}
 
-	// Add with confirm constraint fails.
-	if err := client.Add(sshagent.AddedKey{PrivateKey: priv, ConfirmBeforeUse: true}); err == nil {
-		t.Error("wire Add with confirm constraint: want failure, got nil")
+	// A key added with the confirm constraint is not used where nobody can be
+	// asked, nor once it is added again without it.
+	_, confirmPriv, _ := ed25519.GenerateKey(rand.Reader)
+	confirmSigner, _ := ssh.NewSignerFromKey(confirmPriv)
+	for _, confirm := range []bool{true, false} {
+		if err := client.Add(sshagent.AddedKey{PrivateKey: confirmPriv, ConfirmBeforeUse: confirm}); err != nil {
+			t.Fatalf("wire Add with confirm %v: %v", confirm, err)
+		}
+		if _, err := client.Sign(confirmSigner.PublicKey(), []byte("data")); err == nil {
+			t.Errorf("confirm %v: signed without asking", confirm)
+		}
 	}
 
 	// Add with a lifetime constraint is accepted and the key is listed.

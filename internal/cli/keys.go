@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/style"
-	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
@@ -44,7 +44,7 @@ func AppendKeysTo(session *agent.Session, out *style.Output) error {
 		}
 	}
 	for _, key := range keys {
-		out.Add(style.Highlight(fmt.Sprintf("%-*s  %s  %s", maxTypeLen, key.Type(), ssh.FingerprintSHA256(key), key.Comment)))
+		out.Add(style.Highlight(fmt.Sprintf("%-*s  %s  %s", maxTypeLen, key.Type(), agent.KeyFingerprint(key), key.Comment)))
 	}
 	return nil
 }
@@ -72,7 +72,7 @@ func ListKeysSnapshotTo(keys []*sshagent.Key, w io.Writer) error {
 	}
 	out := style.NewOutput()
 	for _, key := range keys {
-		out.Add(style.Highlight(fmt.Sprintf("%-*s  %s  %s", maxTypeLen, key.Type(), ssh.FingerprintSHA256(key), key.Comment)))
+		out.Add(style.Highlight(fmt.Sprintf("%-*s  %s  %s", maxTypeLen, key.Type(), agent.KeyFingerprint(key), key.Comment)))
 	}
 	out.PrintTo(w)
 	return nil
@@ -84,10 +84,18 @@ type diffEntry struct {
 	keyType string
 }
 
+// id tells a key from its certificates, which have its fingerprint.
+func (e diffEntry) id() string {
+	if strings.Contains(e.keyType, "-cert-v01@") {
+		return e.fp + " cert"
+	}
+	return e.fp
+}
+
 func agentKeysToEntries(keys []*sshagent.Key) []diffEntry {
 	entries := make([]diffEntry, len(keys))
 	for i, k := range keys {
-		entries[i] = diffEntry{fp: ssh.FingerprintSHA256(k), comment: k.Comment, keyType: k.Type()}
+		entries[i] = diffEntry{fp: agent.KeyFingerprint(k), comment: k.Comment, keyType: k.Type()}
 	}
 	return entries
 }
@@ -97,11 +105,11 @@ func agentKeysToEntries(keys []*sshagent.Key) []diffEntry {
 func printKeysDiff(before, after []diffEntry) *style.Output {
 	beforeByFP := make(map[string]diffEntry, len(before))
 	for _, e := range before {
-		beforeByFP[e.fp] = e
+		beforeByFP[e.id()] = e
 	}
 	afterByFP := make(map[string]diffEntry, len(after))
 	for _, e := range after {
-		afterByFP[e.fp] = e
+		afterByFP[e.id()] = e
 	}
 
 	maxTypeLen := 0
@@ -118,17 +126,17 @@ func printKeysDiff(before, after []diffEntry) *style.Output {
 	fmtStr := "%-*s  %s  %s"
 
 	var added, removed, unchanged []string
-	for fp, e := range afterByFP {
-		line := fmt.Sprintf(fmtStr, maxTypeLen, e.keyType, fp, e.comment)
-		if _, exists := beforeByFP[fp]; !exists {
+	for id, e := range afterByFP {
+		line := fmt.Sprintf(fmtStr, maxTypeLen, e.keyType, e.fp, e.comment)
+		if _, exists := beforeByFP[id]; !exists {
 			added = append(added, style.Success("+ "+line))
 		} else {
 			unchanged = append(unchanged, style.Highlight("= "+line))
 		}
 	}
-	for fp, e := range beforeByFP {
-		if _, exists := afterByFP[fp]; !exists {
-			line := fmt.Sprintf(fmtStr, maxTypeLen, e.keyType, fp, e.comment)
+	for id, e := range beforeByFP {
+		if _, exists := afterByFP[id]; !exists {
+			line := fmt.Sprintf(fmtStr, maxTypeLen, e.keyType, e.fp, e.comment)
 			removed = append(removed, style.Err("- "+line))
 		}
 	}
@@ -138,12 +146,12 @@ func printKeysDiff(before, after []diffEntry) *style.Output {
 		out.Success("* sshushd no changes")
 	}
 	for _, e := range after {
-		if _, existed := beforeByFP[e.fp]; !existed {
+		if _, existed := beforeByFP[e.id()]; !existed {
 			out.Success("* sshushd key added: " + e.comment)
 		}
 	}
 	for _, e := range before {
-		if _, exists := afterByFP[e.fp]; !exists {
+		if _, exists := afterByFP[e.id()]; !exists {
 			out.Success("* sshushd key removed: " + e.comment)
 		}
 	}

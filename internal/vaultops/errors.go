@@ -56,6 +56,18 @@ const (
 	CodeNotAVault
 	// CodeWeakPassphrase means a new passphrase does not meet the policy.
 	CodeWeakPassphrase
+	// CodeHelloOff means quick unlock is not turned on.
+	CodeHelloOff
+	// CodeHelloUnavailable means this device cannot do quick unlock now.
+	CodeHelloUnavailable
+	// CodeHelloStale means quick unlock was set up for the vault as it was.
+	CodeHelloStale
+	// CodeHelloFailed means the user did not, or could not, be made sure of.
+	CodeHelloFailed
+	// CodeOtherVault means a vault to merge is under another passphrase.
+	CodeOtherVault
+	// CodeBadRotation means a key cannot be replaced as was asked.
+	CodeBadRotation
 )
 
 // OpError is a vault operation failure phrased once, for both front ends. Msg
@@ -147,6 +159,13 @@ func describe(err error, verb, selector string) error {
 		return &OpError{Code: CodeWrongPassphrase, Msg: "unlock failed: wrong passphrase", Err: err}
 	case errors.Is(err, agent.ErrNotLocked):
 		return &OpError{Code: CodeNotLocked, Msg: "vault is already unlocked", Err: err}
+	case errors.Is(err, agent.ErrOtherVault):
+		return &OpError{
+			Code: CodeOtherVault,
+			Msg:  "the vault file is under another passphrase now, so it was not written",
+			Hint: "The passphrase was changed on another PC. Lock the vault, and unlock it with the new one.",
+			Err:  err,
+		}
 	case errors.Is(err, agent.ErrOpUnsupported):
 		// The agent does not implement sshush-op at all.
 		return gateError(verb, agent.Backend{}, err)

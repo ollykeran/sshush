@@ -1,6 +1,7 @@
 package pageant
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -14,6 +15,7 @@ import (
 var (
 	user32                       = windows.NewLazySystemDLL("user32.dll")
 	procFindWindowW              = user32.NewProc("FindWindowW")
+	procPostMessageW             = user32.NewProc("PostMessageW")
 	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
 )
 
@@ -27,28 +29,54 @@ var windowExists = func() bool {
 // OwnerPID returns the process that has the Pageant window, if any process
 // does.
 func OwnerPID() (uint32, bool) {
-	class, err := windows.UTF16PtrFromString("Pageant")
-	if err != nil {
-		return 0, false
-	}
-	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(class)), 0)
-	if hwnd == 0 {
-		return 0, false
-	}
-	var pid uint32
-	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	_, pid := window()
 	return pid, pid != 0
 }
 
-// Serve makes this process answer as Pageant with ext, for as long as the
+// Close asks the program that has the Pageant window to close it, which ends
+// Pageant itself.
+func Close() error {
+	hwnd, pid := window()
+	if pid == 0 {
+		return nil
+	}
+	const wmClose = 0x0010
+	if r, _, err := procPostMessageW.Call(hwnd, wmClose, 0, 0); r == 0 {
+		return fmt.Errorf("pageant: close the window: %w", err)
+	}
+	for deadline := time.Now().Add(windowWait); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, now := window(); now != pid {
+			return nil
+		}
+	}
+	return errors.New("pageant: the program did not close")
+}
+
+// window is the Pageant window and the process that has it, or zeros.
+func window() (hwnd uintptr, pid uint32) {
+	class, err := windows.UTF16PtrFromString("Pageant")
+	if err != nil {
+		return 0, 0
+	}
+	hwnd, _, _ = procFindWindowW.Call(uintptr(unsafe.Pointer(class)), 0)
+	if hwnd == 0 {
+		return 0, 0
+	}
+	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	return hwnd, pid
+}
+
+// Serve makes this process answer as Pageant, for as long as the
 // process lives: the window cannot be taken down again, which is fine for the
 // daemon, whose restart is a new process. It says on w when another program
 // already answers as Pageant, and leaves that program be.
 //
-// Only the window is served, not Pageant's named pipe: every Pageant client
-// falls back to the window, and the library's pipe takes requests of any size
-// from anyone.
-func Serve(ext sshagent.Agent, w io.Writer) Status {
+// Each request is answered by what agentFor returns for the process that sent
+// it, 0 when that cannot be told.
+//
+// Only the window is served here. The pipe PuTTY 0.75 and later try first is
+// [ServePipe]'s: the library's is open to anyone.
+func Serve(agentFor func(pid uint32) sshagent.Agent, w io.Writer) Status {
 	if windowExists() {
 		fmt.Fprintln(w, "sshushd: another program already answers as Pageant; leaving PuTTY-family programs to it")
 		return Taken
@@ -57,7 +85,7 @@ func Serve(ext sshagent.Agent, w io.Writer) Status {
 	p := winpageant.NewWithOptions(
 		winpageant.WithPageantPipe(false),
 		winpageant.WithPageantRequestHandler(func(_ *winpageant.Pageant, req []byte) ([]byte, error) {
-			return Exchange(ext, req), nil
+			return Exchange(agentFor(senderPID), req), nil
 		}),
 	)
 	go p.Run()
@@ -66,8 +94,9 @@ func Serve(ext sshagent.Agent, w io.Writer) Status {
 	// as it hears the agent is up.
 	me := windows.GetCurrentProcessId()
 	for deadline := time.Now().Add(windowWait); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if pid, ok := OwnerPID(); ok {
+		if hwnd, pid := window(); pid != 0 {
 			if pid == me {
+				watchSenders(hwnd)
 				return Serving
 			}
 			fmt.Fprintln(w, "sshushd: another program took the Pageant window first; leaving PuTTY-family programs to it")

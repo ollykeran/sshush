@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ollykeran/sshush/internal/agent"
-	"github.com/ollykeran/sshush/internal/openssh"
+	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/style"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/spf13/cobra"
@@ -50,15 +50,15 @@ func runRemove(cmd *cobra.Command, args []string) error {
 	wantFP := make(map[string]bool)
 	for _, arg := range args {
 		keyPath := utils.ExpandHomeDirectory(arg)
-		if pubKey, _, _, err := agent.ParseKeyFromPath(keyPath); err == nil {
-			wantFP[ssh.FingerprintSHA256(pubKey)] = true
+		if info, err := keys.ReadPublic(keyPath); err == nil {
+			wantFP[ssh.FingerprintSHA256(info.PublicKey)] = true
 			continue
-		} else if errors.Is(err, openssh.ErrEncryptedPrivateKey) {
+		} else if errors.Is(err, keys.ErrNoPublicKey) {
 			return style.NewOutput().Error(err.Error()).AsError()
 		}
 		matched := false
 		for _, key := range before {
-			fp := ssh.FingerprintSHA256(key)
+			fp := agent.KeyFingerprint(key)
 			if key.Comment == arg || fp == arg {
 				wantFP[fp] = true
 				matched = true
@@ -69,8 +69,9 @@ func runRemove(cmd *cobra.Command, args []string) error {
 		}
 	}
 	for _, key := range before {
-		if wantFP[ssh.FingerprintSHA256(key)] {
-			if _, err := session.RemoveByFingerprint(ssh.FingerprintSHA256(key)); err != nil {
+		if fp := agent.KeyFingerprint(key); wantFP[fp] {
+			delete(wantFP, fp) // its certificates go with it
+			if _, err := session.RemoveByFingerprint(fp); err != nil {
 				return style.NewOutput().Error(fmt.Sprintf("remove %s: %v", key.Comment, err)).AsError()
 			}
 		}

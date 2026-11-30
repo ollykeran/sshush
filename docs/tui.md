@@ -14,12 +14,18 @@ flowchart TD
   Create[CreateScreen]
   Edit[EditScreen]
   Export[ExportScreen]
+  Activity[ActivityScreen]
+  Doctor[DoctorScreen]
+  Info[InfoScreen]
   Vault["VaultScreen (when the agent is a vault)"]
   Skeleton --> Page
   Page --> Agent
   Page --> Create
   Page --> Edit
   Page --> Export
+  Page --> Activity
+  Page --> Doctor
+  Page --> Info
   Skeleton -.-> Vault
 ```
 
@@ -31,6 +37,9 @@ Skeleton (chrome only)
 ├── CreateScreen  (page id "create")
 ├── EditScreen    (page id "edit")
 ├── ExportScreen  (page id "export")
+├── ActivityScreen (page id "activity")
+├── DoctorScreen  (page id "doctor")
+├── InfoScreen    (page id "info")
 └── VaultScreen   (page id "vault"; registered when [agent].type = "vault", or once the running agent reports a vault)
 ```
 
@@ -101,7 +110,8 @@ Messages flow from tea.Cmd functions to Update. Custom message types carry async
 
 | Message | Source Cmd | Purpose |
 |---------|------------|---------|
-| agentKeysMsg | fetchAgentKeysCmd | Keys loaded from socket (or error) |
+| agentKeysMsg | fetchAgentKeysCmd | Keys loaded from socket (or error), and in keys mode the key files the agent could not load (`OpPendingKeys`), shown under Loaded Keys |
+| keyNeedsPassphraseMsg | addKeyToAgentCmd, addKeyWithPassphraseCmd, `u` | Ask for a key file's passphrase in the passphrase modal (again, after a wrong one); `u` asks for the first key waiting unless the agent is locked |
 | agentStatusMsg | start/stop/reload/add/remove cmds | Status text for banner |
 | agentDaemonStateMsg | checkDaemonCmd | Daemon running/stopped |
 | foundKeysMsg | discoverKeysCmd | Key paths found in `~/.ssh`, the cwd and `[agent].search_dirs` (at Init, and on `f` / the re-scan control) |
@@ -109,6 +119,10 @@ Messages flow from tea.Cmd functions to Update. Custom message types carry async
 | agentUnlockResultMsg | unlockAgentCmd | Unlock result |
 | ButtonFlashDoneMsg | ButtonFlashCmd | Button flash animation done |
 | commentOverlaySavedMsg | saveCommentOverlayCmd | Comment edit save result (see below) |
+
+**Key menu** (`key_menu.go`): pressing `m` on a selected key opens a menu of what can be done
+with it elsewhere. Each item runs the sshush command that does it with the terminal to itself
+(`tea.Exec`), as it may ask anything.
 
 **Comment overlay**: pressing `e` on a selected key in the loaded-keys table opens a
 small comment-edit overlay. Saving resolves the key's source file from the agent's
@@ -147,7 +161,9 @@ key in the agent. See `internal/tui/comment_overlay.go`.
 | vaultInitResultMsg | initVaultCmd | Result of vault initialization; carries the recovery mnemonic and recovery.txt path when recovery was generated |
 | ButtonFlashDoneMsg | ButtonFlashCmd | Button flash animation done |
 
-VaultScreen does not poll vault lock state itself: it reads `Skeleton.vaultMode` / `vaultLocked` / `vaultKnown`, which AgentScreen keeps current via its own `checkVaultStateCmd` poll (these fields are shared Skeleton state, updated regardless of which tab is active). Vault-specific messages route only to the active tab (the default Skeleton fallthrough), unlike the Agent screen's messages, which are hard-routed to page 0 regardless of active tab.
+Under the table are the selected key's details; **T**, **N** and **E** edit its tags, notes and expiry reminder, and **B** toggles notifying (`vault_meta.go`, over `editVaultMetaCmd`).
+
+VaultScreen does not poll vault lock state itself: it reads `Skeleton.vaultMode` / `vaultLocked` / `vaultKnown`, which AgentScreen keeps current via its own `checkVaultStateCmd`, run whenever the agent says that something changed (`watch.Next`), or every two seconds for an agent that does not say (these fields are shared Skeleton state, updated regardless of which tab is active). Vault-specific messages route only to the active tab (the default Skeleton fallthrough), unlike the Agent screen's messages, which are hard-routed to page 0 regardless of active tab.
 
 Because of that routing, VaultScreen implements `Refresh() tea.Cmd` (returning `listVaultIdentitiesCmd`), which `Skeleton.switchTab` calls whenever a page implementing it becomes active. This re-lists identities on every switch to the Vault tab, so state changed elsewhere — e.g. the vault unlocked from the Agent tab's own lock/unlock, or a key added before this VaultScreen instance's own `Init()` had a chance to run — is picked up instead of showing whatever (possibly empty or locked-at-the-time) snapshot `Init()` captured at TUI startup.
 
@@ -158,6 +174,22 @@ Because of that routing, VaultScreen implements `Refresh() tea.Cmd` (returning `
 | NavToTabBarMsg | Move focus to tab bar |
 | tea.WindowSizeMsg | Resize handled by Skeleton and forwarded to active page |
 | tea.KeyPressMsg, tea.MouseReleaseMsg | Routed by Skeleton to active page or tab bar |
+
+### Doctor Screen
+
+`DoctorScreen` (`internal/tui/doctor.go`) runs `internal/doctor`'s checks the first time the tab is shown, and again on `c`. `enter` on a finding with a fix asks, and `y` applies it; while it asks, `HasModal` is true, so the keys are its own.
+
+### Info Screen
+
+`InfoScreen` (`internal/tui/info.go`) shows `internal/info`'s rows, asked for anew each time the tab is shown. `c` copies diagnostics for a bug report.
+
+### Activity Screen
+
+Lists what the agent was asked to do, newest first. While its tab is shown it keeps one `OpEvents` request open and asks again as each is answered. `Refresh` (called on every tab switch) starts a new generation, and answers to an earlier one are dropped. Leaving the tab ends the asking.
+
+### Approval prompt (`approval.go`)
+
+While the TUI runs it follows the agent's waiting requests, and shows the oldest over every tab. It takes all keys but ctrl+c, none for its first 700 ms, and Deny is selected when it opens.
 
 ## Component Mapping
 
@@ -193,6 +225,8 @@ VaultScreen's identity table needs 5 columns (fingerprint/loaded/autoload/commen
 | `up` / `k` | Move cursor up; at first row, return to tab bar | Move selection up; at top, return to table |
 | `down` / `j` | Move cursor down; at last row, enter Found Keys (if any) | Move selection down, to the last found key |
 | `backspace` / `delete` / `d` | Remove selected loaded key | — |
+| `m` | Key menu: deploy, GitHub and GitLab, git signing, hosts | — |
+| `e` | Edit the selected key's comment | — |
 | `f` | Search again for keys (`KeyRescan`) | Search again for keys |
 | Click row | Select row in table | Click found line adds key (unchanged) |
 
@@ -208,7 +242,7 @@ The Found Keys title names the directories the last search looked in (`foundKeys
 
 ### CreateScreen
 
-FocusRing: Type → Options (skip for ed25519) → Comment → Path → Save.
+FocusRing: Type → Options (skip for ed25519) → Comment → Path → Save. The types are ed25519, rsa and ecdsa, and those of [hardware keys](hardware-keys.md), whose options are the touch, PIN or Windows Hello that each use takes.
 
 **Path** is one field for where the private key goes (the public key gets `.pub` added), starting at `~/.ssh/id_ed25519`. `~` is expanded on Save. A Path that is empty, ends in a separator, or names an existing directory gets the key type's default file name (`id_ed25519`, `id_rsa`, `id_ecdsa`). Changing the key type swaps a default file name for the new type's and keeps the directory; a file name the user typed is left alone.
 

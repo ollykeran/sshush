@@ -48,6 +48,72 @@ const (
 	// OpSetRecovery replaces the vault's recovery phrase, given its passphrase
 	// or recovery phrase.
 	OpSetRecovery byte = 12
+	// OpPendingKeys lists the key files in [agent].key_paths a keys-mode
+	// agent could not load, and why (see [PendingKey]).
+	OpPendingKeys byte = 13
+	// OpRescanPending replaces that list, given the key_paths of a reloaded
+	// config.
+	OpRescanPending byte = 14
+	// OpEvents returns the events recorded after a sequence number, waiting
+	// for one when there are none (see [Session.Events]).
+	OpEvents byte = 15
+	// OpClientInfo says who the requests that follow really come from, on a
+	// connection a relay carries (see [AnnounceClient]).
+	OpClientInfo byte = 16
+	// OpSetLogLevel changes how much the running agent records (see
+	// [Session.SetLogLevel]).
+	OpSetLogLevel byte = 17
+	// OpApprovals returns the requests to sign that wait for the user, waiting
+	// for a change (see [Session.Approvals]), and OpApprove answers one.
+	OpApprovals byte = 18
+	OpApprove   byte = 19
+	// OpGrants lists the approvals that are remembered, and OpRevokeGrants
+	// takes one back, or all of them.
+	OpGrants       byte = 20
+	OpRevokeGrants byte = 21
+	// OpKeyPolicies lists the keys' policies and OpSetKeyPolicy sets one (see
+	// [KeyPolicy]).
+	OpKeyPolicies  byte = 22
+	OpSetKeyPolicy byte = 23
+	// OpWrapMasterKey returns the vault's master key wrapped under a key the
+	// caller gives, given its passphrase or recovery phrase, and
+	// OpUnlockWrapped unlocks the vault with what it returned.
+	OpWrapMasterKey byte = 24
+	OpUnlockWrapped byte = 25
+	// OpLockPolicy returns when the agent locks by itself, or given a
+	// [LockPolicy] changes that for as long as it runs.
+	OpLockPolicy byte = 26
+	// OpVersion returns the version of the sshushd that answers.
+	OpVersion byte = 27
+	// OpSetCertificate attaches a certificate, the whole payload, to the key
+	// it is for, replacing one from the same CA.
+	OpSetCertificate byte = 28
+	// OpPersistConstraints has a vault keep a key's destination constraints,
+	// and OpKeyConstraints lists those of all keys (see [Destinations]).
+	OpPersistConstraints byte = 29
+	OpKeyConstraints     byte = 30
+	// OpKeyHosts lists the hosts keys are offered to, and OpSetKeyHosts changes
+	// what a vault keeps of them (see [KeyHosts]).
+	OpKeyHosts    byte = 31
+	OpSetKeyHosts byte = 32
+	// OpKeyMeta lists the details kept of keys, and OpEditKeyMeta changes a
+	// key's (see [KeyMeta]).
+	OpKeyMeta     byte = 33
+	OpEditKeyMeta byte = 34
+	// OpRotateKey adds a key to a vault in place of another: with all that is
+	// set for that one, which is marked to be removed.
+	OpRotateKey byte = 35
+	// OpMergeVault merges a vault file, the whole payload, into the vault
+	// served: a conflict copy that a sync program made.
+	OpMergeVault byte = 36
+	// OpWatch returns what happened after an event's number, waiting for
+	// something to (see [Session.Watch]).
+	OpWatch byte = 37
+	// OpInfo returns what the agent says of itself (see [Info]).
+	OpInfo byte = 38
+	// OpAddHardware adds a key that is in hardware (see package hw), which the
+	// agent protocol has no message for.
+	OpAddHardware byte = 39
 )
 
 // Reasons an operation failed. Callers compare with errors.Is rather than
@@ -65,16 +131,20 @@ var (
 	ErrWrongPassphrase  = errors.New("agent: incorrect passphrase")
 	ErrNotLocked        = errors.New("agent: not locked")
 	ErrBadRequest       = errors.New("agent: malformed request")
-	ErrAgentInternal    = errors.New("agent: operation failed")
+	ErrRefused          = errors.New("agent: request refused")
+	// ErrOtherVault means the vault is not the one it was, or is asked to be
+	// merged with: it was made, or its passphrase changed, elsewhere.
+	ErrOtherVault = errors.New("agent: the vaults are under different passphrases")
+
+	// ErrNoDevice means the agent's computer has no device to use the key with.
+	ErrNoDevice = errors.New("agent: the computer the agent runs on cannot use such a key")
+
+	ErrAgentInternal = errors.New("agent: operation failed")
 )
 
 // EncodeOpRequest builds an op request body: version, op code, then payload.
 func EncodeOpRequest(op byte, payload []byte) []byte {
-	req := make([]byte, 2+len(payload))
-	req[0] = opVersion
-	req[1] = op
-	copy(req[2:], payload)
-	return req
+	return append([]byte{opVersion, op}, payload...)
 }
 
 // DecodeOpRequest parses an op request body. Agent implementations call this
@@ -92,11 +162,7 @@ func DecodeOpRequest(contents []byte) (op byte, payload []byte, err error) {
 // EncodeOpResponse builds an op response body. The response is never empty,
 // because ServeAgent treats an empty extension response as no reply at all.
 func EncodeOpResponse(status byte, data []byte) []byte {
-	resp := make([]byte, 2+len(data))
-	resp[0] = opVersion
-	resp[1] = status
-	copy(resp[2:], data)
-	return resp
+	return append([]byte{opVersion, status}, data...)
 }
 
 // OKResponse is the success response carrying no data, which is the common case.
@@ -114,6 +180,9 @@ const (
 	StatusWrongPassphrase byte = 6
 	StatusNotLocked       byte = 7
 	StatusInternal        byte = 8
+	StatusRefused         byte = 9 // not for this client to ask
+	StatusOtherVault      byte = 10
+	StatusNoDevice        byte = 11
 )
 
 // DecodeOpResponse parses an op response body, returning its data or the
@@ -151,6 +220,12 @@ func errorForStatus(status byte) error {
 		return ErrWrongPassphrase
 	case StatusNotLocked:
 		return ErrNotLocked
+	case StatusRefused:
+		return ErrRefused
+	case StatusOtherVault:
+		return ErrOtherVault
+	case StatusNoDevice:
+		return ErrNoDevice
 	default:
 		return ErrAgentInternal
 	}

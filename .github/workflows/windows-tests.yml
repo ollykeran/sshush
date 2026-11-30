@@ -19,6 +19,21 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      # Stops and disables the runner's own ssh-agent service, through doctor.
+      - run: go test ./internal/doctor -run TestServiceFix -count=1 -v
+        env:
+          SSHUSH_TEST_SSH_AGENT_SERVICE: "1"
+      # Injects keys and clicks into the approval dialog, on the displayed desktop:
+      # a click on Allow that is never taken passes every other test.
+      - run: go test ./internal/tray -run TestApprovalDialogInjected -count=1 -v
+        env:
+          SSHUSH_TEST_INPUT: "1"
+      # PuTTY's plink signs in through Pageant's pipe, which pins the pipe's
+      # name to what a real PuTTY looks for.
+      - run: choco install putty.portable -y --no-progress
+      - run: go test ./internal/pageant -run TestServePipe_plink -count=1 -v
+        env:
+          SSHUSH_TEST_PLINK: "1"
 
   # An sshush inside a WSL distro, with [agent].type = "windows", against
   # sshush.exe and sshushd.exe on the runner itself: the relay across the real
@@ -43,6 +58,7 @@ jobs:
           export GOOS=linux GOARCH=amd64 CGO_ENABLED=0
           go build -o build/linux-amd64/sshush ./cmd/sshush
           go build -o build/linux-amd64/sshushd ./cmd/sshushd
+          go build -o build/windows-amd64/sshush-wsl-relay-linux-amd64 ./cmd/sshush-wsl-relay
           go test -c -o build/linux-amd64/e2e.test ./test/e2e
       - name: Run the interop tests inside the distro
         shell: wsl-bash {0}

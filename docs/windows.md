@@ -17,13 +17,17 @@ See also: [Setup](setup.md) | [Config](config.md)
 | TUI, key creation and editing, clipboard | yes |
 | Tray (`sshush-tray.exe`): agent state, unlock, keys and vault in a window | yes |
 | One agent shared with WSL (`[agent].type = "windows"` in the distro) | yes |
+| Windows Hello unlock, auto-lock ([below](#windows-hello)) | yes |
+| Approval and the activity log ([Config](config.md#approval)) | yes |
+| Security keys, TPM and smartcards ([Hardware keys](hardware-keys.md)) | yes, and only on Windows |
+| Certificates, `ssh-add -h` ([Key files](key-files.md#certificates)) | yes |
 | SSH server (`sshush server`) | no: it refuses to start |
 
 The SSH server gives whoever signs in a shell on a pseudo-terminal, with process groups to clean up after them. Both are Unix mechanisms the server is built on, so on Windows it says it is not supported rather than half work.
 
 ## Quick start
 
-Unpack the release zip into a folder on your `PATH` (see [Installing](#installing); a Microsoft Store package is coming soon). Then in PowerShell:
+Install the [MSI](#with-the-msi) or one of [the others](#installing). Then, in a new PowerShell window:
 
 ```powershell
 sshush start --shell powershell | Invoke-Expression
@@ -39,6 +43,18 @@ if (Get-Command sshush -ErrorAction SilentlyContinue) { sshush start --shell pow
 ```
 
 If your profile already exists, sshush adds the line for you the first time it runs, in the encoding and with the line endings the file already has (Windows PowerShell saves profiles as UTF-16 when they are made with `>` or `Out-File`); a profile it cannot read as text is left alone, and the line is printed instead. It never creates a profile: PowerShell's default execution policy refuses to run profile scripts, and a profile it refuses means an error in every new window. If you do not have one yet, sshush prints the line once and leaves the rest to you.
+
+## Doctor
+
+`sshush doctor` looks for what gets in the way: Windows' ssh-agent service and the keys left in it, another program answering as Pageant or on the pipe, an `SSH_AUTH_SOCK` that points elsewhere, a Git or VS Code that runs an ssh which cannot open a pipe, `~/.ssh/config` lines that bypass the agent, too many keys, and WSL distros whose sshush is not this version. It only looks. Each check takes two seconds at most, and the exit status is 1 when one fails.
+
+- `--fix` goes through the fixes and asks before each; `--fix=ID` does one. A fix that needs an administrator has Windows ask as well.
+- `--yes` does not ask, and leaves the administrator's fixes alone.
+- `--json` is for scripts. It may hold paths and account names from your PC.
+
+Nothing it finds is sent anywhere. The checksum check downloads the published checksums, as `sshush selftest` does. Running WSL distros are asked; stopped ones are not started.
+
+Coming from another agent: [Windows' ssh-agent](migrate-from-windows-ssh-agent.md), [Pageant](migrate-from-pageant.md), [1Password](migrate-from-1password.md).
 
 ## The agent's named pipe
 
@@ -106,8 +122,9 @@ WinSCP and PuTTY need nothing more: they use Pageant whenever it is there.
 Some limits:
 - **Only one program can be Pageant at a time.** If PuTTY's own Pageant, KeeAgent, or gpg-agent with PuTTY support is already running when the agent starts, sshush leaves it alone and says so on the Settings page. Quit the other one and restart the agent to take over.
 - **Only you can use it.** Requests from another account are ignored.
-- **Requests and replies are limited to 8 KiB,** the most a PuTTY-family program has room for. That covers dozens of keys; an agent with too many keys to list in that space answers with a failure.
-- **Only the window is served,** not Pageant's newer named pipe. PuTTY 0.75 and later try the pipe first and then use the window.
+- **Through the window, requests and replies are limited to 8 KiB,** the most a PuTTY-family program has room for. That covers dozens of keys; an agent with too many keys to list in that space answers with a failure. PuTTY 0.75 and later use Pageant's named pipe instead, which the agent serves too and which has no such limit. The Settings page shows which of the two it answers on.
+
+To bring your `.ppk` files over, run `sshush import pageant` or use **Add › Import from PuTTY / Pageant…** in the tray. sshush also reads `.ppk` files directly, so they can go in `[agent].key_paths`. To move keys out of Windows' own `ssh-agent` service, use `sshush import windows-agent`. See [Key files](key-files.md#importing-from-other-agents).
 
 ## Git Bash, MSYS2 and Cygwin
 
@@ -163,12 +180,29 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 
 ## The tray
 
-`sshush-tray.exe` puts sshush in the notification area. Its icon shows whether the agent is running and, for a vault, whether it is locked; its menu names the agent and lists its keys. Clicking the icon opens the main window, which does what the TUI's Agent and Vault tabs do. Its header starts and stops the agent, and two pages sit below it.
+`sshush-tray.exe` puts sshush in the notification area. Its icon shows whether the agent is running and, for a vault, whether it is locked; its menu names the agent and lists its keys. Clicking the icon opens the main window, which does what the TUI's Agent and Vault tabs do. Its header starts and stops the agent, and where there are [profiles](hygiene.md#profiles) chooses which it serves; its pages sit below it.
+
+![The tray's Keys page](../demos/tray/keys.png)
+
+The Known hosts page searches `known_hosts` and removes hosts from it; the menu of a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
+
+The tray is told by the agent when something changes, so what is done in a terminal or in WSL shows at once. An agent that cannot tell it, such as another program's, is asked every 2 seconds, or every 10 when nothing has happened for a while.
+
+**Menu** (right-click the icon)
+
+- **Connect** opens `ssh` to a host in `~/.ssh/config` and the files it includes, leaving out patterns and `Match`. Hosts you signed in to lately come first, where the agent knows their names. PuTTY's saved sessions can be listed too. It is greyed when there are no hosts to list;
+- **Lock now** or **Unlock…**, which can also have a [hotkey](config.md#tray);
+- **Info** (also a button in the window, `sshush info` and a tab of the TUI) shows the version, where everything is, how the agent can be reached, how long it has run and how much it has signed. **Copy diagnostics** copies that and what doctor finds, with your home folder shortened to `~`, for a bug report;
+- **Update available**, where the [update check](config.md#tray) is on and found one. It opens the release's page, or runs `winget upgrade` if winget installed sshush.
 
 **Keys**
 
+- drop key files on the window to add them, and filter the list when it has more than 8 keys;
 - list the agent's keys, or the vault's, with the selected key's details beside them;
-- add a key file or create a new key;
+- add a key file, import keys from the Windows ssh-agent or from PuTTY / Pageant, or create a new key;
+- unlock a key from `key_paths` that needs its passphrase (its status reads **Needs passphrase**; **Unlock…** asks for it);
+- export a key with a file as a PuTTY `.ppk`;
+- see when a key was last used, and give it tags, notes or a date to replace it on; replace it with a new one (right-click it), and audit all of them with **Audit…** ([Looking after keys](hygiene.md));
 - remove, rename, load or unload a key, switch its autoload, and copy its fingerprint or public key.
 
 **Vault**
@@ -180,21 +214,54 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 - back the vault up to a file of your choosing (`vault-YYYYMMDD.json` in Documents, by default);
 - import a vault from another PC;
 - switch the agent between serving the vault and serving your key files;
-- choose when the tray locks the vault by itself (**Auto-lock**): when Windows locks or you switch user, when the PC goes to sleep, and after 5 minutes to an hour without keyboard or mouse input. All three are off by default, so the vault stays unlocked until you lock it. The settings are kept in the registry, under `HKCU\Software\sshush\Tray`.
+- unlock with Windows Hello, or automatically at sign-in (see [below](#windows-hello));
+- choose when the agent locks the vault by itself (**Auto-lock**): when Windows locks or you switch user, when the PC goes to sleep, and after 5 minutes to an hour without keyboard or mouse input. All three are off by default, so the vault stays unlocked until you lock it. The settings are [`[lock]`](config.md#lock) in the config, which can also limit how long the vault stays unlocked.
 
-Auto-lock is the tray's: it locks the vault only while the tray is running, and an agent you run without the tray never locks by itself.
+The agent does the locking, so it holds with the tray closed. Auto-lock settings from a version where the tray did it are moved from the registry to the config the first time the tray starts. An agent that was already running then has to be restarted, which the window says.
+
+### Windows Hello
+
+**Unlock with Windows Hello** on the Vault page, or `sshush vault hello enable`, has your face, fingerprint or PIN unlock the vault. Turning it on takes the vault's passphrase, and Windows asks you twice: to make the key, and to use it. From then on the unlock dialog offers Windows Hello first and **Use passphrase…** second, and `sshush unlock --hello` unlocks from a terminal. From WSL, with `type = "windows"`, that has Windows ask too.
+
+- On a PC where Windows Hello is not set up, a TPM key with a PIN of its own takes its place (`--tpm` chooses that anyway).
+- **Unlock automatically when I sign in** (`sshush vault hello enable --at-sign-in`) asks nothing: the agent unlocks the vault when it starts. Any program you run can use the keys while you are signed in, and any can read what unlocks the vault, as with Windows' own ssh-agent. Once locked, the vault stays locked until you unlock it or the agent restarts.
+- It is for this PC only. What it needs is in `hello.bin` beside the config, not in the vault, so a copy or backup of the vault does not carry it.
+- The passphrase and the recovery phrase always work. Resetting Windows Hello or clearing the TPM leaves you with those: turn it off and on again.
+- Changing the passphrase, or importing another vault, turns it off; the tray offers to set it up again. A new recovery phrase does not.
+
+### Hardening
+
+`sshushd` keeps other programs you run, unless they are an administrator's, from reading its memory, taking its handles or running code in it. It loads only DLLs signed by Microsoft, and none from the network, makes no code at run time, and leaves no crash dumps. The vault's master key is kept in memory that is not paged out.
+
+This is a hurdle for casual snooping and no more. An administrator gets past it, as does a program that had hold of the process before. While a key is used, parts of it are in ordinary memory, and in keys mode the keys always are. And nothing here stops a program from asking the agent to sign: that is what [approval](config.md#approval) is for.
+
+### Moving a vault
 
 **Moving a vault to another PC.** The vault is one file, and its keys stay encrypted under its passphrase wherever it goes. Back it up on the old PC, then on the new one choose **Import…** on the Vault page and pick the file. The tray checks the passphrase before changing anything. Then it stops the agent and copies the file in. If a vault was already there, it is kept beside it as `vault.json.bak-<time>`, along with its `recovery.txt`. The config is switched to vault mode if needed, and the agent is started and unlocked. The imported vault's recovery phrase is whatever it was on the old PC.
 
 **Switching modes.** **Use a vault** sets `[agent].type = "vault"` in `config.toml`, and sets `[vault].vault_path` to the default path beside it if none is configured. **Use key files instead** sets it back to `"keys"`. Either way the agent restarts. The tray edits only those lines, so the file's comments and other settings stay as they were.
 
+![The tray's Activity page](../demos/tray/activity.png)
+
+**Activity** lists what the agent was asked to do, newest first, as it happens: the program (a program in WSL with its distro), the key, the host where OpenSSH gave one, and how it went. Type in **Filter** to narrow it. **Open log file** opens the whole log (see [Config](config.md#log)). **Notify when a key is used** shows a notification such as "id_ed25519 used by git (Ubuntu · WSL)", for every key or only for those you mark: right-click a key on the Keys tab and choose **Notify when used**. It is off by default, and kept in the registry, under `HKCU\Software\sshush\Tray`; the marks are kept with the keys, by the agent.
+
+**Ask before a key is used**, on the same page, turns on approval (see [Config](config.md#approval)): a dialog above every window names the program, what started it, the key and, where OpenSSH gave one, the host. Click a button, or press its letter: Deny is selected when it opens, and nothing counts for the first moment, so what you were typing is not an answer. **Verify with Windows Hello** has Windows verify you as well. **Allowed…** lists what may use keys without asking, and revokes it. Right-click a key on the Keys tab and choose **Require approval for each use** to be asked about that one every time.
+
+**Show log**, at the foot of the window and in the tray's menu, opens a panel docked to the window's side that shows the log line by line as it is written. It follows the window when it moves; drag its edge to make it wider. **Pause** holds it still, and selecting text does too. **Level** sets how much the agent records: *Off*, *Info*, *Info + listings* or *Debug*. The Settings page has the same choice under **Logging**, and a box that shows or hides the panel. A new level is saved to `[log]` in the config and takes effect at once, without restarting the agent or locking the vault.
+
 **Settings** edits what the agent serves and where: the agent type, its pipe, whether it also answers as Pageant and on a Cygwin socket for Git Bash, the vault file, the key files and the folders searched for keys. Changes to what the agent does take effect when you press **Restart agent**.
 
-The footer runs `sshush selftest`.
+The footer runs `sshush selftest`. When it passes, the report offers the extended test (`sshush selftest --extended`): Yes starts a temporary sshush SSH server on 127.0.0.1, logs in to it with the agent's first key, and shuts it down again.
+
+**Doctor…**, beside it, runs [`sshush doctor`](#doctor) and lists what it found, with a button that applies the selected fix, after asking. The tray also runs the checks by itself, every hour and when the agent changes, leaving out those that use a key, the network or WSL. When one fails, the icon gets a red dot.
+
+The first time the window opens, it offers to **set up** sshush: where your keys are now, importing them, making sshush the agent `ssh`, Git and PuTTY use, WSL, security, and a test. Any page can be skipped, and nothing is done but by a button that says so. **Run setup again…** on the Settings page brings it back.
 
 The window follows Windows' light or dark mode. "Start at sign-in" starts the tray, without opening the window, when you sign in. Starting the tray again replaces the one already running rather than adding a second icon.
 
 The tray is a client of the agent, as the CLI is: closing it, or it crashing, leaves the agent running. It reads the same `~\.config\sshush\config.toml` and talks to the same pipe, so the tray, PowerShell and WSL all see one agent.
+
+Where the vault is in a synced folder, the Vault page says by what, and the window offers to merge the copies a sync program left ([A vault in a synced folder](hygiene.md#a-vault-in-a-synced-folder)).
 
 ## Stopping the daemon
 
@@ -204,7 +271,30 @@ The tray is a client of the agent, as the CLI is: closing it, or it crashing, le
 
 A Linux distro under WSL can run its own sshush on a Unix socket, which needs nothing from Windows. Or it can share the agent sshush runs on Windows: one daemon, one vault and one unlock for PowerShell and the distro alike.
 
-To share it, install sshush in the distro as well, the same version as on Windows, and tell it where the agent is. In the distro's `~/.config/sshush/config.toml`:
+There are two ways to share it: [have Windows set the distro up](#setting-a-distro-up-from-windows), with nothing to install in it, or install sshush in the distro as well, for its TUI and commands there.
+
+### Setting a distro up from Windows
+
+In PowerShell:
+
+```powershell
+sshush wsl list
+sshush wsl setup Ubuntu
+```
+
+or **WSL…** on the tray's Settings page, then **Set up…**. It shows what changes and asks. Then it:
+
+- puts `sshush-wsl-relay`, a small Linux program that comes with sshush on Windows, into `~/.local/bin` in the distro;
+- adds a few lines to your shell's startup file (bash, zsh, fish, or `~/.profile` for another), which start the relay and set `SSH_AUTH_SOCK`. Where there is no `sshush` they also define one that runs `sshush.exe`, so `sshush list` works in the distro;
+- with `--systemd`, adds a user unit that starts the relay before a shell has.
+
+Only your home directory in the distro is written to. `sshush wsl setup` again updates the relay after sshush on Windows was updated, and `sshush wsl remove Ubuntu` undoes it. `sshush wsl list` says how each distro that runs reaches the agent, and which version is in it; `--all` starts the others to ask them. A distro whose sshush already has an agent of its own is left alone.
+
+`~/.local/bin/sshush-wsl-relay status` in the distro says how the relay reaches Windows.
+
+### With sshush in the distro
+
+Install sshush in the distro and tell it where the agent is. In the distro's `~/.config/sshush/config.toml`:
 
 ```toml
 [agent]
@@ -230,7 +320,20 @@ From then on the distro and PowerShell are two views of the same agent:
 
 ### How it gets across
 
-A Unix socket does not reach out of WSL and a named pipe does not reach in, but a Linux process can start a Windows one and talk to it over its input and output. For each connection to `socket_path` that sends a request, the daemon in the distro runs `sshush.exe relay`, which connects that input and output to the agent's pipe as you, so the pipe's access list is satisfied without loosening it. That costs one short-lived Windows process per connection, about 70 ms on the machine this was measured on. A connection that only checks whether the socket is there, and hangs up, costs none.
+A Unix socket does not reach out of WSL and a named pipe does not reach in. There are three ways across, and by default the relay in the distro uses the first that works:
+
+| `windows_transport` | How | A connection costs |
+|---|---|---|
+| `vsock` | A Hyper-V socket from the distro to the agent. WSL2 only. | 0.6 ms |
+| `mux` | One `sshush.exe relay --mux`, started by the relay, that carries every connection to the agent's pipe. | 0.9 ms |
+| `exec` | An `sshush.exe relay` for each connection. For an sshush on Windows from before the other two. | 43 ms |
+| `auto` | The first of those that works. The default. | |
+
+The costs are the mean of 100 connections, one after another, on one machine (`TestE2E_WSL_Latency`). `auto` goes back to `vsock` by itself once it works again. The relay keeps its Hyper-V socket or `sshush.exe` for ten minutes after the last connection. A connection that only checks whether the socket is there, and hangs up, starts nothing.
+
+**The Hyper-V socket.** The agent on Windows listens on port `hyperv_port` (47122 unless set; `0` turns it off), for the virtual machine that runs your distros and for no other. That needs no administrator. Windows cannot say which program in WSL connects, so each side has to prove to the other that it knows a secret, made anew each time the agent starts. It is in `hvsock.json`, which only you can read, and the relay gets it by running `sshush.exe`, as you. So `socat` alone cannot use the socket. A program in WSL that can run `sshush.exe` could use your agent before this, and still can.
+
+**Versions** of the two sides can differ: `vsock` and `mux` have a protocol version of their own. `sshush start` in the distro, `sshush doctor` and `sshush wsl list` say so when they do, and what updates each.
 
 [Architecture](architecture.md#one-agent-for-windows-and-wsl) has this as a diagram, along with what `sshush start` does on each side.
 
@@ -249,12 +352,17 @@ If something does not work:
 
 - **"the sshush agent on Windows is not answering"**: the relay in the distro is up and the agent behind it is not. `sshush start`, in the distro or in PowerShell, starts it.
 - **"cannot find sshush.exe on PATH"**: set `windows_sshush` as above.
-- **`sshush start` says the agent is not answering through the relay, straight after starting it**: the two installs are different versions. It prints what `sshush.exe relay` said; an `sshush.exe` from before this feature does not know the command.
+- **`sshush start` says the agent is not answering through the relay, straight after starting it**: it prints what `sshush.exe relay` said; an `sshush.exe` from before this feature does not know the command.
+- **`sshush doctor` in the distro says it starts an sshush.exe for each connection**: the sshush on Windows is too old for anything faster. Update it.
 - **A vault that is locked** lists no keys in the distro either. `sshush unlock` on either side opens it for both.
 
-### Without sshush in the distro
+### Dev containers
 
-If all the distro needs is for `ssh` and `git` to find the Windows agent, two other tools do the relaying with no sshush on the Linux side: `socat` in the distro, and [npiperelay](https://github.com/jstarks/npiperelay) on the Windows side (`go install github.com/jstarks/npiperelay@latest` with `GOOS=windows`, or a release binary), somewhere WSL can run it from.
+VS Code Dev Containers forwards the `SSH_AUTH_SOCK` of the side VS Code was opened from. Opened from Windows, that is the agent's pipe. Opened from WSL (`code .` in the distro), it is the relay's socket, so set the distro up first and open VS Code from a new shell.
+
+### With other programs
+
+[Setting the distro up](#setting-a-distro-up-from-windows) needs neither of these. But if all the distro needs is for `ssh` and `git` to find the Windows agent, two other tools do the relaying with no sshush on the Linux side: `socat` in the distro, and [npiperelay](https://github.com/jstarks/npiperelay) on the Windows side (`go install github.com/jstarks/npiperelay@latest` with `GOOS=windows`, or a release binary), somewhere WSL can run it from.
 
 In your WSL shell's startup file:
 
@@ -292,21 +400,51 @@ Everything in the list above then works the same way, except that `sshush start`
 
 ## Installing
 
-### From the Microsoft Store (coming soon)
+Every install has the same programs. The Store signs what it installs. The others are not signed yet, so Windows' SmartScreen warns about those from the internet, and Smart App Control or your company may block them. Your config, keys and vault are in your profile, and uninstalling leaves them there.
 
-sshush is on its way to the Microsoft Store as **sshush agent**; this section describes it for when it is listed. The Store installs and updates it, and it runs where Windows blocks an unsigned program downloaded from the internet. It puts the tray in the Start menu, starts it at sign-in, and makes `sshush` a command in PowerShell, cmd and WSL.
+### With the MSI
+
+Download `sshush-<version>-windows-amd64.msi`, or `-arm64.msi` for Windows on ARM, from the [release](https://github.com/ollykeran/sshush/releases/latest) and open it. It installs for you alone, into `%LOCALAPPDATA%\Programs\sshush`, and needs no administrator. It adds that folder to your `PATH`, puts the tray in the Start menu, and starts the tray when you sign in, which "Start at sign-in" in the tray turns off.
+
+An upgrade stops sshush while it replaces it, and starts it again if it starts at sign-in. A vault has to be unlocked again.
+
+To install it for everyone, with Intune or SCCM, say, or to have it disable Windows' ssh-agent as well, see [packaging/msi/README.md](../packaging/msi/README.md).
+
+### With winget (coming soon)
+
+Once Microsoft's repository has it:
+
+```powershell
+winget install ollykeran.sshush
+```
+
+It installs the MSI, for you alone. `--scope machine` is for everyone on the PC.
+
+### With Scoop
+
+```powershell
+scoop install https://github.com/ollykeran/sshush/releases/latest/download/sshush.json
+```
+
+Scoop does not update a program that runs, so stop sshush first with `sshush-tray --quit`.
+
+### From the Microsoft Store
+
+sshush is in the Microsoft Store as [**sshush agent**](https://apps.microsoft.com/detail/9NP7N124991G), for x64. It can be a few days behind a release here, as each version is certified first. The Store installs and updates it, and it runs where Windows blocks an unsigned program downloaded from the internet. It puts the tray in the Start menu, starts it at sign-in, and makes `sshush` a command in PowerShell, cmd and WSL.
 
 To stop the tray starting at sign-in, untick "Start at sign-in" in it, or turn it off in Settings > Apps > Startup. Once it has been turned off in Settings, only Settings can turn it back on; the tray opens that page for you.
 
 Your config, keys and vault are kept in your profile as usual, not in the package, so uninstalling the app leaves them where they are.
 
-### From a release
+### From the zip
 
-Releases include `sshush-<version>-windows-amd64.zip`, holding `sshush.exe`, `sshushd.exe` and `sshush-tray.exe`. Unpack them into one folder and add it to your `PATH`. The release's `checksums.txt` lists the SHA-256 of the zip and of each binary in it (as `sshush-windows-amd64`, `sshushd-windows-amd64` and `sshush-tray-windows-amd64`); `sshush selftest` checks its own for you.
+Releases include `sshush-<version>-windows-amd64.zip`, and `-arm64.zip` for Windows on ARM, holding `sshush.exe`, `sshushd.exe`, `sshush-sign.exe`, `sshush-tray.exe` and the two `sshush-wsl-relay-linux-*` programs that [`sshush wsl setup`](#setting-a-distro-up-from-windows) copies into a distro. Unpack them into one folder and add it to your `PATH`. The release's `checksums.txt` lists the SHA-256 of the zips and MSIs and of each binary in them (as `sshush-windows-amd64`, `sshushd-windows-amd64`, `sshush-sign-windows-amd64` and `sshush-tray-windows-amd64`, and the same with `arm64`); `sshush selftest` checks its own for you.
 
 Run `sshush-tray.exe` for the tray; its "Start at sign-in" adds it to your user's `Run` key.
 
-If both are installed, the Store's `sshush` comes first on `PATH`, ahead of the one from the zip.
+If several are installed, the Store's `sshush` comes first on `PATH`, and the MSI's last. The tray and the agent are one each whichever they are started from, so keep one.
+
+`sshush-tray --quit` stops the tray, the agents and the WSL relays that run from its own folder, for replacing the files in it.
 
 ## Building
 
@@ -316,4 +454,4 @@ Cross-compile from any platform:
 just build windows
 ```
 
-which writes `build/windows-amd64/sshush.exe`, `sshushd.exe` and `sshush-tray.exe`; `just pkg zip-windows` zips them as a release does. The Store package is built by `scripts/msix.sh`; [packaging/msix/README.md](../packaging/msix/README.md) has how to build and try it locally.
+which writes `build/windows-amd64/sshush.exe`, `sshushd.exe`, `sshush-sign.exe`, `sshush-tray.exe` and the two WSL relays; `just build windows-arm64` does the same for ARM64, and `just pkg zip-windows` zips both as a release does. The MSI is built by `scripts/msi.sh`; see [packaging/msi/README.md](../packaging/msi/README.md). The Store package is built by `scripts/msix.sh`; [packaging/msix/README.md](../packaging/msix/README.md) has how to build and try it locally.

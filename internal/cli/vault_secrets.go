@@ -93,6 +93,9 @@ func runVaultPasswd(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return vaultError(err)
 	}
+	if res.HelloOff != "" {
+		defer style.NewOutput().Info("Quick unlock (" + res.HelloOff.String() + ") is off now, as it was of the old passphrase. Turn it on again with 'sshush vault hello enable'.").PrintErr()
+	}
 	if res.Mnemonic == "" {
 		out := style.NewOutput().Success("Passphrase changed. The vault has no recovery phrase.")
 		if res.RecoveryFile != "" {

@@ -3,8 +3,8 @@
 # actual keystrokes stay in the individual tape files.
 Set Shell "bash"
 Set FontSize 18
-Set Width 1200
-Set Height 650
+Set Width 1500
+Set Height 750
 Set Padding 20
 Set Theme "Dracula"
 Set TypingSpeed 50ms

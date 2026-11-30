@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/harden"
 	"github.com/ollykeran/sshush/internal/readypipe"
 	"github.com/ollykeran/sshush/internal/runtime"
 	"github.com/ollykeran/sshush/internal/sshushd"
@@ -54,6 +55,10 @@ func main() {
 		ready.Fail(err)
 		style.NewOutput().Error("sshushd: " + err.Error()).PrintErr()
 		os.Exit(1)
+	}
+	// Not fatal: an agent that is easier to read beats none.
+	if err := harden.Process(); err != nil {
+		fmt.Fprintf(os.Stderr, "sshushd: hardening: %v\n", err)
 	}
 	pidFilePath := runtime.PidFilePath()
 	if err := sshushd.RunDaemonOnly(cfg, pidFilePath, ready); err != nil {

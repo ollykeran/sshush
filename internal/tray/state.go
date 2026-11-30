@@ -1,7 +1,7 @@
 // Package tray is a Windows notification-area front end for sshushd. It is a
 // client like the CLI and TUI: it reaches the agent over the same socket (a
 // named pipe on Windows) through agent.Session and vaultops, never runs inside
-// the daemon, and polls rather than being told about changes.
+// the daemon. It watches the agent, and polls one that cannot be watched.
 //
 // Only the Win32 layer is Windows-specific; the mapping from what the agent
 // reports to what the tray shows, and the poller, build everywhere so they can
@@ -60,6 +60,8 @@ func (v View) Equal(o View) bool {
 type Snapshot struct {
 	Backend agent.Backend
 	Keys    []*sshagent.Key
+	// Pending is the key files a keys-mode agent could not load.
+	Pending []agent.PendingKey
 	Err     error
 }
 
@@ -112,14 +114,14 @@ func ViewOf(s Snapshot, managed bool) View {
 // when the comment is empty.
 func keyItems(keys []*sshagent.Key) []KeyItem {
 	items := make([]KeyItem, 0, len(keys))
-	for _, k := range keys {
+	for _, k := range agent.WithoutCertificates(keys) {
 		name := k.Comment
 		if name == "" {
 			name = k.Format
 		}
 		item := KeyItem{Label: name + "  unparseable key"}
 		if pub, err := ssh.ParsePublicKey(k.Blob); err == nil {
-			item.Fingerprint = ssh.FingerprintSHA256(pub)
+			item.Fingerprint = agent.KeyFingerprint(pub)
 			item.Label = name + "  " + item.Fingerprint
 		}
 		items = append(items, item)

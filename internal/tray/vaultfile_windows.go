@@ -114,7 +114,7 @@ func (w *mainWindow) importVault() {
 		if err := vaultops.UnlockPassphrase(env, pass); err != nil && vaultops.CodeOf(err) != vaultops.CodeNotLocked {
 			return opResult{err: fmt.Errorf("imported the vault, but could not unlock it: %w", err)}
 		}
-		return opResult{status: importedStatus(res)}
+		return opResult{status: importedStatus(res) + w.helloAgain(res.HelloOff, pass)}
 	})
 }
 

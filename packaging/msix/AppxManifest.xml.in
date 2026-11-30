@@ -15,6 +15,8 @@
     An extension can name its own executable, as Windows Terminal's wt.exe
     does, so the command line needs no application of its own: the Store
     refuses one hidden from Start (AppListEntry="none") without a waiver.
+    It is the one alias there can be, so git is given it to sign commits with:
+    sshush.exe does what sshush-sign.exe does when called as git calls that.
     sshushd.exe sits beside sshush.exe, where sshush looks for the daemon
     first.
 -->

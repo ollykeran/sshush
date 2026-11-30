@@ -308,6 +308,11 @@ func (c *conn) readRoster() (roster, error) {
 		}
 		switch {
 		case err == nil:
+			// An older agent keeps none to tell of.
+			meta, _ := c.session.KeyMeta()
+			for i, id := range listing.Identities {
+				listing.Identities[i].Meta = meta[id.Fingerprint]
+			}
 			r := roster{vaultPath: listing.VaultPath, initialized: true, identities: listing.Identities,
 				info: listing.Info, hasInfo: listing.HasInfo}
 			// An older agent says nothing about the vault itself. When its

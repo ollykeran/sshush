@@ -10,12 +10,13 @@ sshush for Windows ships through the Microsoft Store as an MSIX package. The Sto
 
 ## What is in the package
 
-`sshush.exe`, `sshushd.exe` and `sshush-tray.exe` side by side, in one application, `Tray`:
+`sshush.exe`, `sshushd.exe`, `sshush-sign.exe` and `sshush-tray.exe` side by side (with the Linux `sshush-wsl-relay-linux-*` that `sshush wsl setup` copies into WSL), in one application, `Tray`:
 
 | Runs | How it is reached |
 |---|---|
 | `sshush-tray.exe` | the Start menu entry, and at sign-in through the `SshushTray` StartupTask |
 | `sshush.exe` | the `sshush` app execution alias, from PowerShell, cmd and WSL |
+| `sshush-sign.exe` | nothing: a package can have one alias, so git signs with the `sshush` alias, which does the same when called with `-Y` |
 
 The alias is an extension of `Tray` naming its own executable, as Windows Terminal's `wt.exe` is. A separate application for the command line would have to be hidden from Start (`AppListEntry="none"`), and the Store refuses that without a "headless app" waiver.
 
@@ -69,6 +70,8 @@ bash scripts/msix.sh certify build/sshush-<version>-windows-amd64.msix build/wac
 It tests a copy signed with your test certificate, trusting that first if needed, and Windows asks for an administrator for the kit itself.
 
 ## Publishing to the Store
+
+The app is **sshush agent**, `9NP7N124991G`, and is published. *Once* and *The first release* below are done, and kept for reference.
 
 ### Once
 
@@ -146,5 +149,5 @@ A suffixed tag still makes a draft GitHub pre-release, so a flight build is seen
 ## Not done yet
 
 - **Logo scales.** The logos are only drawn at 100% scale. Sharper Start and taskbar icons at higher DPI need `scale-200` variants and a `resources.pri` from `makepri`.
-- **arm64.** Only an x64 package is built. An arm64 one, or an `.msixbundle` holding both, needs the arm64 binaries in the release first.
+- **arm64.** Only an x64 package is built. The release has the arm64 binaries that an arm64 one, or an `.msixbundle` holding both, would be made from.
 - **Work machines.** A Store app still installs only where the Store, or the organisation's private store or Intune, allows it. Where IT blocks the Store, ask them to deploy the package or allowlist it.

@@ -1,6 +1,10 @@
 package vaultops
 
-import "time"
+import (
+	"time"
+
+	"github.com/ollykeran/sshush/internal/agent"
+)
 
 // LoadState reports whether an identity is loaded in the running agent.
 // LoadUnknown means no agent answered, so the question has no answer.
@@ -35,6 +39,14 @@ type IdentityView struct {
 	Loaded      LoadState
 	// PublicKey is the wire-format public key, as an agent lists it.
 	PublicKey []byte
+	// NeedsPassphrase marks a key file in [agent].key_paths that a keys-mode
+	// agent could not load without its passphrase: it is waiting to be
+	// unlocked. Filepath is the file.
+	NeedsPassphrase bool
+	// Certificates are the key's, in wire format.
+	Certificates [][]byte
+	// Meta is the key's details, as far as they are known.
+	Meta agent.KeyMeta
 }
 
 // ListResult is the vault's contents plus the context needed to render them.
@@ -115,6 +127,9 @@ func List(env Env) (ListResult, error) {
 			Autoload:    id.Autoload,
 			Loaded:      LoadUnknown,
 			PublicKey:   id.PublicKey,
+
+			Certificates: id.Certificates,
+			Meta:         id.Meta,
 		}
 		if haveAgent {
 			view.Loaded = LoadNo

@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: ollykeran.sshush
+PackageVersion: @VERSION@
+PackageLocale: en-US
+Publisher: ollykeran
+PublisherUrl: https://github.com/ollykeran
+PublisherSupportUrl: https://github.com/ollykeran/sshush/issues
+PrivacyUrl: https://github.com/ollykeran/sshush/blob/master/PRIVACY.md
+PackageName: sshush
+PackageUrl: https://github.com/ollykeran/sshush
+License: GPL-3.0
+LicenseUrl: https://github.com/ollykeran/sshush/blob/master/LICENSE
+ShortDescription: SSH agent for OpenSSH, PuTTY, Git Bash and WSL, with a tray, a TUI and an optional encrypted key vault.
+Description: |-
+  sshush is an SSH agent that OpenSSH, Git, PuTTY, WinSCP, Git Bash and WSL all use at once, with one set of keys.
+  Keys can be kept in an encrypted vault that unlocks with a passphrase or Windows Hello, the agent can ask before a key is used, and a log says which program used which key.
+Moniker: sshush
+Tags:
+- agent
+- git
+- openssh
+- pageant
+- putty
+- ssh
+- ssh-agent
+- wsl
+ReleaseNotesUrl: https://github.com/ollykeran/sshush/releases/tag/v@VERSION@
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

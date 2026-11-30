@@ -1,6 +1,8 @@
 package vaultops
 
 import (
+	"github.com/ollykeran/sshush/internal/keys"
+	"github.com/ollykeran/sshush/internal/quickunlock"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 )
@@ -55,6 +57,17 @@ type Env struct {
 	// own event loop and cannot block inside a tea.Cmd — and a locked agent is
 	// then reported rather than unlocked.
 	AskPassphrase PassphraseFunc
+
+	// AskKeyPassphrase prompts for the passphrase of a key file being added
+	// (see [keys.PassphraseFunc]). Nil means an encrypted key file is
+	// refused with [CodeEncryptedKey].
+	AskKeyPassphrase keys.PassphraseFunc
+
+	// HelloFile is where quick unlock keeps what it needs; "" for nowhere.
+	HelloFile string
+
+	// Device is what quick unlock asks; nil for the one this runs on.
+	Device quickunlock.Device
 }
 
 // vaultFile returns VaultPath expanded and resolved to the vault JSON file, or

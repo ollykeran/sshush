@@ -197,7 +197,7 @@ func (s *ExportScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		rows := make([]table.Row, len(msg.keys))
 		for i, k := range msg.keys {
-			rows[i] = table.Row{k.Type(), ssh.FingerprintSHA256(k), k.Comment}
+			rows[i] = table.Row{k.Type(), agent.KeyFingerprint(k), k.Comment}
 		}
 		s.agentKeys.SetRows(rows)
 		s.showAgent = true
@@ -480,17 +480,20 @@ func (s *ExportScreen) StatusTextRaw() (string, bool) {
 
 func exportLoadKeyCmd(path string) tea.Cmd {
 	return func() tea.Msg {
-		parsed, _, signer, err := keys.LoadKeyMaterial(path)
+		// The public key is readable without the passphrase for OpenSSH and
+		// PPK files, and from the .pub beside any other.
+		info, err := keys.ReadPublic(path)
 		if err != nil {
-			if strings.Contains(err.Error(), "encrypted keys not supported") {
-				return exportKeyLoadedMsg{err: fmt.Errorf("not an unencrypted OpenSSH key")}
-			}
 			return exportKeyLoadedMsg{err: err}
+		}
+		pubLine := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(info.PublicKey)))
+		if info.Comment != "" {
+			pubLine += " " + info.Comment
 		}
 
 		return exportKeyLoadedMsg{
-			pubKeyStr:  strings.TrimSpace(keys.FormatPublicKey(signer, parsed.Comment)),
-			keyType:    parsed.KeyType,
+			pubKeyStr:  pubLine,
+			keyType:    info.PublicKey.Type(),
 			sourcePath: path,
 		}
 	}
