@@ -94,6 +94,8 @@ const (
 	lvmGetColumnWidth   = lvmFirst + 29
 	lvmSetColumnWidth   = lvmFirst + 30
 	lvmSetItemState     = lvmFirst + 43
+	lvmGetItemState     = lvmFirst + 44
+	colorGrayText       = 17
 	lvmSetExtendedStyle = lvmFirst + 54
 	lvmInsertItemW      = lvmFirst + 77
 	lvmInsertColumnW    = lvmFirst + 97
@@ -388,13 +390,13 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		case control(hwnd, idMainTabLine):
 			return tabDividerBrush()
 		case control(hwnd, idMainAgent):
-			if c, ok := toneColor(w.tone, darkNow()); ok {
-				return ctlColorText(msg, wParam, c)
+			if pair, ok := toneColors[w.tone]; ok {
+				return ctlColorText(msg, wParam, themeColor(pair, colorBtnText))
 			}
 		case control(hwnd, idMainSource), control(hwnd, idMainDetailSub), control(hwnd, idMainFpLabel),
 			control(hwnd, idMainPubLabel), control(hwnd, idMainFromLabel), control(hwnd, idMainVersion),
 			control(hwnd, idVaultSub):
-			return ctlColorText(msg, wParam, pick(secondaryText, darkNow()))
+			return ctlColorText(msg, wParam, themeColor(secondaryText, colorBtnText))
 		case control(hwnd, idMainFp), control(hwnd, idMainPub):
 			return fieldCtlColor(wParam)
 		case control(hwnd, idMainStatus):
@@ -404,10 +406,10 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			if p.Blocker {
 				return themedCtlColor(msg, wParam, true)
 			}
-			return ctlColorText(msg, wParam, pick(warnText, darkNow()))
+			return ctlColorText(msg, wParam, themeColor(warnText, colorBtnText))
 		}
 		if id, _, _ := procGetDlgCtrlID.Call(lParam); isVaultRowLabel(uint16(id)) || secondaryLabels[uint16(id)] {
-			return ctlColorText(msg, wParam, pick(secondaryText, darkNow()))
+			return ctlColorText(msg, wParam, themeColor(secondaryText, colorBtnText))
 		}
 		return themedCtlColor(msg, wParam, false)
 
@@ -437,6 +439,9 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 	case wmNotify:
 		hdr := *(**nmHdr)(unsafe.Pointer(&lParam))
+		if hdr.code == nmCustomDraw && (hdr.idFrom == idActList || hdr.idFrom == idHostsList) {
+			return w.customDraw(hwnd, lParam)
+		}
 		if hdr.idFrom != idMainList {
 			return 0
 		}
@@ -1236,23 +1241,58 @@ func (w *mainWindow) setButtonIcon(id int, glyph rune, enabled bool) {
 	if glyph == 0 {
 		return
 	}
-	list := w.ui.glyphImages(glyph, glyphColor(uint16(id), glyph, enabled, darkNow()))
+	color := glyphColor(uint16(id), glyph, enabled, darkNow())
+	if highContrast() {
+		color = sysColor(colorBtnText)
+		if !enabled {
+			color = sysColor(colorGrayText)
+		}
+	}
+	list := w.ui.glyphImages(glyph, color)
 	w.ui.setButtonGlyph(control(w.hwnd, id), list)
 }
 
-// customDraw greys the list's rows for keys the agent is not serving.
+// customDraw draws the rows of the pages' lists: it greys those for keys the
+// agent is not serving, and in dark mode marks the selected row of a list
+// without the focus, which Windows' own dark theme hardly does.
 func (w *mainWindow) customDraw(hwnd, lParam uintptr) uintptr {
 	cd := *(**nmLVCustomDraw)(unsafe.Pointer(&lParam))
-	switch cd.drawStage {
-	case cddsPrePaint:
+	if cd.drawStage == cddsPrePaint {
 		return setMsgResult(hwnd, cdrfNotifyItemDrw)
+	}
+	list := control(hwnd, int(cd.hdr.idFrom))
+	state, _, _ := procSendMessageW.Call(list, lvmGetItemState, cd.itemSpec, lvisSelected)
+	focus, _, _ := procGetFocus.Call()
+	selected := state&lvisSelected != 0
+	marked := selected && focus != list && darkNow()
+	switch cd.drawStage {
 	case cddsItemPrePaint:
-		if i := int(cd.itemSpec); i < len(w.rows) && Dimmed(w.rows[i]) {
-			cd.clrText = pick(dimText, darkNow())
-			return setMsgResult(hwnd, cdrfNewFont)
+		result := uintptr(cdrfDoDefault)
+		if i := int(cd.itemSpec); cd.hdr.idFrom == idMainList && i < len(w.rows) && Dimmed(w.rows[i]) && !selected {
+			cd.clrText = themeColor(dimText, colorGrayText)
+			result = cdrfNewFont
+		}
+		if marked {
+			fillRect(cd.hdc, cd.rc, darkSelected)
+			cd.clrText, cd.clrTextBk = darkText, darkSelected
+			cd.itemState &^= cdisSelected | cdisFocus // or the theme draws over it
+			result = cdrfNewFont | cdrfNotifyPostPnt
+		}
+		return setMsgResult(hwnd, result)
+	case cddsItemPostPaint:
+		if marked {
+			bar := cd.rc
+			bar[2] = bar[0] + int32(scale(tabBarPixels, w.ui.dpi))
+			fillRect(cd.hdc, bar, accentColor(true))
 		}
 	}
 	return setMsgResult(hwnd, cdrfDoDefault)
+}
+
+func fillRect(hdc uintptr, rc [4]int32, color colorRef) {
+	brush, _, _ := procCreateSolidBrush.Call(uintptr(color))
+	procFillRect.Call(hdc, uintptr(unsafe.Pointer(&rc)), brush)
+	procDeleteObject.Call(brush)
 }
 
 func (w *mainWindow) setStatus(text string, isErr bool) {

@@ -219,7 +219,7 @@ func approvalProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 	case wmCtlColorStatic, wmCtlColorDlg, wmCtlColorBtn:
 		if id, _, _ := procGetDlgCtrlID.Call(lParam); msg == wmCtlColorStatic && isApproveLabel(uint16(id)) {
-			return ctlColorText(msg, wParam, pick(secondaryText, darkNow()))
+			return ctlColorText(msg, wParam, themeColor(secondaryText, colorBtnText))
 		}
 		return themedCtlColor(msg, wParam, false)
 

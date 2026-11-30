@@ -65,6 +65,9 @@ func accentColor(dark bool) colorRef {
 	var argb uint32
 	var opaque int32
 	c := sysColor(colorHighlight)
+	if highContrast() {
+		return c
+	}
 	if r, _, _ := procDwmGetColor.Call(uintptr(unsafe.Pointer(&argb)), uintptr(unsafe.Pointer(&opaque))); r == 0 {
 		c = rgb(uint8(argb>>16), uint8(argb>>8), uint8(argb))
 	}
@@ -95,7 +98,7 @@ func (w *mainWindow) drawTab(lParam uintptr) bool {
 	font, _, _ := procSendMessageW.Call(di.hwndItem, wmGetFont, 0, 0)
 	old, _, _ := procSelectObject.Call(hdc, font)
 	defer procSelectObject.Call(hdc, old)
-	color := pick(secondaryText, dark)
+	color := themeColor(secondaryText, colorBtnText)
 	if selected {
 		color = sysColor(colorBtnText)
 		if dark {
@@ -134,14 +137,18 @@ var lightDivider, darkDivider uintptr
 // tabDividerBrush is the brush for the line under the tabs: Windows' own
 // divider colour for the theme.
 func tabDividerBrush() uintptr {
+	if highContrast() {
+		brush, _, _ := procGetSysColorBrush.Call(colorBtnText)
+		return brush
+	}
 	if darkNow() {
 		if darkDivider == 0 {
-			darkDivider, _, _ = procCreateSolidBrush.Call(uintptr(rgb(0x3A, 0x3A, 0x3A)))
+			darkDivider, _, _ = procCreateSolidBrush.Call(uintptr(pick(divider, true)))
 		}
 		return darkDivider
 	}
 	if lightDivider == 0 {
-		lightDivider, _, _ = procCreateSolidBrush.Call(uintptr(rgb(0xE0, 0xE0, 0xE0)))
+		lightDivider, _, _ = procCreateSolidBrush.Call(uintptr(pick(divider, false)))
 	}
 	return lightDivider
 }

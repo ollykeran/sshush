@@ -283,7 +283,11 @@ func themeChild(child, lParam uintptr) uintptr {
 		setWindowTheme(child, "Explorer")
 		procSendMessageW.Call(child, wmThemeChangedSys, 0, 0)
 	case "Edit", "ComboBox":
-		setWindowTheme(child, darkOr(dark, "DarkMode_CFD", ""))
+		name := "DarkMode_CFD"
+		if style, _, _ := procGetWindowLongPtrW.Call(child, gwlStyleIndex); style&(wsVScroll|esMultiline) == wsVScroll|esMultiline && style&esReadOnly != 0 {
+			name = "DarkMode_Explorer" // the one with a dark scroll bar
+		}
+		setWindowTheme(child, darkOr(dark, name, ""))
 	case classListView:
 		setWindowTheme(child, darkOr(dark, "DarkMode_Explorer", "Explorer"))
 		if header, _, _ := procSendMessageW.Call(child, lvmGetHeader, 0, 0); header != 0 {
@@ -304,6 +308,10 @@ func themeChild(child, lParam uintptr) uintptr {
 	}
 	return 1 // keep enumerating
 }
+
+var procGetWindowLongPtrW = user32.NewProc("GetWindowLongPtrW")
+
+const gwlStyleIndex = ^uintptr(15) // GWL_STYLE, -16
 
 const listViewSubclassID = 1
 
@@ -347,6 +355,12 @@ func setWindowTheme(hwnd uintptr, name string) {
 	procSetWindowTheme.Call(hwnd, uintptr(unsafe.Pointer(p)), 0)
 }
 
+// themeColor is the colour of a pair to draw with now; system is the index of
+// Windows' own for what is drawn, which high contrast gets.
+func themeColor(pair [2]colorRef, system uintptr) colorRef {
+	return schemeColor(pair, sysColor(system), darkNow(), highContrast())
+}
+
 func sysColor(index uintptr) colorRef {
 	c, _, _ := procGetSysColor.Call(index)
 	return colorRef(c)
@@ -357,7 +371,7 @@ func sysColor(index uintptr) colorRef {
 // draw. isErr draws the text as an error.
 func themedCtlColor(msg, hdc uintptr, isErr bool) uintptr {
 	if isErr {
-		return ctlColorText(msg, hdc, pick([2]colorRef{lightErrorText, darkErrorText}, darkNow()))
+		return ctlColorText(msg, hdc, themeColor(errorText, colorBtnText))
 	}
 	if !darkNow() {
 		return 0

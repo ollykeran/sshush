@@ -74,6 +74,12 @@ const (
 	cdrfDoDefault     = 0x00
 	cdrfNewFont       = 0x02
 	cdrfNotifyItemDrw = 0x20
+	cddsItemPostPaint = 0x00010002
+	cdrfNotifyPostPnt = 0x10
+	cdrfSkipDefault   = 0x04
+	cdisSelected      = 0x0001
+	cdisFocus         = 0x0010
+	cdisHot           = 0x0040
 )
 
 // nmLVCustomDraw is NMLVCUSTOMDRAW up to the colours, all this reads or sets.
@@ -81,12 +87,12 @@ type nmLVCustomDraw struct {
 	hdr       nmHdr
 	drawStage uint32
 	hdc       uintptr
-	_         [4]int32 // rc
+	rc        [4]int32
 	itemSpec  uintptr
-	_         uint32  // uItemState
+	itemState uint32
 	_         uintptr // lItemParam
 	clrText   colorRef
-	_         colorRef // clrTextBk
+	clrTextBk colorRef
 }
 
 type bitmapInfoHeader struct {
