@@ -312,8 +312,12 @@ func (w *mainWindow) nowWrong(id uint16) bool {
 // setCaption sets a caption that wraps, whose colour may change with it.
 func (w *mainWindow) setCaption(id uint16, text string) {
 	h := control(w.hwnd, int(id))
+	changed := windowText(h) != text
 	setText(h, text)
 	procRedrawWindow.Call(h, 0, 0, rdwInvalidate|rdwErase)
+	if changed && (w.settingsProblemAt(h) != nil || w.nowWrong(id)) {
+		announce(h) // only what is wrong: the rest is read with its setting
+	}
 }
 
 // updateCategories says in the list which category is not saved.

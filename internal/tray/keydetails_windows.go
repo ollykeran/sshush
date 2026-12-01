@@ -134,6 +134,7 @@ func (w *mainWindow) updateDraft() {
 	if windowText(h) != text {
 		setText(h, text)
 		procRedrawWindow.Call(h, 0, 0, rdwInvalidate|rdwErase) // its colour may change
+		announce(h)
 	}
 	procEnableWindow.Call(control(w.hwnd, idKeySave), boolArg(w.canSaveDraft()))
 }

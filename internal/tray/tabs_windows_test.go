@@ -126,6 +126,9 @@ func TestAccNames(t *testing.T) {
 	if n := len(activeMain.names.named); n != 4 {
 		t.Errorf("%d controls were named", n)
 	}
+	if n := len(activeMain.names.lives); n != 2+len(settingsCaptionIDs) {
+		t.Errorf("%d controls are live", n)
+	}
 	done()
 }
 

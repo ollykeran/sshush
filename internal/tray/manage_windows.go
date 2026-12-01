@@ -232,6 +232,9 @@ type mainWindow struct {
 	stale     bool
 	filling   bool // the list's rows are being replaced, by us
 	statusErr bool
+	// actionErr is set while the status line has an error of something done,
+	// rather than of the agent's state: no refresh takes it away.
+	actionErr bool
 	tone      Tone // the header's colour
 	// restartPending is set when settings the agent reads at start were
 	// saved while it ran, until it next starts.
@@ -584,7 +587,7 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return 1
 
 	case wmMainActivity:
-		w.fillActivity()
+		w.fillActivity(true)
 		w.showLevel()
 		if w.panel != nil {
 			w.panel.changed()
@@ -790,6 +793,11 @@ func (w *mainWindow) init() {
 	w.names.set(control(w.hwnd, idMainCopyPub), "Copy public key")
 	w.names.set(control(w.hwnd, idKeyCopy), "Copy public key")
 	w.names.set(control(w.hwnd, idKeyMore), "More about the key")
+	w.names.live(control(w.hwnd, idMainStatus))
+	w.names.live(control(w.hwnd, idKeyError))
+	for id := range settingsCaptionIDs {
+		w.names.live(control(w.hwnd, int(id)))
+	}
 	w.initDetails()
 	w.wizardDue = wizardDue()
 	procDragAcceptFiles.Call(w.hwnd, 1)
@@ -957,7 +965,10 @@ func (w *mainWindow) finish() {
 		return
 	}
 	text, isErr := w.status()
+	keepErr := res.background && !isErr && w.actionErr && before == w.agentLine()
 	switch {
+	case keepErr:
+		text, isErr = windowText(control(w.hwnd, idMainStatus)), true
 	case res.background && !isErr && !w.statusErr && before == w.agentLine():
 		text = windowText(control(w.hwnd, idMainStatus))
 	case res.err != nil:
@@ -966,10 +977,11 @@ func (w *mainWindow) finish() {
 		text = res.status
 	}
 	w.setStatus(text, isErr)
+	w.actionErr = keepErr || res.err != nil
 	w.updateButtons()
 	w.giveFocusBack(res.background)
-	if w.page == pageActivity && res.background && !isErr {
-		w.fillActivity() // its own status
+	if w.page == pageActivity && res.background && (!isErr || keepErr) {
+		w.fillActivity(true) // its own status
 	}
 	switch {
 	case res.report != "" && res.onYes != nil:
@@ -1274,6 +1286,7 @@ func (w *mainWindow) selectPage(page int) {
 	w.page = page
 	if !w.busy && !asked { // what came of asking stays
 		w.setStatus(w.status())
+		w.actionErr = false
 	}
 	w.checkTab()
 	w.updateButtons()
@@ -1286,7 +1299,7 @@ func (w *mainWindow) selectPage(page int) {
 		w.updateNow()
 		w.categoryShown()
 	case page == pageActivity:
-		w.fillActivity()
+		w.fillActivity(false)
 	case page == pageHosts:
 		w.loadHosts() // ssh may have added to it since
 	case page == pageVault:
@@ -1461,11 +1474,21 @@ func fillRect(hdc uintptr, rc [4]int32, color colorRef) {
 }
 
 func (w *mainWindow) setStatus(text string, isErr bool) {
-	w.statusErr = isErr
+	if w.setStatusQuietly(text, isErr) {
+		announce(control(w.hwnd, idMainStatus))
+	}
+}
+
+// setStatusQuietly is setStatus for what changes by itself and often, which a
+// screen reader should not say each time. It reports whether the text changed.
+func (w *mainWindow) setStatusQuietly(text string, isErr bool) (changed bool) {
+	w.statusErr, w.actionErr = isErr, isErr
+	changed = windowText(control(w.hwnd, idMainStatus)) != text
 	setText(control(w.hwnd, idMainStatus), text)
 	// The colour comes from WM_CTLCOLORSTATIC, so repaint even when the text
 	// stays the same.
 	procRedrawWindow.Call(control(w.hwnd, idMainStatus), 0, 0, rdwInvalidate|rdwErase)
+	return changed
 }
 
 // listKey handles the list's keyboard shortcuts. Enter arrives as idOK and

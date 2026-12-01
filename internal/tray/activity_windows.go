@@ -224,8 +224,9 @@ func (w *mainWindow) appIcon(e agent.Event) int32 {
 }
 
 // fillActivity shows the events that match the filter, keeping the list where
-// it is scrolled to.
-func (w *mainWindow) fillActivity() {
+// it is scrolled to. With background nobody asked for it: an error stays, and
+// what it counts is not announced.
+func (w *mainWindow) fillActivity(background bool) {
 	if w.page != pageActivity {
 		return
 	}
@@ -263,7 +264,11 @@ func (w *mainWindow) fillActivity() {
 	w.sizeActivityColumns()
 	procSendMessageW.Call(list, wmSetRedraw, 1, 0)
 	procRedrawWindow.Call(list, 0, 0, rdwInvalidate|rdwErase)
-	if !w.busy {
+	switch {
+	case w.busy || background && w.statusErr:
+	case background:
+		w.setStatusQuietly(status, false)
+	default:
 		w.setStatus(status, false)
 	}
 }
@@ -285,7 +290,7 @@ func (w *mainWindow) activityCommand(id, code uint16) bool {
 	}
 	switch {
 	case id == idActFilter && code == enChange:
-		w.fillActivity()
+		w.fillActivity(false)
 	case code != bnClicked:
 	case id == idActOpenLog:
 		w.openLogFile()
