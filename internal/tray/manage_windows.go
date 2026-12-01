@@ -1639,7 +1639,7 @@ func (w *mainWindow) afterCreateAside(env vaultops.Env, vaultFile string, pass [
 		}
 		return opResult{status: "Created the vault, and the agent now serves it. Add keys to it to use them."}
 	}
-	return opResult{status: "Created the vault. The agent still serves key files; switch on the Vault tab when you are ready."}
+	return opResult{status: "Created the vault. The agent still serves key files; switch on the Settings tab, under Agent, when you are ready."}
 }
 
 func (w *mainWindow) add() {

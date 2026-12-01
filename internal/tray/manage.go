@@ -910,7 +910,7 @@ func mainStatus(s MainState) (text string, isErr bool) {
 	case s.needsVault():
 		return "There is no vault yet. Create one on the Vault tab to keep your keys encrypted in a single file.", false
 	case locked && vaultops.CodeOf(s.ListErr) == vaultops.CodeVaultLocked:
-		return "The vault is locked. Unlock it on the Vault tab to see what it holds.", false
+		return "The vault is locked. Choose Unlock vault at the top to see what it holds.", false
 	case s.ListErr != nil:
 		return describeLine(s.ListErr), true
 	case s.Reachable && !s.isVault():
@@ -933,7 +933,7 @@ func mainStatus(s MainState) (text string, isErr bool) {
 	case !s.Reachable:
 		return text + ". Start the agent to use or change them.", false
 	case locked:
-		return text + ". The vault is locked: unlock it on the Vault tab to use or change them.", false
+		return text + ". The vault is locked: choose Unlock vault at the top to use or change them.", false
 	}
 	return text + ".", false
 }
