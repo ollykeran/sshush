@@ -96,6 +96,17 @@ func hostsMatching(entries []knownhosts.Entry, text string) []knownhosts.Entry {
 	return out
 }
 
+// hostsStatus says what the list shows of total entries, or why nothing.
+func hostsStatus(total, shown int) string {
+	switch {
+	case total == 0:
+		return "Nothing in known_hosts yet: ssh adds a host when you first connect to it."
+	case shown == 0:
+		return "Nothing matches the filter."
+	}
+	return fmt.Sprintf("%s in known_hosts, %d shown.", plural(total, "key"), shown)
+}
+
 // hostsQuestion warns before an entry goes.
 func hostsQuestion(e knownhosts.Entry) string {
 	what := "the host on line " + strconv.Itoa(e.Line) + ", whose name is hashed"

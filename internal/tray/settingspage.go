@@ -192,6 +192,12 @@ func settingsCaptionFor(field uint16, s config.CoreSettings, problems []FieldPro
 	if problem == nil && field == idSetCygwinCaption && s.CygwinSocket {
 		return "In Git Bash: " + cygwinLine(s)
 	}
+	if problem == nil && field == idSetKeysCaption && len(s.KeyPaths) == 0 {
+		return "None yet. Files here are loaded when the agent serves key files."
+	}
+	if problem == nil && field == idSetDirsCaption && len(s.SearchDirs) == 0 {
+		return "None: the TUI and 'sshush find' look in your .ssh folder alone."
+	}
 	if problem == nil && field == idSetPageantCaption && s.PageantEmulation {
 		if window, pipe := pageantServes(); window {
 			mark := func(on bool) string {
