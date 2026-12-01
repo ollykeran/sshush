@@ -103,6 +103,7 @@ func (w *mainWindow) updateDetails(onKeys func(uint16, bool)) {
 	check(idKeyAsk, w.state.Policies[fp].Confirm)
 	enable(idKeyAsk, here && w.state.Policies != nil && !w.busy)
 	setText(control(w.hwnd, idKeyAskCaption), askCaption(w.state.Policies, fp))
+	setText(control(w.hwnd, idKeyNotify), notifyLabel(w.t.notifyPolicy()))
 	check(idKeyNotify, here && w.t.notifyPolicy().Marked[fp])
 	enable(idKeyNotify, here && !w.busy)
 	check(idKeyAutoload, here && sel.Autoload)
@@ -119,29 +120,29 @@ func (w *mainWindow) updateDetails(onKeys func(uint16, bool)) {
 	w.updateDraft()
 }
 
-// updateDraft says what is wrong with the fields, and enables Save.
+// updateDraft says how the fields stand, and enables Save.
 func (w *mainWindow) updateDraft() {
-	_, problem := w.draft.problem()
-	text := problem
-	if text == "" && w.draft.dirty() {
-		text = "Not saved yet."
+	if field, _ := w.draft.problem(); field != w.draftShown {
+		w.draftShown = 0 // put right
 	}
-	if sel := w.selected(); text == "" && sel != nil && !keyWork(w.state, sel).Details {
-		text = "Not known now: these come from the agent."
-	}
-	w.draftErr = problem != ""
+	sel := w.selected()
+	text, kind := detailsLine(w.draft, w.draftShown, sel == nil || keyWork(w.state, sel).Details)
 	h := control(w.hwnd, idKeyError)
-	if windowText(h) != text {
+	if windowText(h) != text || w.draftLine != kind {
+		w.draftLine = kind
 		setText(h, text)
 		procRedrawWindow.Call(h, 0, 0, rdwInvalidate|rdwErase) // its colour may change
-		announce(h)
+		if kind != lineHint {
+			announce(h)
+		}
 	}
 	procEnableWindow.Call(control(w.hwnd, idKeySave), boolArg(w.canSaveDraft()))
 }
 
+// canSaveDraft reports whether Save has something to do. With a problem it
+// says so, and goes to the field.
 func (w *mainWindow) canSaveDraft() bool {
-	_, problem := w.draft.problem()
-	return w.draft.dirty() && problem == "" && w.draftHere() && !w.busy
+	return w.draft.dirty() && w.draftHere() && !w.busy
 }
 
 // draftHere reports that the key with changes is the selected one, and that
@@ -168,6 +169,10 @@ func (w *mainWindow) keyCommand(id, code uint16) bool {
 			case idKeyNotes:
 				w.draft.now.notes = fieldNotes(text)
 			}
+			w.updateDraft()
+		}
+		if field, _ := w.draft.problem(); code == enKillFocus && field == id && !w.leaving {
+			w.draftShown = field
 			w.updateDraft()
 		}
 		return true
@@ -200,6 +205,8 @@ func (w *mainWindow) keyCommand(id, code uint16) bool {
 func (w *mainWindow) saveDetails(then func()) {
 	if field, problem := w.draft.problem(); problem != "" {
 		w.setStatus("Not saved: "+problem, true)
+		w.draftShown = field
+		w.updateDraft()
 		if w.keyView != viewDetails {
 			w.keyView = viewDetails
 			w.checkKeyTab()

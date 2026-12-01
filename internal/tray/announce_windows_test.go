@@ -80,7 +80,9 @@ func TestFieldErrorIsAnnounced(t *testing.T) {
 	has := func(id int) bool { return slices.Contains(*got, d.item(id)) }
 	d.send(d.hwnd, wmNextDlgCtl, d.item(idKeyExpires), 1)
 	d.typeText(idKeyExpires, "soon")
-	if !has(idKeyError) || d.focus() != idKeyExpires {
+	*got = nil
+	d.send(d.hwnd, wmNextDlgCtl, d.item(idKeyNotes), 1)
+	if !has(idKeyError) || d.focus() != idKeyNotes {
 		t.Errorf("key: announced %v, focus on %d", has(idKeyError), d.focus())
 	}
 	d.click(idMainTabSettings)

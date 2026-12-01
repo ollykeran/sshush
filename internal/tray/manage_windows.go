@@ -250,11 +250,13 @@ type mainWindow struct {
 	page  int
 	vault VaultView
 	// The details pane's view, what its fields say, whether they are being
-	// filled, and whether something is wrong with them. asking is set while
-	// what becomes of that is being asked.
-	keyView                        int
-	draft                          detailDraft
-	fillingDraft, draftErr, asking bool
+	// filled, the field whose problem is shown, and what the line under them
+	// is. asking is set while what becomes of that is being asked.
+	keyView              int
+	draft                detailDraft
+	fillingDraft, asking bool
+	draftShown           uint16
+	draftLine            lineKind
 	// lostFocus is the control that was greyed for an operation while it had
 	// the focus.
 	lostFocus int
@@ -434,7 +436,10 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		case control(hwnd, idMainFp), control(hwnd, idMainPub), control(hwnd, idMainCert), control(hwnd, idWSLDetail):
 			return fieldCtlColor(wParam)
 		case control(hwnd, idKeyError):
-			return themedCtlColor(msg, wParam, w.draftErr)
+			if w.draftLine == lineHint {
+				return ctlColorText(msg, wParam, themeColor(secondaryText, colorBtnText))
+			}
+			return themedCtlColor(msg, wParam, w.draftLine == lineError)
 		case control(hwnd, idMainStatus):
 			return themedCtlColor(msg, wParam, w.statusErr)
 		}

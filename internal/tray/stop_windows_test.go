@@ -38,3 +38,17 @@ func TestImportAsksToReplace(t *testing.T) {
 		t.Error("with no vault, No is the default")
 	}
 }
+
+// The Notify box says when the settings make its mark mean nothing.
+func TestNotifyBoxSaysWhy(t *testing.T) {
+	t.Cleanup(func() { saveSetting(notifyPolicyValue, nil) })
+	stub(t, &osMessageBox, func(uintptr, string, uint32) int { return idNo })
+	d, _, done := openKeys(t)
+	for _, p := range []NotifyPolicy{{}, {On: true}, {On: true, MarkedOnly: true}} {
+		onWindow(d, func() { activeMain.t.setNotifyPolicy(p); activeMain.updateButtons() })
+		if got, want := d.text(idKeyNotify), notifyLabel(p); got != want {
+			t.Errorf("%+v: says %q, want %q", p, got, want)
+		}
+	}
+	done()
+}

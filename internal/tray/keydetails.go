@@ -140,14 +140,55 @@ func (d detailDraft) dirty() bool {
 func (d detailDraft) problem() (field uint16, text string) {
 	e := d.edit()
 	for _, f := range []struct {
-		id uint16
-		e  agent.KeyMetaEdit
-	}{{idKeyTags, agent.KeyMetaEdit{Tags: e.Tags}}, {idKeyExpires, agent.KeyMetaEdit{ExpiresOn: e.ExpiresOn}}, {idKeyNotes, agent.KeyMetaEdit{Notes: e.Notes}}} {
+		id   uint16
+		name string // for those the line is not under
+		e    agent.KeyMetaEdit
+	}{{idKeyTags, "Tags: ", agent.KeyMetaEdit{Tags: e.Tags}}, {idKeyExpires, "", agent.KeyMetaEdit{ExpiresOn: e.ExpiresOn}}, {idKeyNotes, "Notes: ", agent.KeyMetaEdit{Notes: e.Notes}}} {
 		if err := f.e.Check(); err != nil {
-			return f.id, upperFirstRune(err.Error()) + "."
+			return f.id, f.name + upperFirstRune(err.Error()) + "."
 		}
 	}
 	return 0, ""
+}
+
+// detailsLine is what the line under the fields says, as what. shown is the
+// field whose problem is shown: one being typed in is not wrong yet. known
+// says that the agent tells what is kept of the key.
+func detailsLine(d detailDraft, shown uint16, known bool) (text string, kind lineKind) {
+	field, problem := d.problem()
+	switch {
+	case problem != "" && field == shown:
+		return problem, lineError
+	case d.dirty():
+		return "Not saved yet.", lineText
+	case !known:
+		return "Not known now: these come from the agent.", lineText
+	}
+	return expiresHint, lineHint
+}
+
+// expiresHint says what the date is for, and how it is written.
+const expiresHint = "Audit warns from this date, such as 2027-01-31."
+
+type lineKind int
+
+const (
+	lineText lineKind = iota
+	lineHint
+	lineError
+)
+
+// notifyLabel is the Notify box's text: the mark means nothing while the
+// settings say otherwise.
+func notifyLabel(p NotifyPolicy) string {
+	const label = "Noti&fy when used"
+	switch {
+	case !p.On:
+		return label + " (off in Settings)"
+	case !p.MarkedOnly:
+		return label + " (on for every key)"
+	}
+	return label
 }
 
 // refresh takes what is kept of the key now. A field the user has changed

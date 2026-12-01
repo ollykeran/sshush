@@ -1,6 +1,7 @@
 package tray
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ollykeran/sshush/internal/agent"
@@ -64,6 +65,57 @@ func TestDraftProblem(t *testing.T) {
 	d.now.expires = " 2027-01-31 "
 	if id, text := d.problem(); id != 0 || *d.edit().ExpiresOn != "2027-01-31" {
 		t.Errorf("%d: %q", id, text)
+	}
+}
+
+// The line under the fields is under one of them: the others' have their name.
+func TestDetailsLine(t *testing.T) {
+	m := agent.KeyMeta{}
+	for name, tc := range map[string]struct {
+		change func(*detailDraft)
+		shown  uint16
+		known  bool
+		want   string
+		kind   lineKind
+	}{
+		"nothing":   {func(*detailDraft) {}, 0, true, expiresHint, lineHint},
+		"not known": {func(*detailDraft) {}, 0, false, "Not known now: these come from the agent.", lineText},
+		"changed":   {func(d *detailDraft) { d.now.notes = "n" }, 0, true, "Not saved yet.", lineText},
+		"typing":    {func(d *detailDraft) { d.now.expires = "2" }, 0, true, "Not saved yet.", lineText},
+		"left":      {func(d *detailDraft) { d.now.expires = "2" }, idKeyExpires, true, `"2" is not a date such as 2027-01-31.`, lineError},
+		"another":   {func(d *detailDraft) { d.now.expires = "2" }, idKeyTags, true, "Not saved yet.", lineText},
+	} {
+		d := draftOf(m)
+		tc.change(&d)
+		if text, kind := detailsLine(d, tc.shown, tc.known); text != tc.want || kind != tc.kind {
+			t.Errorf("%s: %q, %d", name, text, kind)
+		}
+	}
+	for field, change := range map[string]func(*detailDraft){
+		"Tags: ":  func(d *detailDraft) { d.now.tags = strings.Repeat("x", 10000) },
+		"Notes: ": func(d *detailDraft) { d.now.notes = strings.Repeat("x", 100000) },
+	} {
+		d := draftOf(m)
+		change(&d)
+		if _, text := d.problem(); !strings.HasPrefix(text, field) {
+			t.Errorf("%s%q", field, text)
+		}
+	}
+}
+
+func TestNotifyLabel(t *testing.T) {
+	for _, tc := range []struct {
+		p    NotifyPolicy
+		want string
+	}{
+		{NotifyPolicy{}, "Noti&fy when used (off in Settings)"},
+		{NotifyPolicy{MarkedOnly: true}, "Noti&fy when used (off in Settings)"},
+		{NotifyPolicy{On: true}, "Noti&fy when used (on for every key)"},
+		{NotifyPolicy{On: true, MarkedOnly: true}, "Noti&fy when used"},
+	} {
+		if got := notifyLabel(tc.p); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.p, got, tc.want)
+		}
 	}
 }
 
