@@ -592,6 +592,34 @@ func (s MainState) pendingFor(fp string) *agent.PendingKey {
 	return nil
 }
 
+// keysLost counts the keys that stopping the agent loses: those no file it
+// loads has. A vault keeps its own, and a device that of a key in it.
+func keysLost(s MainState) int {
+	if !s.Reachable || s.isVault() {
+		return 0
+	}
+	n := 0
+	for _, id := range s.Rows() {
+		if id.Filepath == "" && metaOf(s, &id).Hardware == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// stopQuestion asks whether to stop the agent, or restart it, and lose n keys.
+func stopQuestion(n int, restart bool) string {
+	verb, it, them := "Stop", "is", "it"
+	if restart {
+		verb = "Restart"
+	}
+	if n != 1 {
+		it, them = "are", "them"
+	}
+	return fmt.Sprintf("%s the agent?\n\n%s it holds %s not in a key file it loads. The agent forgets %s, and you have to add %s again.",
+		verb, plural(n, "key"), it, them, them)
+}
+
 // filterFrom is how many keys the list has before it can be filtered.
 const filterFrom = 8
 

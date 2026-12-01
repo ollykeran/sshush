@@ -1547,6 +1547,9 @@ func (w *mainWindow) startOrStop() {
 			return opResult{status: "Started the agent."}
 		})
 	case a.Stop:
+		if !w.mayStop(false) {
+			return
+		}
 		w.run("Stopping the agent…", func() opResult {
 			if err := StopAgent(); err != nil {
 				return opResult{err: fmt.Errorf("could not stop the agent: %w", err)}
@@ -1619,10 +1622,16 @@ func (w *mainWindow) createVault() {
 	})
 }
 
+// mayStop asks before stopping the agent loses keys, with No the default.
+func (w *mainWindow) mayStop(restart bool) bool {
+	n := keysLost(w.state)
+	return n == 0 || messageBoxOwned(w.hwnd, stopQuestion(n, restart), mbYesNo|mbIconWarning|mbDefButton2) == idYes
+}
+
 // restart stops the agent and starts it again with the settings as config
 // has them now.
 func (w *mainWindow) restart() {
-	if !canRestart(w.state) || w.busy {
+	if !canRestart(w.state) || w.busy || !w.mayStop(true) {
 		return
 	}
 	t := w.t
