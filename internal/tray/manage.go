@@ -322,9 +322,9 @@ func mainTemplate() []uint16 {
 		// Auto-lock.
 		hiddenLabel(idAutoLockTitle, ssEndEllipsis, "Auto-lock"),
 		hiddenLabel(idAutoLockCaption, ssEndEllipsis, ""),
-		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idAutoLockSession, class: classButton, text: "Lock when Windows locks"},
-		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idAutoLockSleep, class: classButton, text: "Lock when the PC sleeps"},
-		hiddenLabel(idAutoLockIdleLabel, ssEndEllipsis, "Lock after no input"),
+		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idAutoLockSession, class: classButton, text: "When Windows locks"},
+		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idAutoLockSleep, class: classButton, text: "When the PC sleeps"},
+		hiddenLabel(idAutoLockIdleLabel, ssEndEllipsis, "After no input"),
 		dlgItem{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idAutoLockIdle, class: classComboBox},
 		hiddenLabel(idVaultFileHeader, ssEndEllipsis, "Backup"),
 		hiddenLabel(idVaultFileTitle, ssEndEllipsis, "Vault file"),
@@ -590,6 +590,34 @@ func (s MainState) pendingFor(fp string) *agent.PendingKey {
 		}
 	}
 	return nil
+}
+
+// keysLost counts the keys that stopping the agent loses: those no file it
+// loads has. A vault keeps its own, and a device that of a key in it.
+func keysLost(s MainState) int {
+	if !s.Reachable || s.isVault() {
+		return 0
+	}
+	n := 0
+	for _, id := range s.Rows() {
+		if id.Filepath == "" && metaOf(s, &id).Hardware == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// stopQuestion asks whether to stop the agent, or restart it, and lose n keys.
+func stopQuestion(n int, restart bool) string {
+	verb, it, them := "Stop", "is", "it"
+	if restart {
+		verb = "Restart"
+	}
+	if n != 1 {
+		it, them = "are", "them"
+	}
+	return fmt.Sprintf("%s the agent?\n\n%s it holds %s not in a key file it loads. The agent forgets %s, and you have to add %s again.",
+		verb, plural(n, "key"), it, them, them)
 }
 
 // filterFrom is how many keys the list has before it can be filtered.
@@ -910,7 +938,7 @@ func mainStatus(s MainState) (text string, isErr bool) {
 	case s.needsVault():
 		return "There is no vault yet. Create one on the Vault tab to keep your keys encrypted in a single file.", false
 	case locked && vaultops.CodeOf(s.ListErr) == vaultops.CodeVaultLocked:
-		return "The vault is locked. Unlock it on the Vault tab to see what it holds.", false
+		return "The vault is locked. Choose Unlock vault at the top to see what it holds.", false
 	case s.ListErr != nil:
 		return describeLine(s.ListErr), true
 	case s.Reachable && !s.isVault():
@@ -933,7 +961,7 @@ func mainStatus(s MainState) (text string, isErr bool) {
 	case !s.Reachable:
 		return text + ". Start the agent to use or change them.", false
 	case locked:
-		return text + ". The vault is locked: unlock it on the Vault tab to use or change them.", false
+		return text + ". The vault is locked: choose Unlock vault at the top to use or change them.", false
 	}
 	return text + ".", false
 }

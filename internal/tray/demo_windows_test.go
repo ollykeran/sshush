@@ -379,7 +379,9 @@ func (d *demo) keyStates(t *testing.T, file func(string) string) {
 		w.typeText(idKeyNotes, "For the build servers.")
 		time.Sleep(300 * time.Millisecond)
 		shoot(t, w.hwnd, file(size.name+"keys-unsaved"))
+		w.send(w.hwnd, wmNextDlgCtl, w.item(idKeyExpires), 1)
 		w.typeText(idKeyExpires, "soon")
+		w.send(w.hwnd, wmNextDlgCtl, w.item(idKeyNotes), 1) // wrong once it is left
 		time.Sleep(300 * time.Millisecond)
 		shoot(t, w.hwnd, file(size.name+"keys-field-error"))
 		onWindow(w, func() { activeMain.draft = detailDraft{}; activeMain.updateButtons() })

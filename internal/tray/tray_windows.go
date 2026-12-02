@@ -323,7 +323,7 @@ func (t *tray) promptUnlock() error {
 		return err
 	}
 	spec := inputSpec{
-		title:      "sshush",
+		title:      "Unlock vault",
 		message:    "Enter the vault passphrase to unlock the sshush agent.",
 		okLabel:    "Unlock",
 		extraLabel: "Use &recovery phrase…",

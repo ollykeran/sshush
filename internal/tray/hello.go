@@ -78,7 +78,7 @@ func helloAgainQuestion(m quickunlock.Method) string {
 // helloUnlockSpec is the unlock dialog that offers method first.
 func helloUnlockSpec(m quickunlock.Method) inputSpec {
 	spec := inputSpec{
-		title:      "sshush",
+		title:      "Unlock vault",
 		message:    "Unlock the vault to use its keys.",
 		okLabel:    "Windows &Hello",
 		extraLabel: "Use &passphrase…",

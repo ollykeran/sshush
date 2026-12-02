@@ -77,7 +77,7 @@ func (w *mainWindow) fillHosts() {
 	procSendMessageW.Call(list, wmSetRedraw, 1, 0)
 	procRedrawWindow.Call(list, 0, 0, rdwInvalidate|rdwErase)
 	if w.page == pageHosts && !w.busy {
-		w.setStatus(fmt.Sprintf("%s in known_hosts, %d shown.", plural(len(w.knownAll), "key"), len(w.known)), false)
+		w.setStatus(hostsStatus(len(w.knownAll), len(w.known)), false)
 	}
 }
 

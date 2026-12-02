@@ -277,13 +277,35 @@ func TestAskBox(t *testing.T) {
 	done()
 }
 
-// The error is with the field, and saving goes to it.
+// The error comes when the field is left, or with Save, which goes to it.
 func TestDraftError(t *testing.T) {
 	stub(t, &osMessageBox, func(uintptr, string, uint32) int { return idNo })
 	d, _, done := openKeys(t)
+	const problem = `"soon" is not a date such as 2027-01-31.`
+	says := func(when, want string) {
+		t.Helper()
+		if got := d.text(idKeyError); got != want {
+			t.Errorf("%s it says %q, want %q", when, got, want)
+		}
+	}
+	to := func(id int) { d.send(d.hwnd, wmNextDlgCtl, d.item(id), 1) }
+	says("at first", expiresHint)
+	to(idKeyExpires)
 	d.typeText(idKeyExpires, "soon")
-	if d.text(idKeyError) != `"soon" is not a date such as 2027-01-31.` || d.enabled(idKeySave) {
-		t.Errorf("says %q", d.text(idKeyError))
+	says("typing", "Not saved yet.")
+	to(idKeyNotes)
+	says("left", problem)
+	if !d.enabled(idKeySave) {
+		t.Error("Save cannot say what is wrong")
+	}
+	d.erase(idKeyExpires)
+	says("put right", expiresHint)
+	d.typeText(idKeyExpires, "soon")
+	says("wrong again", "Not saved yet.")
+	d.click(idKeySave)
+	says("saving", problem)
+	if d.focus() != idKeyExpires || activeMain.busy || !activeMain.statusErr {
+		t.Errorf("Save: focus on %d, busy %v", d.focus(), activeMain.busy)
 	}
 	d.click(idKeyTabData)
 	onWindow(d, func() { activeMain.saveDetails(nil) })

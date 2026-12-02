@@ -82,7 +82,7 @@ func (w *mainWindow) importVault() {
 		}
 		dst := vault.ResolveToFile(utils.ExpandHomeDirectory(target.VaultPath))
 		_, statErr := os.Stat(dst)
-		if messageBoxOwned(hwnd, importQuestion(src, sum, dst, statErr == nil), mbYesNo|windows.MB_ICONQUESTION) != idYes {
+		if messageBoxOwned(hwnd, importQuestion(src, sum, dst, statErr == nil), importFlags(statErr == nil)) != idYes {
 			return opResult{}
 		}
 
@@ -116,6 +116,14 @@ func (w *mainWindow) importVault() {
 		}
 		return opResult{status: importedStatus(res) + w.helloAgain(res.HelloOff, pass)}
 	})
+}
+
+// importFlags is how importQuestion is asked: Enter does not replace a vault.
+func importFlags(replacing bool) uint32 {
+	if replacing {
+		return mbYesNo | mbIconWarning | mbDefButton2
+	}
+	return mbYesNo | windows.MB_ICONQUESTION
 }
 
 // askVaultFilePassphrase asks for the passphrase of the vault file at path

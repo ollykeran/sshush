@@ -159,6 +159,19 @@ func TestFooterGivesWayToSelftest(t *testing.T) {
 	}
 }
 
+// However wide the window, the Vault page's buttons stay near their labels.
+func TestVaultCardsStayNarrow(t *testing.T) {
+	for _, dpi := range []int{96, 144, 192} {
+		boxes := mainLayout(scale(2400, dpi), scale(900, dpi), layoutMetrics{dpi: dpi})
+		title := boxes[idVaultPasswdTitle]
+		for _, id := range []uint16{idVaultPasswd, idVaultRecovery, idAutoLockIdle, idVaultImport} {
+			if b := boxes[id]; b.x+b.w != title.x+scale(lyCardMaxW, dpi) {
+				t.Errorf("dpi %d: %d ends %d from its label", dpi, id, b.x+b.w-title.x)
+			}
+		}
+	}
+}
+
 // TestCardPagesFitAtEverySize checks the pages of one view: inside the
 // window, between the tabs and the status line, and nothing on a page over
 // anything else on it.

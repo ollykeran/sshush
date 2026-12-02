@@ -72,6 +72,8 @@ type inputSpec struct {
 	initial string
 	// okLabel names the default button; "OK" when empty.
 	okLabel string
+	// cancelLabel names the button that does nothing; "Cancel" when empty.
+	cancelLabel string
 	// extraLabel, when set, adds a button at the left that ends the dialog
 	// with idExtra, for another way to answer, such as a recovery phrase.
 	extraLabel string
@@ -93,6 +95,10 @@ func inputTemplate(spec inputSpec) []uint16 {
 	if ok == "" {
 		ok = "OK"
 	}
+	cancel := spec.cancelLabel
+	if cancel == "" {
+		cancel = "Cancel"
+	}
 	edit := uint32(wsChild | wsVisible | wsTabStop | esAutoHScroll)
 	if spec.masked {
 		edit |= esPassword
@@ -102,7 +108,7 @@ func inputTemplate(spec inputSpec) []uint16 {
 		{style: edit, exStyle: wsExClientEdge, x: 10, y: 40, cx: 220, cy: 14, id: idEdit, class: classEdit},
 		{style: wsChild | wsVisible | ssNoPrefix, x: 10, y: 58, cx: 220, cy: 10, id: idError, class: classStatic, text: spec.errText},
 		{style: wsChild | wsVisible | wsTabStop | bsDefPush, x: 126, y: 74, cx: 50, cy: 14, id: idOK, class: classButton, text: ok},
-		{style: wsChild | wsVisible | wsTabStop, x: 180, y: 74, cx: 50, cy: 14, id: idCancel, class: classButton, text: "Cancel"},
+		{style: wsChild | wsVisible | wsTabStop, x: 180, y: 74, cx: 50, cy: 14, id: idCancel, class: classButton, text: cancel},
 	}
 	if spec.noField {
 		items[3].x, items[3].cx = 104, 72

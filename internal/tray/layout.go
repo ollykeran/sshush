@@ -51,7 +51,8 @@ const (
 	lyListMinW    = 280
 	lyListMaxW    = 460
 	lyDetailMinW  = 340
-	lyLineH       = 18 // one line of the public key
+	lyCardMaxW    = 600 // so that a button is beside what it is for
+	lyLineH       = 18  // one line of the public key
 	lyPubMinLine  = 2
 	lyPubMaxLine  = 6
 	lyCertMaxLine = 8
@@ -432,7 +433,7 @@ func vaultLayout(out map[uint16]box, body box, m layoutMetrics) {
 	}
 
 	rx := body.x + lw + s(lyMargin)
-	k := &cardKit{out: out, m: m, x: rx, w: max(body.x+body.w-rx, 0), y: body.y}
+	k := &cardKit{out: out, m: m, x: rx, w: min(max(body.x+body.w-rx, 0), s(lyCardMaxW)), y: body.y}
 	bw := k.widest(vaultCardButtons...)
 	k.header(idVaultSecHeader, true)
 	k.card(idVaultPasswdTitle, idVaultPasswdCaption, bw, idVaultPasswd)

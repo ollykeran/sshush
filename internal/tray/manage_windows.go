@@ -232,6 +232,9 @@ type mainWindow struct {
 	stale     bool
 	filling   bool // the list's rows are being replaced, by us
 	statusErr bool
+	// actionErr is set while the status line has an error of something done,
+	// rather than of the agent's state: no refresh takes it away.
+	actionErr bool
 	tone      Tone // the header's colour
 	// restartPending is set when settings the agent reads at start were
 	// saved while it ran, until it next starts.
@@ -247,11 +250,13 @@ type mainWindow struct {
 	page  int
 	vault VaultView
 	// The details pane's view, what its fields say, whether they are being
-	// filled, and whether something is wrong with them. asking is set while
-	// what becomes of that is being asked.
-	keyView                        int
-	draft                          detailDraft
-	fillingDraft, draftErr, asking bool
+	// filled, the field whose problem is shown, and what the line under them
+	// is. asking is set while what becomes of that is being asked.
+	keyView              int
+	draft                detailDraft
+	fillingDraft, asking bool
+	draftShown           uint16
+	draftLine            lineKind
 	// lostFocus is the control that was greyed for an operation while it had
 	// the focus.
 	lostFocus int
@@ -431,7 +436,10 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		case control(hwnd, idMainFp), control(hwnd, idMainPub), control(hwnd, idMainCert), control(hwnd, idWSLDetail):
 			return fieldCtlColor(wParam)
 		case control(hwnd, idKeyError):
-			return themedCtlColor(msg, wParam, w.draftErr)
+			if w.draftLine == lineHint {
+				return ctlColorText(msg, wParam, themeColor(secondaryText, colorBtnText))
+			}
+			return themedCtlColor(msg, wParam, w.draftLine == lineError)
 		case control(hwnd, idMainStatus):
 			return themedCtlColor(msg, wParam, w.statusErr)
 		}
@@ -584,7 +592,7 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return 1
 
 	case wmMainActivity:
-		w.fillActivity()
+		w.fillActivity(true)
 		w.showLevel()
 		if w.panel != nil {
 			w.panel.changed()
@@ -790,6 +798,18 @@ func (w *mainWindow) init() {
 	w.names.set(control(w.hwnd, idMainCopyPub), "Copy public key")
 	w.names.set(control(w.hwnd, idKeyCopy), "Copy public key")
 	w.names.set(control(w.hwnd, idKeyMore), "More about the key")
+	// Their heading says the rest to who sees it.
+	w.names.set(control(w.hwnd, idAutoLockSession), "Lock when Windows locks")
+	w.names.set(control(w.hwnd, idAutoLockSleep), "Lock when the PC sleeps")
+	w.names.set(control(w.hwnd, idAutoLockIdle), "Lock after no input")
+	w.names.set(control(w.hwnd, idNoteOn), "Notify of: each use of a key")
+	w.names.set(control(w.hwnd, idNoteMarked), "Notify of: only keys I choose")
+	w.names.set(control(w.hwnd, idNoteCert), "Notify: 15 minutes before a certificate expires")
+	w.names.live(control(w.hwnd, idMainStatus))
+	w.names.live(control(w.hwnd, idKeyError))
+	for id := range settingsCaptionIDs {
+		w.names.live(control(w.hwnd, int(id)))
+	}
 	w.initDetails()
 	w.wizardDue = wizardDue()
 	procDragAcceptFiles.Call(w.hwnd, 1)
@@ -957,7 +977,10 @@ func (w *mainWindow) finish() {
 		return
 	}
 	text, isErr := w.status()
+	keepErr := res.background && !isErr && w.actionErr && before == w.agentLine()
 	switch {
+	case keepErr:
+		text, isErr = windowText(control(w.hwnd, idMainStatus)), true
 	case res.background && !isErr && !w.statusErr && before == w.agentLine():
 		text = windowText(control(w.hwnd, idMainStatus))
 	case res.err != nil:
@@ -966,10 +989,11 @@ func (w *mainWindow) finish() {
 		text = res.status
 	}
 	w.setStatus(text, isErr)
+	w.actionErr = keepErr || res.err != nil
 	w.updateButtons()
 	w.giveFocusBack(res.background)
-	if w.page == pageActivity && res.background && !isErr {
-		w.fillActivity() // its own status
+	if w.page == pageActivity && res.background && (!isErr || keepErr) {
+		w.fillActivity(true) // its own status
 	}
 	switch {
 	case res.report != "" && res.onYes != nil:
@@ -1274,6 +1298,7 @@ func (w *mainWindow) selectPage(page int) {
 	w.page = page
 	if !w.busy && !asked { // what came of asking stays
 		w.setStatus(w.status())
+		w.actionErr = false
 	}
 	w.checkTab()
 	w.updateButtons()
@@ -1286,7 +1311,7 @@ func (w *mainWindow) selectPage(page int) {
 		w.updateNow()
 		w.categoryShown()
 	case page == pageActivity:
-		w.fillActivity()
+		w.fillActivity(false)
 	case page == pageHosts:
 		w.loadHosts() // ssh may have added to it since
 	case page == pageVault:
@@ -1461,11 +1486,21 @@ func fillRect(hdc uintptr, rc [4]int32, color colorRef) {
 }
 
 func (w *mainWindow) setStatus(text string, isErr bool) {
-	w.statusErr = isErr
+	if w.setStatusQuietly(text, isErr) {
+		announce(control(w.hwnd, idMainStatus))
+	}
+}
+
+// setStatusQuietly is setStatus for what changes by itself and often, which a
+// screen reader should not say each time. It reports whether the text changed.
+func (w *mainWindow) setStatusQuietly(text string, isErr bool) (changed bool) {
+	w.statusErr, w.actionErr = isErr, isErr
+	changed = windowText(control(w.hwnd, idMainStatus)) != text
 	setText(control(w.hwnd, idMainStatus), text)
 	// The colour comes from WM_CTLCOLORSTATIC, so repaint even when the text
 	// stays the same.
 	procRedrawWindow.Call(control(w.hwnd, idMainStatus), 0, 0, rdwInvalidate|rdwErase)
+	return changed
 }
 
 // listKey handles the list's keyboard shortcuts. Enter arrives as idOK and
@@ -1524,6 +1559,9 @@ func (w *mainWindow) startOrStop() {
 			return opResult{status: "Started the agent."}
 		})
 	case a.Stop:
+		if !w.mayStop(false) {
+			return
+		}
 		w.run("Stopping the agent…", func() opResult {
 			if err := StopAgent(); err != nil {
 				return opResult{err: fmt.Errorf("could not stop the agent: %w", err)}
@@ -1596,10 +1634,16 @@ func (w *mainWindow) createVault() {
 	})
 }
 
+// mayStop asks before stopping the agent loses keys, with No the default.
+func (w *mainWindow) mayStop(restart bool) bool {
+	n := keysLost(w.state)
+	return n == 0 || messageBoxOwned(w.hwnd, stopQuestion(n, restart), mbYesNo|mbIconWarning|mbDefButton2) == idYes
+}
+
 // restart stops the agent and starts it again with the settings as config
 // has them now.
 func (w *mainWindow) restart() {
-	if !canRestart(w.state) || w.busy {
+	if !canRestart(w.state) || w.busy || !w.mayStop(true) {
 		return
 	}
 	t := w.t
@@ -1639,7 +1683,7 @@ func (w *mainWindow) afterCreateAside(env vaultops.Env, vaultFile string, pass [
 		}
 		return opResult{status: "Created the vault, and the agent now serves it. Add keys to it to use them."}
 	}
-	return opResult{status: "Created the vault. The agent still serves key files; switch on the Vault tab when you are ready."}
+	return opResult{status: "Created the vault. The agent still serves key files; switch on the Settings tab, under Agent, when you are ready."}
 }
 
 func (w *mainWindow) add() {
