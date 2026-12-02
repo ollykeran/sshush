@@ -95,8 +95,8 @@ func TestApprovalRowsStandApart(t *testing.T) {
 // how long an answer holds, against what it does.
 func TestApprovalSaysWhatIsSo(t *testing.T) {
 	for mode, want := range map[string]string{
-		"":                    "Asks only if a key requires it.",
-		approval.ModeOff:      "Asks only if a key requires it.",
+		"":                    "Only keys set to Ask before each use do.",
+		approval.ModeOff:      "Only keys set to Ask before each use do.",
 		approval.ModeNewApp:   "Asks when a program first uses a key.",
 		approval.ModeEveryUse: "Asks every time a key is used.",
 		"unreadable":          "Could not read this setting.",

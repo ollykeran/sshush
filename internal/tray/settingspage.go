@@ -89,7 +89,7 @@ func agentTypeChoices(current string) []agentTypeChoice {
 var settingsCaptions = map[uint16]string{
 	idSetTypeCaption:    "Where ssh gets its keys from.",
 	idSetSocketCaption:  `The pipe ssh reaches the agent on, such as \\.\pipe\openssh-ssh-agent.`,
-	idSetVaultCaption:   "The vault file. It need not exist yet: create it on the Vault page.",
+	idSetVaultCaption:   "The vault file. It need not exist yet: create it on the Vault tab.",
 	idSetPageantCaption: "Lets MobaXterm (Use external Pageant), WinSCP and PuTTY use these keys.",
 	idSetCygwinCaption:  "Lets Git Bash's ssh, and git with its own ssh, use these keys.",
 	idSetCardsCaption:   "Offers the keys of the smartcards Windows knows, which ask for their PIN.",
@@ -140,7 +140,7 @@ func settingsProblems(s config.CoreSettings) []FieldProblem {
 	default:
 		file := vault.ResolveToFile(utils.ExpandHomeDirectory(vaultPath))
 		if _, err := os.Stat(file); err != nil && s.AgentType == config.AgentTypeVault {
-			warn(idSetVaultCaption, "There is no vault there yet: the agent waits until you create it on the Vault page.")
+			warn(idSetVaultCaption, "There is no vault there yet: the agent waits until you create it on the Vault tab.")
 		} else if err != nil && !isDirPath(filepath.Dir(file)) {
 			warn(idSetVaultCaption, "The folder does not exist yet; it is made when the vault is created.")
 		}

@@ -123,7 +123,7 @@ func TestTabsStayWithUnsavedSettings(t *testing.T) {
 
 func TestAccNames(t *testing.T) {
 	_, done := openTabs(t)
-	if n := len(activeMain.names.named); n != 4 {
+	if n := len(activeMain.names.named); n != 10 {
 		t.Errorf("%d controls were named", n)
 	}
 	if n := len(activeMain.names.lives); n != 2+len(settingsCaptionIDs) {

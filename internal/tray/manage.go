@@ -322,9 +322,9 @@ func mainTemplate() []uint16 {
 		// Auto-lock.
 		hiddenLabel(idAutoLockTitle, ssEndEllipsis, "Auto-lock"),
 		hiddenLabel(idAutoLockCaption, ssEndEllipsis, ""),
-		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idAutoLockSession, class: classButton, text: "Lock when Windows locks"},
-		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idAutoLockSleep, class: classButton, text: "Lock when the PC sleeps"},
-		hiddenLabel(idAutoLockIdleLabel, ssEndEllipsis, "Lock after no input"),
+		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idAutoLockSession, class: classButton, text: "When Windows locks"},
+		dlgItem{style: wsChild | wsTabStop | bsAutoCheckbox, id: idAutoLockSleep, class: classButton, text: "When the PC sleeps"},
+		hiddenLabel(idAutoLockIdleLabel, ssEndEllipsis, "After no input"),
 		dlgItem{style: wsChild | wsTabStop | wsVScroll | cbsDropDownList, id: idAutoLockIdle, class: classComboBox},
 		hiddenLabel(idVaultFileHeader, ssEndEllipsis, "Backup"),
 		hiddenLabel(idVaultFileTitle, ssEndEllipsis, "Vault file"),

@@ -209,6 +209,12 @@ func TestCancelDefault(t *testing.T) {
 			t.Errorf("%d: default %v", id, def)
 		}
 	}
+	for label, want := range map[string]string{"": "Cancel", "Close": "Close"} {
+		_, _, ids, _, texts := readTemplate(t, inputTemplate(inputSpec{title: "t", message: "m", cancelLabel: label}))
+		if got := texts[slices.Index(ids, idCancel)]; got != want {
+			t.Errorf("cancel says %q, want %q", got, want)
+		}
+	}
 	plain := inputTemplate(inputSpec{title: "t", message: "m", noField: true})
 	if b[8] <= plain[8] {
 		t.Error("a long message makes no taller dialog")
@@ -224,6 +230,12 @@ func TestGrantsMessage_padded(t *testing.T) {
 }
 
 func TestAskModeCaption(t *testing.T) {
+	if got := askModeCaption("off", false); got != approvalCaption("off") {
+		t.Errorf("off says %q", got)
+	}
+	if got := askModeCaption("every-use", false); !strings.Contains(got, "always ask") {
+		t.Errorf("every use says %q", got)
+	}
 	if got := askModeCaption("off", true); !strings.Contains(got, "Restart the agent") {
 		t.Errorf("says %q", got)
 	}

@@ -798,6 +798,13 @@ func (w *mainWindow) init() {
 	w.names.set(control(w.hwnd, idMainCopyPub), "Copy public key")
 	w.names.set(control(w.hwnd, idKeyCopy), "Copy public key")
 	w.names.set(control(w.hwnd, idKeyMore), "More about the key")
+	// Their heading says the rest to who sees it.
+	w.names.set(control(w.hwnd, idAutoLockSession), "Lock when Windows locks")
+	w.names.set(control(w.hwnd, idAutoLockSleep), "Lock when the PC sleeps")
+	w.names.set(control(w.hwnd, idAutoLockIdle), "Lock after no input")
+	w.names.set(control(w.hwnd, idNoteOn), "Notify of: each use of a key")
+	w.names.set(control(w.hwnd, idNoteMarked), "Notify of: only keys I choose")
+	w.names.set(control(w.hwnd, idNoteCert), "Notify: 15 minutes before a certificate expires")
 	w.names.live(control(w.hwnd, idMainStatus))
 	w.names.live(control(w.hwnd, idKeyError))
 	for id := range settingsCaptionIDs {

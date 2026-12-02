@@ -345,7 +345,7 @@ func (w *mainWindow) updateCategories() {
 func askRevoke(hwnd uintptr, lines []string) (revoke bool, err error) {
 	text, height := grantsMessage(lines)
 	_, button, err := promptInput(hwnd, inputSpec{title: "Remembered approvals", message: text, lines: height,
-		okLabel: "Revoke all", noField: true, cancelDefault: true})
+		okLabel: "Revoke all", cancelLabel: "Close", noField: true, cancelDefault: true})
 	return button == idOK, err
 }
 

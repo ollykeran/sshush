@@ -275,7 +275,7 @@ func approvalCaption(mode string) string {
 	case approval.ModeEveryUse:
 		return "Asks every time a key is used."
 	case approval.ModeOff, "":
-		return "Asks only if a key requires it."
+		return "Only keys set to Ask before each use do."
 	}
 	return "Could not read this setting."
 }

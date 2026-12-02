@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ollykeran/sshush/internal/approval"
 	"github.com/ollykeran/sshush/internal/config"
 )
 
@@ -206,7 +207,7 @@ var atOnceCaptions = map[uint16]string{
 	idAskHelloCaption:    "Windows verifies that it is you before a program is allowed.",
 	idAskGrantsCaption:   "What may use keys without asking, for now.",
 	idNoteOnCaption:      "Names the key and the program that used it.",
-	idNoteMarkedCaption:  "Those with Notify when used ticked on the Keys page.",
+	idNoteMarkedCaption:  "Those ticked on the Keys tab.",
 	idNoteCertCaption:    "For keys that are loaded.",
 	idLogLevelCaption:    "What Activity and Show log have to show. Takes effect at once.",
 	idAppLockCaption:     "Locks the vault from any program.",
@@ -230,7 +231,7 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		idSetKeysHeader: "Key files", idSetKeysAdd: "Add files…", idSetKeysRemove: "Remove",
 		idSetDirsHeader: "Search folders", idSetDirsAdd: "Add folder…", idSetDirsRemove: "Remove",
 		idAskTitle: "Ask before a key is used", idAskHello: "Verify with Windows Hello", idAskGrantsTitle: "Remembered approvals", idAskGrants: "View…",
-		idNoteOn: "Notify when a key is used", idNoteMarked: "Only for the keys I choose", idNoteCert: "Notify 15 minutes before a certificate expires",
+		idNoteOn: "Each use of a key", idNoteMarked: "Only keys I choose", idNoteCert: "15 minutes before a certificate expires",
 		idLogLevelLabel: "Record what the agent does",
 		idAppLockLabel:  "Hotkey to lock", idAppUnlockLabel: "Hotkey to unlock", idAppTerminalLabel: "Connect opens",
 		idAppCommandLabel: "Command", idAppPuTTY: "List PuTTY's saved sessions under Connect",
@@ -386,6 +387,9 @@ func askModeCaption(mode string, pending bool) string {
 	text := approvalCaption(mode)
 	if pending {
 		return text + " Restart the agent to apply what is saved."
+	}
+	if mode == approval.ModeOff || mode == "" {
+		return text
 	}
 	return text + " Keys set to Ask before each use always ask."
 }
