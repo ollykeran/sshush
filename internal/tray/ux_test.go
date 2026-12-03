@@ -158,7 +158,7 @@ func TestOpenCommand(t *testing.T) {
 	conhost := config.TrayConfig{Terminal: config.TerminalConhost}
 	wsl := connection{Source: srcWSL, Distro: "Ubuntu", Name: "box", Socket: "/home/me/.ssh/s.sock", Relay: true}
 	got, _, err := openCommand(config.TrayConfig{}, wsl, all)
-	want := []string{`C:\bin\wt.exe`, "new-tab", `C:\bin\wsl.exe`, "-d", "Ubuntu", "--cd", "~", "--exec", "sh", "-l", "-c",
+	want := []string{`C:\bin\wt.exe`, "new-tab", `C:\bin\wsl.exe`, "-d", "Ubuntu", "--cd", "~", "--exec", "sh", "-c",
 		strings.ReplaceAll(wslConnectScript, ";", `\;`), "sshush-connect", "/home/me/.ssh/s.sock", "relay", "box"}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("wsl in wt: %q, %v", got, err)

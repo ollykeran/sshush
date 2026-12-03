@@ -371,8 +371,11 @@ func mobaCommand(terminal, open string, s *mobaxterm.Session, look func(string) 
 // wslConnectScript has ssh in a distro use the agent on Windows, starting what
 // serves the socket there if need be, then connects. It is $0 sshush-connect,
 // $1 the socket, $2 "relay" or "sshush", and $3 the host. It is one line, as
-// it passes through a terminal's command line.
-const wslConnectScript = `PATH="$HOME/.local/bin:$HOME/go/bin:$HOME/bin:/usr/local/bin:$PATH"; ` +
+// it passes through a terminal's command line. It reads ~/.profile itself,
+// quietly, rather than sh -l: a profile is often written for bash, and dash
+// says so for each line ("source: not found") before ssh starts.
+const wslConnectScript = `[ -r "$HOME/.profile" ] && . "$HOME/.profile" </dev/null >/dev/null 2>&1; ` +
+	`PATH="$HOME/.local/bin:$HOME/go/bin:$HOME/bin:/usr/local/bin:$PATH"; ` +
 	`if [ "$2" = relay ]; then "$HOME/.local/bin/sshush-wsl-relay" start --socket "$1" >/dev/null 2>&1; ` +
 	`else sshush start --no-color </dev/null >/dev/null 2>&1; fi; ` +
 	`export SSH_AUTH_SOCK="$1"; exec ssh -- "$3"`
@@ -401,7 +404,7 @@ func wslCommand(terminal string, c connection, look func(string) string) ([]stri
 		mode = "relay"
 	}
 	// --exec, so that no shell of WSL's reads the script before sh does.
-	argv := []string{wsl, "-d", c.Distro, "--cd", "~", "--exec", "sh", "-l", "-c", wslConnectScript, "sshush-connect", c.Socket, mode, c.Name}
+	argv := []string{wsl, "-d", c.Distro, "--cd", "~", "--exec", "sh", "-c", wslConnectScript, "sshush-connect", c.Socket, mode, c.Name}
 	return terminalCommand(terminal, argv, c.Name, false, look)
 }
 
