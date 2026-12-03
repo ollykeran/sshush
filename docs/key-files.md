@@ -59,7 +59,7 @@ sshush add --cert ~/.ssh/id_ed25519-cert.pub
 
 This attaches the certificate to the key the agent already has, and replaces one for that key from the same CA. In the tray it is **Attach…** beside the key's certificate. A vault keeps certificates. An agent that serves key files forgets the attached ones when it stops.
 
-`sshush list -v` and the tray show the key ID, the principals, how long it is valid and the CA. An expired certificate is dropped, which the log records as `cert-expired`. The tray's Activity page can notify you 15 minutes before that.
+`sshush list -v` and the tray show the key ID, the principals, how long it is valid and the CA. An expired certificate is dropped, which the log records as `cert-expired`. The tray can notify you 15 minutes before that (Settings, **Notifications**).
 
 ## Destination constraints
 
@@ -87,7 +87,7 @@ sshush export FILE --format ppk -o NEW.ppk          # the private key, PuTTY .pp
 
 The private-key formats ask for a passphrase to protect the new file. Leave it empty, or pass `--no-passphrase`, to write it unencrypted. They need `-o` and never overwrite an existing file. A `.ppk` is written the way PuTTYgen writes it: AES-256-CBC with an Argon2id-derived key and an HMAC-SHA-256 MAC.
 
-In the tray, right-click a key that has a file and choose **Export as PPK…**.
+In the tray, choose **Export as PPK…** under **More…** for a key that has a file.
 
 ## Importing from other agents
 

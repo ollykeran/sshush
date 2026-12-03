@@ -70,12 +70,17 @@ var hostsColumns = []string{"Host", "Key", "Fingerprint", "Line"}
 
 const hostsCaption = "Remove a host when ssh says its identification has changed and you know why. ssh asks about the new key the next time."
 
+// hostKeyType names a host's key as the Keys page names keys.
+func hostKeyType(key ssh.PublicKey) string {
+	return keyTypeLabel(vaultops.IdentityView{KeyType: key.Type(), PublicKey: key.Marshal()})
+}
+
 func hostsRow(e knownhosts.Entry) []string {
 	name := audit.Clean(e.Names())
 	if e.Marker != "" {
 		name += "  @" + e.Marker
 	}
-	return []string{name, e.Key.Type(), ssh.FingerprintSHA256(e.Key), strconv.Itoa(e.Line)}
+	return []string{name, hostKeyType(e.Key), ssh.FingerprintSHA256(e.Key), strconv.Itoa(e.Line)}
 }
 
 // hostsMatching is the entries with text in them. A whole name finds the entry
@@ -84,11 +89,22 @@ func hostsMatching(entries []knownhosts.Entry, text string) []knownhosts.Entry {
 	text = strings.ToLower(strings.TrimSpace(text))
 	var out []knownhosts.Entry
 	for _, e := range entries {
-		if text == "" || e.Matches(text) || strings.Contains(strings.ToLower(strings.Join(hostsRow(e)[:3], "\n")), text) {
+		if text == "" || e.Matches(text) || strings.Contains(strings.ToLower(strings.Join(append(hostsRow(e)[:3], e.Key.Type()), "\n")), text) {
 			out = append(out, e)
 		}
 	}
 	return out
+}
+
+// hostsStatus says what the list shows of total entries, or why nothing.
+func hostsStatus(total, shown int) string {
+	switch {
+	case total == 0:
+		return "Nothing in known_hosts yet: ssh adds a host when you first connect to it."
+	case shown == 0:
+		return "Nothing matches the filter."
+	}
+	return fmt.Sprintf("%s in known_hosts, %d shown.", plural(total, "key"), shown)
 }
 
 // hostsQuestion warns before an entry goes.
@@ -97,7 +113,7 @@ func hostsQuestion(e knownhosts.Entry) string {
 	if !e.Hashed() {
 		what = audit.Clean(e.Names())
 	}
-	text := "Remove " + what + " from known_hosts?\n\n" + e.Key.Type() + "\n" + ssh.FingerprintSHA256(e.Key) +
+	text := "Remove " + what + " from known_hosts?\n\n" + hostKeyType(e.Key) + "\n" + ssh.FingerprintSHA256(e.Key) +
 		"\n\nssh then asks about its key as for a host it has never seen. If the key changed and you do not know why, " +
 		"somebody may be posing as the host: ask whoever runs it first.\n\nThe file as it is now is kept as known_hosts.old."
 	if e.Marker == "revoked" {
@@ -110,7 +126,7 @@ func hostsQuestion(e knownhosts.Entry) string {
 // chosen, in reading order.
 func hostsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint32, string) dlgItem) []dlgItem {
 	return []dlgItem{
-		label(idHostsFilterLabel, 0, "Search"),
+		label(idHostsFilterLabel, 0, "Filter"),
 		{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: idHostsFilter, class: classEdit},
 		btn(idHostsRefresh, "Refresh"),
 		{style: wsChild | wsTabStop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idHostsList, className: classListView, text: "Known hosts"},

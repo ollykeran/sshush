@@ -72,6 +72,8 @@ type inputSpec struct {
 	initial string
 	// okLabel names the default button; "OK" when empty.
 	okLabel string
+	// cancelLabel names the button that does nothing; "Cancel" when empty.
+	cancelLabel string
 	// extraLabel, when set, adds a button at the left that ends the dialog
 	// with idExtra, for another way to answer, such as a recovery phrase.
 	extraLabel string
@@ -80,6 +82,10 @@ type inputSpec struct {
 	// noField leaves the field out: the buttons are the answer. It makes the
 	// default button wider too, as it then names what it does.
 	noField bool
+	// lines is how many lines the message needs, when it is more than two.
+	lines int
+	// cancelDefault makes Cancel the default button, and what has the focus.
+	cancelDefault bool
 }
 
 // inputTemplate lays out an input dialog: message, field, an error line
@@ -88,6 +94,10 @@ func inputTemplate(spec inputSpec) []uint16 {
 	ok := spec.okLabel
 	if ok == "" {
 		ok = "OK"
+	}
+	cancel := spec.cancelLabel
+	if cancel == "" {
+		cancel = "Cancel"
 	}
 	edit := uint32(wsChild | wsVisible | wsTabStop | esAutoHScroll)
 	if spec.masked {
@@ -98,7 +108,7 @@ func inputTemplate(spec inputSpec) []uint16 {
 		{style: edit, exStyle: wsExClientEdge, x: 10, y: 40, cx: 220, cy: 14, id: idEdit, class: classEdit},
 		{style: wsChild | wsVisible | ssNoPrefix, x: 10, y: 58, cx: 220, cy: 10, id: idError, class: classStatic, text: spec.errText},
 		{style: wsChild | wsVisible | wsTabStop | bsDefPush, x: 126, y: 74, cx: 50, cy: 14, id: idOK, class: classButton, text: ok},
-		{style: wsChild | wsVisible | wsTabStop, x: 180, y: 74, cx: 50, cy: 14, id: idCancel, class: classButton, text: "Cancel"},
+		{style: wsChild | wsVisible | wsTabStop, x: 180, y: 74, cx: 50, cy: 14, id: idCancel, class: classButton, text: cancel},
 	}
 	if spec.noField {
 		items[3].x, items[3].cx = 104, 72
@@ -107,8 +117,23 @@ func inputTemplate(spec inputSpec) []uint16 {
 	if spec.extraLabel != "" {
 		items = append(items, dlgItem{style: wsChild | wsVisible | wsTabStop, x: 10, y: 74, cx: 90, cy: 14, id: idExtra, class: classButton, text: spec.extraLabel})
 	}
+	if spec.cancelDefault {
+		for i := range items {
+			switch items[i].id {
+			case idOK:
+				items[i].style &^= bsDefPush
+			case idCancel:
+				items[i].style |= bsDefPush
+			}
+		}
+	}
+	more := int16(max(spec.lines-2, 0) * 9)
+	items[0].cy += more
+	for i := range items[1:] {
+		items[i+1].y += more
+	}
 	style := uint32(wsPopup | wsCaption | wsSysMenu | dsSetFont | dsModalFrame | dsSetForeground | dsCenter)
-	return buildTemplate(style, 240, 96, spec.title, "Segoe UI", 9, items)
+	return buildTemplate(style, 240, 96+more, spec.title, "Segoe UI", 9, items)
 }
 
 // passphraseTemplate lays out the unlock dialog.

@@ -209,7 +209,7 @@ func TestFilterGivesItsPlaceToTheList(t *testing.T) {
 // TestDialogsTabInReadingOrder checks that the new windows' controls can be
 // reached in the order they are read in, and each has an ID of its own.
 func TestDialogsTabInReadingOrder(t *testing.T) {
-	for name, b := range map[string][]uint16{"info": infoTemplate("1.2.3"), "more settings": appSettingsTemplate()} {
+	for name, b := range map[string][]uint16{"info": infoTemplate("1.2.3")} {
 		_, offsets, ids, _, _ := readTemplate(t, b)
 		seen := map[uint16]bool{}
 		last := -1
@@ -223,23 +223,6 @@ func TestDialogsTabInReadingOrder(t *testing.T) {
 				t.Errorf("%s: %d is read before the one before it", name, id)
 			}
 			last = y
-		}
-	}
-}
-
-// TestSettingsTabOrderFollowsTheColumns checks the Settings page's tab order.
-func TestSettingsTabOrderFollowsTheColumns(t *testing.T) {
-	_, _, ids, _, _ := readTemplate(t, mainTemplate())
-	boxes := mainLayout(1000, 800, layoutMetrics{dpi: 96})
-	var last box
-	for _, id := range ids {
-		if id != idSetKeysList && id != idSetKeysAdd && id != idSetDirsList && id != idSetDirsAdd && id != idLogLevel && id != idLogShow && id != idSetSave {
-			continue
-		}
-		if b := boxes[id]; b.y < last.y {
-			t.Errorf("%d comes after what is below it", id)
-		} else {
-			last = b
 		}
 	}
 }

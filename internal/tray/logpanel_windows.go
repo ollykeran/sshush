@@ -30,6 +30,8 @@ var (
 	procCallNextHookEx        = user32.NewProc("CallNextHookEx")
 	procMonitorFromWindow     = user32.NewProc("MonitorFromWindow")
 	procGetMonitorInfoW       = user32.NewProc("GetMonitorInfoW")
+	procIsIconic              = user32.NewProc("IsIconic")
+	procIsZoomed              = user32.NewProc("IsZoomed")
 	procSetTimer              = user32.NewProc("SetTimer")
 	procKillTimer             = user32.NewProc("KillTimer")
 	procDwmGetWindowAttribute = dwmapi.NewProc("DwmGetWindowAttribute")
@@ -71,6 +73,11 @@ type logPanel struct {
 	width   int // at 96 DPI
 	cleared time.Time
 	shown   string // the text in it
+	// free is set once the user has moved or sized it: it then stays where it
+	// was put until it is shown again. Until then it goes with the main window.
+	free    bool
+	placing bool // the main window is being moved to make room
+	docked  rect // where it was last put
 }
 
 // panelWanted reports whether the panel is set to be shown.
@@ -112,7 +119,6 @@ func (w *mainWindow) syncPanel() {
 		label = "Hide log"
 	}
 	setText(control(w.hwnd, idMainLogPanel), label)
-	procSendMessageW.Call(control(w.hwnd, idLogShow), bmSetCheck, boolArg(w.panel != nil), 0)
 }
 
 // openPanel makes the panel, owned by the main window, so that it stays above
@@ -137,8 +143,10 @@ func (w *mainWindow) openPanel() error {
 	// The main window's loop is the dialog manager's, which does not know the
 	// panel: the hook gives the panel its Tab, Esc and Alt keys.
 	p.hook, _, _ = procSetWindowsHookExW.Call(whMsgFilter, panelHookProc, 0, uintptr(windows.GetCurrentThreadId()))
-	procShowWindow.Call(h, swShowNA)
+	p.makeRoom()
 	p.dock()
+	procShowWindow.Call(h, swShowNA)
+	p.dock() // its borders are known only now
 	p.fill()
 	return nil
 }
@@ -168,12 +176,11 @@ func panelProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	switch msg {
 	case wmInitDialog:
 		p.hwnd = hwnd
-		fillLevels(control(hwnd, idPanelLevel))
 		text := control(hwnd, idPanelText)
 		procSendMessageW.Call(text, emSetLimitText, 0x7FFFFFFE, 0)
 		procSendMessageW.Call(text, wmSetFont, p.w.ui.monoFont(), 0)
+		setWindowIcons(hwnd)
 		themeWindow(hwnd)
-		p.w.showLevel()
 		return 0 // no focus taken
 
 	case wmSize:
@@ -184,11 +191,15 @@ func panelProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		mmi.minTrackSize = [2]int32{int32(scale(panelMinW, p.w.ui.dpi)), int32(scale(200, p.w.ui.dpi))}
 
 	case wmExitSizeMove:
-		// Its width is the user's to choose; where it is, is not.
 		f := frameOf(hwnd)
-		p.width = (f.right - f.left) * 96 / p.w.ui.dpi
-		saveSetting(panelWidthValue, binary.LittleEndian.AppendUint32(nil, uint32(p.width)))
-		p.dock()
+		if f == p.docked {
+			break // a click on the title bar
+		}
+		p.free = true
+		if width := f.right - f.left; width != p.docked.right-p.docked.left {
+			p.width = width * 96 / p.w.ui.dpi
+			saveSetting(panelWidthValue, binary.LittleEndian.AppendUint32(nil, uint32(p.width)))
+		}
 
 	case wmTimer:
 		procKillTimer.Call(hwnd, panelTimer)
@@ -214,8 +225,6 @@ func panelProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 	case wmCommand:
 		switch id, code := wParam&0xFFFF, (wParam>>16)&0xFFFF; {
-		case id == idPanelLevel && code == cbnSelChange:
-			p.w.levelSelected(control(hwnd, idPanelLevel))
 		case id == idPanelPause && code == bnClicked:
 			p.fill()
 		case id == idPanelClear && code == bnClicked:
@@ -241,26 +250,69 @@ func frameOf(hwnd uintptr) rect {
 	return rect{int(r[0]), int(r[1]), int(r[2]), int(r[3])}
 }
 
-// dock puts the panel beside the main window.
-func (p *logPanel) dock() {
+// makeRoom moves the main window so that the panel fits at its right. A
+// maximized one is restored: there is nothing beside it.
+func (p *logPanel) makeRoom() {
+	main := p.w.hwnd
+	if r, _, _ := procIsIconic.Call(main); r != 0 {
+		return
+	}
 	var mi struct {
 		size          uint32
 		monitor, work [4]int32
 		flags         uint32
 	}
 	mi.size = uint32(unsafe.Sizeof(mi))
-	mon, _, _ := procMonitorFromWindow.Call(p.w.hwnd, monitorNearest)
+	mon, _, _ := procMonitorFromWindow.Call(main, monitorNearest)
 	if r, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); r == 0 {
 		return
 	}
 	work := rect{int(mi.work[0]), int(mi.work[1]), int(mi.work[2]), int(mi.work[3])}
-	to := panelPlace(frameOf(p.w.hwnd), work, scale(p.width, p.w.ui.dpi))
-	// What is seen goes there; the window is bigger by its invisible borders.
+	p.placing = true
+	defer func() { p.placing = false }()
+	if r, _, _ := procIsZoomed.Call(main); r != 0 {
+		procShowWindow.Call(main, swShowNormal)
+	}
 	var wr [4]int32
-	procGetWindowRect.Call(p.hwnd, uintptr(unsafe.Pointer(&wr)))
-	f := frameOf(p.hwnd)
+	procGetWindowRect.Call(main, uintptr(unsafe.Pointer(&wr)))
+	f, dpi := frameOf(main), p.w.ui.dpi
+	mw, _ := mainMinSize(layoutMetrics{dpi: dpi})
+	hidden := (int(wr[2]) - int(wr[0])) - (f.right - f.left) // its invisible borders
+	to, width := panelRoom(f, work, scale(p.width, dpi), mw+int(p.w.frame[0])-hidden, scale(panelMinW, dpi))
+	if to != f {
+		placeFrame(main, to)
+	}
+	p.docked = panelBeside(frameOf(main), width)
+}
+
+// dock puts the panel at the main window's right, unless the user has put it
+// elsewhere. A minimized window has no right side, and a maximized one none on
+// the screen: beside those the panel stays where it is.
+func (p *logPanel) dock() {
+	if p.free || p.placing {
+		return
+	}
+	for _, proc := range []*windows.LazyProc{procIsIconic, procIsZoomed} {
+		if r, _, _ := proc.Call(p.w.hwnd); r != 0 {
+			return
+		}
+	}
+	width := p.docked.right - p.docked.left // what there was room for
+	if width == 0 {
+		width = scale(p.width, p.w.ui.dpi)
+	}
+	placeFrame(p.hwnd, panelBeside(frameOf(p.w.hwnd), width))
+	p.docked = frameOf(p.hwnd)
+}
+
+// placeFrame puts what is seen of a window at to; the window is bigger by its
+// invisible borders.
+func placeFrame(hwnd uintptr, to rect) {
+	var wr [4]int32
+	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&wr)))
+	f := frameOf(hwnd)
 	x, y := to.left-(f.left-int(wr[0])), to.top-(f.top-int(wr[1]))
-	procSetWindowPos.Call(p.hwnd, 0, uintptr(x), uintptr(y),
+	procSetWindowPos.Call(hwnd, 0, uintptr(x), uintptr(y),
 		uintptr(to.right+int(wr[2])-f.right-x), uintptr(to.bottom+int(wr[3])-f.bottom-y), swpNoZOrderActivate)
 }
 
@@ -325,17 +377,11 @@ func (w *mainWindow) logLevel() string {
 	return configLogLevel(cfg.Log)
 }
 
-// showLevel selects the log level in both drop-downs.
+// showLevel selects the log level in its drop-down.
 func (w *mainWindow) showLevel() {
-	combos := []uintptr{control(w.hwnd, idLogLevel)}
-	if w.panel != nil {
-		combos = append(combos, control(w.panel.hwnd, idPanelLevel))
-	}
-	i := logLevelIndex(w.logLevel())
-	for _, h := range combos {
-		procSendMessageW.Call(h, cbSetCurSel, uintptr(i), 0)
-		procEnableWindow.Call(h, boolArg(!w.busy))
-	}
+	h := control(w.hwnd, idLogLevel)
+	procSendMessageW.Call(h, cbSetCurSel, uintptr(logLevelIndex(w.logLevel())), 0)
+	procEnableWindow.Call(h, boolArg(!w.busy))
 }
 
 // levelSelected sets the level chosen in combo: in config, for the next time

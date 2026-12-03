@@ -80,10 +80,17 @@ func TestDetailOf_meta(t *testing.T) {
 	s := MainState{Reachable: true, Backend: agent.Backend{Mode: "vault"}, Listing: true, Listed: vaultops.ListResult{Initialized: true}}
 	sel := &vaultops.IdentityView{Fingerprint: "SHA256:a", Meta: agent.KeyMeta{Tags: []string{"corp"}, ExpiresOn: "2027-01-01", Notify: true, AddedAt: time.Now()}}
 	text := strings.Join(detailOf(s, sel).Certificate, "\n")
-	for _, want := range []string{"Tags: corp", "Replace by: 2027-01-01", "Notify", "Age:"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("%q is not in\n%s", want, text)
+	if !strings.Contains(text, "Age:") {
+		t.Errorf("no age in %q", text)
+	}
+	for _, not := range []string{"Tags:", "Replace by:", "Notify"} { // the Details view has them
+		if strings.Contains(text, not) {
+			t.Errorf("%q is in %q", not, text)
 		}
+	}
+	sel.Meta.RetireOn = "2027-02-01"
+	if d := detailOf(s, sel); !strings.HasPrefix(d.Sub, "to be removed on 2027-02-01") {
+		t.Errorf("says %q", d.Sub)
 	}
 }
 

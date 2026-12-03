@@ -184,7 +184,7 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 
 ![The tray's Keys page](../demos/tray/keys.png)
 
-The Known hosts page searches `known_hosts` and removes hosts from it; the menu of a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
+The Known hosts page searches `known_hosts` and removes hosts from it; **More…** beside a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
 
 The tray is told by the agent when something changes, so what is done in a terminal or in WSL shows at once. An agent that cannot tell it, such as another program's, is asked every 2 seconds, or every 10 when nothing has happened for a while.
 
@@ -198,12 +198,13 @@ The tray is told by the agent when something changes, so what is done in a termi
 **Keys**
 
 - drop key files on the window to add them, and filter the list when it has more than 8 keys;
-- list the agent's keys, or the vault's, with the selected key's details beside them;
+- list the agent's keys, or the vault's, and whether each asks before it is used, with the selected key beside them: **Details** to change what is kept of it, **Key data** for its fingerprint, public key, certificate and where it came from;
 - add a key file, import keys from the Windows ssh-agent or from PuTTY / Pageant, or create a new key;
 - unlock a key from `key_paths` that needs its passphrase (its status reads **Needs passphrase**; **Unlock…** asks for it);
 - export a key with a file as a PuTTY `.ppk`;
-- see when a key was last used, and give it tags, notes or a date to replace it on; replace it with a new one (right-click it), and audit all of them with **Audit…** ([Looking after keys](hygiene.md));
-- remove, rename, load or unload a key, switch its autoload, and copy its fingerprint or public key.
+- tick **Ask before each use**, **Notify when used** and **Load when the vault is unlocked**, which act at once, and give a key tags, notes or a date to replace it on, which **Save** saves;
+- see when a key was last used; replace it with a new one (**More…**), and audit all of them with **Audit…** ([Looking after keys](hygiene.md));
+- remove, rename, load or unload a key, and copy its fingerprint or public key. A right-click on a key opens the same menu as **More…**: what has no button of its own.
 
 **Vault**
 
@@ -243,13 +244,13 @@ This is a hurdle for casual snooping and no more. An administrator gets past it,
 
 ![The tray's Activity page](../demos/tray/activity.png)
 
-**Activity** lists what the agent was asked to do, newest first, as it happens: the program (a program in WSL with its distro), the key, the host where OpenSSH gave one, and how it went. Type in **Filter** to narrow it. **Open log file** opens the whole log (see [Config](config.md#log)). **Notify when a key is used** shows a notification such as "id_ed25519 used by git (Ubuntu · WSL)", for every key or only for those you mark: right-click a key on the Keys tab and choose **Notify when used**. It is off by default, and kept in the registry, under `HKCU\Software\sshush\Tray`; the marks are kept with the keys, by the agent.
+**Activity** lists what the agent was asked to do, newest first, as it happens: the program (a program in WSL with its distro), the key, the host where OpenSSH gave one, and how it went. Type in **Filter** to narrow it. **Open log file** opens the whole log (see [Config](config.md#log)). In Settings, under **Notifications**, **Each use of a key** shows a notification such as "id_ed25519 used by git (Ubuntu · WSL)", for every key or only for those with **Notify when used** ticked on the Keys tab. It is off by default, and kept in the registry, under `HKCU\Software\sshush\Tray`; the marks are kept with the keys, by the agent.
 
-**Ask before a key is used**, on the same page, turns on approval (see [Config](config.md#approval)): a dialog above every window names the program, what started it, the key and, where OpenSSH gave one, the host. Click a button, or press its letter: Deny is selected when it opens, and nothing counts for the first moment, so what you were typing is not an answer. **Verify with Windows Hello** has Windows verify you as well. **Allowed…** lists what may use keys without asking, and revokes it. Right-click a key on the Keys tab and choose **Require approval for each use** to be asked about that one every time.
+**Ask before a key is used**, in Settings under **Approval**, turns on approval (see [Config](config.md#approval)): a dialog above every window names the program, what started it, the key and, where OpenSSH gave one, the host. Click a button, or press its letter: Deny is selected when it opens, and nothing counts for the first moment, so what you were typing is not an answer. **Verify with Windows Hello** has Windows verify you as well. **Remembered approvals** lists what may use keys without asking, and revokes it. Tick **Ask before each use** for a key on the Keys page to be asked about that one every time. Its **Ask** column says what each key asks for itself.
 
-**Show log**, at the foot of the window and in the tray's menu, opens a panel docked to the window's side that shows the log line by line as it is written. It follows the window when it moves; drag its edge to make it wider. **Pause** holds it still, and selecting text does too. **Level** sets how much the agent records: *Off*, *Info*, *Info + listings* or *Debug*. The Settings page has the same choice under **Logging**, and a box that shows or hides the panel. A new level is saved to `[log]` in the config and takes effect at once, without restarting the agent or locking the vault.
+**Show log**, at the foot of the window and in the tray's menu, opens a panel docked to the window's side that shows the log line by line as it is written. It follows the window when it moves; drag its edge to make it wider. **Pause** holds it still, and selecting text does too. **Record what the agent does**, in Settings under **General**, sets how much there is to show: *Off*, *Info*, *Info + listings* or *Debug*. A new level is saved to `[log]` in the config and takes effect at once, without restarting the agent or locking the vault.
 
-**Settings** edits what the agent serves and where: the agent type, its pipe, whether it also answers as Pageant and on a Cygwin socket for Git Bash, the vault file, the key files and the folders searched for keys. Changes to what the agent does take effect when you press **Restart agent**.
+**Settings** edits what the agent serves and where: the agent type, its pipe, whether it also answers as Pageant and on a Cygwin socket for Git Bash, the vault file, the key files and the folders searched for keys. They are under **Agent** and **Keys and folders**, and are saved with **Save**; changes to what the agent does take effect when you press **Restart agent**. The other categories act at once: the theme, starting at sign-in, the log level and setup under **General**, WSL, approval, notifications, and the hotkeys and terminal under **Shortcuts and Connect**.
 
 The footer runs `sshush selftest`. When it passes, the report offers the extended test (`sshush selftest --extended`): Yes starts a temporary sshush SSH server on 127.0.0.1, logs in to it with the agent's first key, and shuts it down again.
 
@@ -282,7 +283,7 @@ sshush wsl list
 sshush wsl setup Ubuntu
 ```
 
-or **WSL…** on the tray's Settings page, then **Set up…**. It shows what changes and asks. Then it:
+or **WSL** on the tray's Settings page, which asks each distro that runs how it stands (**Ask again** asks anew; one that is not running is not started), then **Set up…**. It shows what changes and asks. Then it:
 
 - puts `sshush-wsl-relay`, a small Linux program that comes with sshush on Windows, into `~/.local/bin` in the distro;
 - adds a few lines to your shell's startup file (bash, zsh, fish, or `~/.profile` for another), which start the relay and set `SSH_AUTH_SOCK`. Where there is no `sshush` they also define one that runs `sshush.exe`, so `sshush list` works in the distro;

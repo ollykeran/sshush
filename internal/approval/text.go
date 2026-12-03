@@ -34,24 +34,37 @@ func KeyName(comment, fp string) string {
 	return audit.Clean(fp)
 }
 
-// Lines describes r for people, a line each.
-func Lines(r agent.ApprovalRequest) []string {
-	lines := []string{"Program: " + Program(r.Client)}
-	if r.Exe != "" {
-		lines = append(lines, "Path: "+audit.Clean(r.Exe))
+// Field is one fact about a request. Value comes from outside, so what shows
+// it has to keep it apart from the labels: padded with spaces, it can wrap into
+// what looks like a line of its own.
+type Field struct{ Label, Value string }
+
+// Fields describes r for people: first what is asked for, then who asks.
+func Fields(r agent.ApprovalRequest) []Field {
+	fields := []Field{{"Key", KeyName(r.KeyComment, r.KeyFP)}}
+	add := func(label, value string) {
+		if value != "" {
+			fields = append(fields, Field{label, audit.Clean(value)})
+		}
 	}
-	lines = append(lines, "Key: "+KeyName(r.KeyComment, r.KeyFP))
 	if r.KeyComment != "" {
-		lines = append(lines, "Fingerprint: "+audit.Clean(r.KeyFP))
+		add("Fingerprint", r.KeyFP)
 	}
-	if r.Via == agent.ViaForwarded && r.Remote != "" {
-		lines = append(lines, "Forwarded to host: "+audit.Clean(r.Remote))
+	add("For", r.HostName)
+	add("Host key", r.Host)
+	if r.Via == agent.ViaForwarded {
+		add("Forwarded to host", r.Remote)
 	}
-	if r.HostName != "" {
-		lines = append(lines, "For: "+audit.Clean(r.HostName))
-	}
-	if r.Host != "" {
-		lines = append(lines, "Host key: "+r.Host)
+	fields = append(fields, Field{"Program", Program(r.Client)})
+	add("Path", r.Exe)
+	return fields
+}
+
+// Lines is Fields, a line each.
+func Lines(r agent.ApprovalRequest) []string {
+	var lines []string
+	for _, f := range Fields(r) {
+		lines = append(lines, f.Label+": "+f.Value)
 	}
 	return lines
 }
@@ -62,9 +75,9 @@ func GrantLine(g agent.Grant) string {
 	if g.AllApps {
 		who = "every program on this machine"
 	}
-	until := "until the agent is locked"
+	until := "until a lock, user switch or sleep"
 	if !g.Expires.IsZero() {
-		until = "until " + g.Expires.Local().Format("15:04")
+		until = "until " + g.Expires.Local().Format("15:04") + ", or a lock, user switch or sleep before then"
 	}
 	return KeyName(g.KeyComment, g.KeyFP) + "  " + who + "  " + until
 }

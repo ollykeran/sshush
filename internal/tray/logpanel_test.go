@@ -11,30 +11,30 @@ import (
 	"github.com/ollykeran/sshush/internal/config"
 )
 
-func TestPanelPlace(t *testing.T) {
-	work := rect{0, 0, 1920, 1040}
+func TestPanelRoom(t *testing.T) {
+	screen, left, small := rect{0, 0, 1920, 1040}, rect{-1920, 0, 0, 1040}, rect{0, 0, 1280, 700}
 	for _, tc := range []struct {
-		name       string
-		main, want rect
+		name             string
+		main, work, want rect
+		width            int
 	}{
-		{"room at the right", rect{100, 50, 1000, 650}, rect{1000, 50, 1400, 650}},
-		{"only at the left", rect{900, 50, 1800, 650}, rect{500, 50, 900, 650}},
-		{"maximized", work, rect{1520, 0, 1920, 1040}},
-		{"neither side", rect{200, 10, 1700, 900}, rect{1300, 10, 1700, 900}},
-		{"half off the right", rect{1500, 10, 2400, 900}, rect{1100, 10, 1500, 900}},
-		{"half off the left", rect{-600, 10, 300, 900}, rect{300, 10, 700, 900}},
-		{"half below", rect{100, 700, 1000, 1400}, rect{1000, 700, 1400, 1040}},
+		{"room already", rect{100, 50, 1000, 650}, screen, rect{100, 50, 1000, 650}, 440},
+		{"moves left", rect{900, 50, 1800, 650}, screen, rect{580, 50, 1480, 650}, 440},
+		{"panel narrows", rect{100, 10, 1700, 900}, screen, rect{0, 10, 1600, 900}, 320},
+		{"filling the screen", screen, screen, rect{0, 0, 1620, 1040}, 300},
+		{"small screen", rect{170, 0, 1110, 700}, small, rect{0, 0, 940, 700}, 340},
+		{"half off the left", rect{-600, 10, 300, 900}, screen, rect{0, 10, 900, 900}, 440},
+		{"half below", rect{100, 700, 1000, 1400}, screen, rect{100, 340, 1000, 1040}, 440},
+		{"second screen", rect{-900, 0, 0, 600}, left, rect{-1340, 0, -440, 600}, 440},
 	} {
-		if got := panelPlace(tc.main, work, 400); got != tc.want {
-			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
+		got, width := panelRoom(tc.main, tc.work, 440, 668, 300)
+		if got != tc.want || width != tc.width {
+			t.Errorf("%s: %+v and %d, want %+v and %d", tc.name, got, width, tc.want, tc.width)
 		}
-	}
-	// A screen left of the main one, and one narrower than the panel.
-	if got := panelPlace(rect{-1800, 0, -900, 600}, rect{-1920, 0, 0, 1040}, 400); got != (rect{-900, 0, -500, 600}) {
-		t.Errorf("second screen: %+v", got)
-	}
-	if got := panelPlace(rect{0, 0, 300, 300}, rect{0, 0, 300, 300}, 400); got != (rect{0, 0, 300, 300}) {
-		t.Errorf("small screen: %+v", got)
+		p := panelBeside(got, width)
+		if p.left != got.right || p.top != got.top || p.bottom != got.bottom || p.right > tc.work.right {
+			t.Errorf("%s: the panel is at %+v", tc.name, p)
+		}
 	}
 }
 
@@ -42,16 +42,10 @@ func TestPanelLayout(t *testing.T) {
 	for _, dpi := range []int{96, 144, 192} {
 		boxes := panelLayout(scale(panelMinW-16, dpi), scale(300, dpi), dpi)
 		for a, x := range boxes {
-			if a == idPanelLevel {
-				x.h = scale(lyFieldH, dpi)
-			}
 			if x.x < 0 || x.x+x.w > scale(panelMinW-16, dpi) || x.y+x.h > scale(300, dpi) || x.w <= 0 || x.h <= 0 {
 				t.Errorf("dpi %d: %d at %+v is outside", dpi, a, x)
 			}
 			for b, y := range boxes {
-				if b == idPanelLevel {
-					y.h = scale(lyFieldH, dpi)
-				}
 				if a != b && overlaps(x, y) {
 					t.Errorf("dpi %d: %d and %d overlap", dpi, a, b)
 				}

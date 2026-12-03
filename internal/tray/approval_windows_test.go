@@ -7,8 +7,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/approval"
 	"github.com/ollykeran/sshush/internal/vaultops"
 )
 
@@ -345,4 +347,49 @@ func TestApprovalForgetsTheLast(t *testing.T) {
 		t.Errorf("second: %+v", got)
 	}
 	a.stop(u)
+}
+
+// Enter and Esc deny from a field that scrolls too, which takes keys itself.
+func TestApprovalFieldDenies(t *testing.T) {
+	for name, key := range map[string]uintptr{"enter": 0x0D, "esc": 0x1B} {
+		t.Run(name, func(t *testing.T) {
+			asUser(t)
+			a := newApprovals(t)
+			r := testRequest("r")
+			r.KeyComment = strings.Repeat("long ", 60)
+			u, d := a.open(r)
+			edit := d.item(int(approveValue(0)))
+			d.send(d.hwnd, wmNextDlgCtl, edit, 1)
+			procPostMessageW.Call(edit, 0x0100, key, 1) // WM_KEYDOWN
+			d.gone()
+			if got := a.answer(); got != (agent.ApprovalAnswer{ID: "r"}) {
+				t.Errorf("sent %+v", got)
+			}
+			a.stop(u)
+		})
+	}
+}
+
+// What the dialog says fits where it says it.
+func TestApprovalFits(t *testing.T) {
+	for name, r := range demoRequests() {
+		t.Run(name, func(t *testing.T) {
+			a := newApprovals(t)
+			u, d := a.open(r)
+			for i, f := range approval.Fields(r) {
+				id := int(approveValue(i))
+				var rc [4]int32
+				procGetClientRect.Call(d.item(id), uintptr(unsafe.Pointer(&rc)))
+				if need := textHeight(d.item(id), int(rc[2])); !approvalScrolls(f.Value) && need > int(rc[3]) {
+					t.Errorf("%s needs %d, has %d", f.Label, need, rc[3])
+				}
+			}
+			if d.focus() != idCancel {
+				t.Errorf("focus on %d", d.focus())
+			}
+			d.click(idCancel)
+			a.answer()
+			a.stop(u)
+		})
+	}
 }

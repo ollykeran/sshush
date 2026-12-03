@@ -2,7 +2,7 @@
 
 What sshush does around a key besides holding it: which hosts it is offered to, letting it in to servers, adding it to GitHub or GitLab, and signing commits with it.
 
-Each is a command, an item in the menu of a key in the tray (right-click it on the Keys tab), and an item in the TUI's key menu (`m` on the Agent tab).
+Each is a command, an item in a key's menu in the tray (**More…** beside it on the Keys page, or a right-click), and an item in the TUI's key menu (`m` on the Agent tab).
 
 ## Which hosts a key is offered to
 

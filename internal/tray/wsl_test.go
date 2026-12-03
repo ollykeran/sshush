@@ -10,15 +10,6 @@ import (
 	"github.com/ollykeran/sshush/internal/version"
 )
 
-func TestWSLTemplate(t *testing.T) {
-	ids := templateIDs(t, wslTemplate())
-	for _, id := range []uint16{idWSLList, idWSLDetail, idWSLSetUp, idWSLRemove, idWSLAgain, idMessage, idCancel} {
-		if _, ok := ids[id]; !ok {
-			t.Errorf("no item %d", id)
-		}
-	}
-}
-
 func TestWSLDistros(t *testing.T) {
 	relay := doctor.Distro{Name: "A", Relay: version.Version, Answers: true, Transport: "vsock"}
 	old := relay

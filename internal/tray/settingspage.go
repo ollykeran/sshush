@@ -58,8 +58,6 @@ const (
 	idSetDiscard
 	// Not settings, so they are after them: see settingsCommand.
 	idSetWizard
-	idSetWSL
-	idSetMore
 )
 
 // agentTypeChoice is one of the Settings page's choices for [agent].type.
@@ -91,7 +89,7 @@ func agentTypeChoices(current string) []agentTypeChoice {
 var settingsCaptions = map[uint16]string{
 	idSetTypeCaption:    "Where ssh gets its keys from.",
 	idSetSocketCaption:  `The pipe ssh reaches the agent on, such as \\.\pipe\openssh-ssh-agent.`,
-	idSetVaultCaption:   "The vault file. It need not exist yet: create it on the Vault page.",
+	idSetVaultCaption:   "The vault file. It need not exist yet: create it on the Vault tab.",
 	idSetPageantCaption: "Lets MobaXterm (Use external Pageant), WinSCP and PuTTY use these keys.",
 	idSetCygwinCaption:  "Lets Git Bash's ssh, and git with its own ssh, use these keys.",
 	idSetCardsCaption:   "Offers the keys of the smartcards Windows knows, which ask for their PIN.",
@@ -142,7 +140,7 @@ func settingsProblems(s config.CoreSettings) []FieldProblem {
 	default:
 		file := vault.ResolveToFile(utils.ExpandHomeDirectory(vaultPath))
 		if _, err := os.Stat(file); err != nil && s.AgentType == config.AgentTypeVault {
-			warn(idSetVaultCaption, "There is no vault there yet: the agent waits until you create it on the Vault page.")
+			warn(idSetVaultCaption, "There is no vault there yet: the agent waits until you create it on the Vault tab.")
 		} else if err != nil && !isDirPath(filepath.Dir(file)) {
 			warn(idSetVaultCaption, "The folder does not exist yet; it is made when the vault is created.")
 		}
@@ -192,7 +190,13 @@ func settingsCaption(field uint16, problems []FieldProblem) (text string, proble
 func settingsCaptionFor(field uint16, s config.CoreSettings, problems []FieldProblem) string {
 	text, problem := settingsCaption(field, problems)
 	if problem == nil && field == idSetCygwinCaption && s.CygwinSocket {
-		return "In Git Bash: export SSH_AUTH_SOCK=" + cygwinSocketShown(s.CygwinSocketPath)
+		return "In Git Bash: " + cygwinLine(s)
+	}
+	if problem == nil && field == idSetKeysCaption && len(s.KeyPaths) == 0 {
+		return "None yet. Files here are loaded when the agent serves key files."
+	}
+	if problem == nil && field == idSetDirsCaption && len(s.SearchDirs) == 0 {
+		return "None: the TUI and 'sshush find' look in your .ssh folder alone."
 	}
 	if problem == nil && field == idSetPageantCaption && s.PageantEmulation {
 		if window, pipe := pageantServes(); window {
@@ -206,6 +210,11 @@ func settingsCaptionFor(field uint16, s config.CoreSettings, problems []FieldPro
 		}
 	}
 	return text
+}
+
+// cygwinLine is the line that points Git Bash at the Cygwin socket.
+func cygwinLine(s config.CoreSettings) string {
+	return "export SSH_AUTH_SOCK=" + cygwinSocketShown(s.CygwinSocketPath)
 }
 
 // cygwinSocketShown is the Cygwin socket file's path as Git Bash would take
