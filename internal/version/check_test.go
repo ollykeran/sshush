@@ -485,3 +485,20 @@ func TestNewer(t *testing.T) {
 		}
 	}
 }
+
+func TestOlder(t *testing.T) {
+	orig := Version
+	defer func() { Version = orig }()
+	for _, tc := range []struct {
+		have, other string
+		want        bool
+	}{
+		{"1.2.4", "1.2.3", true}, {"1.10.0", "1.9.9", true}, {"1.2.3", "1.2.3", false}, {"1.2.3", "1.3.0", false},
+		{"1.2.3", "", false}, {"1.2.3", "dev", false}, {"dev", "0.0.1", false},
+	} {
+		Version = tc.have
+		if got := Older(tc.other); got != tc.want {
+			t.Errorf("%s with %s: %v", tc.have, tc.other, got)
+		}
+	}
+}

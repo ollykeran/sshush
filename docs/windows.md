@@ -291,7 +291,7 @@ or **WSL** on the tray's Settings page, which asks each distro that runs how it 
 - adds a few lines to your shell's startup file (bash, zsh, fish, or `~/.profile` for another), which start the relay and set `SSH_AUTH_SOCK`. Where there is no `sshush` they also define one that runs `sshush.exe`, so `sshush list` works in the distro;
 - with `--systemd`, adds a user unit that starts the relay before a shell has.
 
-Only your home directory in the distro is written to. `sshush wsl setup` again updates the relay after sshush on Windows was updated, and `sshush wsl remove Ubuntu` undoes it. `sshush wsl list` says how each distro that runs reaches the agent, and which version is in it; `--all` starts the others to ask them. A distro whose sshush already has an agent of its own is left alone.
+Only your home directory in the distro is written to. After sshush on Windows is updated, by the MSI, winget or the Store, the tray updates the relay in each distro as it first sees the distro running, and says so in a notification. It asks instead, by pointing to Settings > WSL, when your shell's startup file would change too. `sshush wsl setup` again does the same by hand, keeping a systemd unit it wrote before, and `sshush wsl remove Ubuntu` undoes it. `sshush wsl list` says how each distro that runs reaches the agent, and which version is in it; `--all` starts the others to ask them. A distro whose sshush already has an agent of its own is left alone.
 
 `~/.local/bin/sshush-wsl-relay status` in the distro says how the relay reaches Windows.
 
