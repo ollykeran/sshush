@@ -46,6 +46,9 @@ const (
 	idAppTerminalCaption
 	idAppCommandCaption
 	idAppPuTTYCaption
+	idAppMobaCaption
+	idAppMobaOpenCaption
+	idAppWSLCaption
 )
 
 // rowKind is how a row is laid out.
@@ -85,7 +88,8 @@ const (
 	catWSL
 	catApproval
 	catNotify
-	catConnect
+	catShortcuts
+	catConnect // last, as catLabels is sized by it
 )
 
 var categories = []category{
@@ -123,12 +127,17 @@ var categories = []category{
 		{kind: rowCheck, title: idNoteMarked, caption: idNoteMarkedCaption},
 		{kind: rowCheck, title: idNoteCert, caption: idNoteCertCaption},
 	}},
-	catConnect: {"Shortcuts and Connect", false, []settingRow{
+	catShortcuts: {"Shortcuts", false, []settingRow{
 		{kind: rowCombo, title: idAppLockLabel, control: idAppLock, caption: idAppLockCaption},
 		{kind: rowCombo, title: idAppUnlockLabel, control: idAppUnlock, caption: idAppUnlockCaption},
+	}},
+	catConnect: {"Connections", false, []settingRow{
 		{kind: rowCombo, title: idAppTerminalLabel, control: idAppTerminal, caption: idAppTerminalCaption},
 		{kind: rowField, title: idAppCommandLabel, control: idAppCommand, caption: idAppCommandCaption},
 		{kind: rowCheck, title: idAppPuTTY, caption: idAppPuTTYCaption},
+		{kind: rowCheck, title: idAppMoba, caption: idAppMobaCaption},
+		{kind: rowCombo, title: idAppMobaOpenLabel, control: idAppMobaOpen, caption: idAppMobaOpenCaption},
+		{kind: rowCheck, title: idAppWSL, caption: idAppWSLCaption},
 	}},
 }
 
@@ -212,9 +221,12 @@ var atOnceCaptions = map[uint16]string{
 	idLogLevelCaption:    "What Activity and Show log have to show. Takes effect at once.",
 	idAppLockCaption:     "Locks the vault from any program.",
 	idAppUnlockCaption:   "Asks for the passphrase from any program.",
-	idAppTerminalCaption: "Where Connect, in the icon's menu, runs ssh.",
-	idAppCommandCaption:  "For A command, above. %h is the host.",
-	idAppPuTTYCaption:    "Beside the hosts in your ssh config.",
+	idAppTerminalCaption: "Where the Connections tab runs ssh.",
+	idAppCommandCaption:  "For A command, above. %h is the host, and %c the whole command, which WSL and MobaXterm rows need.",
+	idAppPuTTYCaption:    "On the Connections tab, beside the hosts in your ssh config.",
+	idAppMobaCaption:     "Its SSH sessions, as MobaXterm.ini has them.",
+	idAppMobaOpenCaption: "ssh always uses this agent. MobaXterm does when it is set to use external Pageant.",
+	idAppWSLCaption:      "From the ssh config of each distro set up to use this agent. A stopped distro is not started to look.",
 }
 
 // settingsTemplate is the Settings page's controls, hidden until its tab is
@@ -233,8 +245,9 @@ func settingsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		idAskTitle: "Ask before a key is used", idAskHello: "Verify with Windows Hello", idAskGrantsTitle: "Remembered approvals", idAskGrants: "View…",
 		idNoteOn: "Each use of a key", idNoteMarked: "Only keys I choose", idNoteCert: "15 minutes before a certificate expires",
 		idLogLevelLabel: "Record what the agent does",
-		idAppLockLabel:  "Hotkey to lock", idAppUnlockLabel: "Hotkey to unlock", idAppTerminalLabel: "Connect opens",
-		idAppCommandLabel: "Command", idAppPuTTY: "List PuTTY's saved sessions under Connect",
+		idAppLockLabel:  "Hotkey to lock", idAppUnlockLabel: "Hotkey to unlock", idAppTerminalLabel: "Connections open in",
+		idAppCommandLabel: "Command", idAppPuTTY: "List PuTTY's saved sessions",
+		idAppMoba: "List MobaXterm's sessions", idAppMobaOpenLabel: "MobaXterm sessions open in", idAppWSL: "List hosts in WSL distros",
 	}
 	list := func(id uint16) dlgItem {
 		return dlgItem{style: wsChild | wsTabStop | wsVScroll | wsBorder | lbsNotify | lbsNoIntegral, id: id, class: classListBox}
@@ -396,7 +409,8 @@ func askModeCaption(mode string, pending bool) string {
 
 // appFormOf is what [tray] says, as the page has it.
 func appFormOf(c config.TrayConfig) appForm {
-	f := appForm{lock: c.HotkeyLock, unlock: c.HotkeyUnlock, putty: c.PuTTY, updates: c.CheckUpdates, flash: c.FlashOnUse}
+	f := appForm{lock: c.HotkeyLock, unlock: c.HotkeyUnlock, putty: c.PuTTY, updates: c.CheckUpdates, flash: c.FlashOnUse,
+		moba: c.MobaXterm, wsl: c.WSL, mobaOpen: mobaChoice(c.MobaXtermOpen)}
 	f.terminal, f.command = terminalChoice(c.Terminal)
 	return f
 }
@@ -415,6 +429,12 @@ func appChange(old config.TrayConfig, f appForm, id uint16) (c config.TrayConfig
 		g.terminal, g.command, caption = f.terminal, f.command, idAppCommandCaption
 	case idAppPuTTY:
 		g.putty = f.putty
+	case idAppMoba:
+		g.moba = f.moba
+	case idAppMobaOpen:
+		g.mobaOpen = f.mobaOpen
+	case idAppWSL:
+		g.wsl = f.wsl
 	case idAppUpdates:
 		g.updates = f.updates
 	case idAppFlash:

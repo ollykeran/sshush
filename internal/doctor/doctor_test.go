@@ -578,3 +578,10 @@ func TestDevices(t *testing.T) {
 		}
 	}
 }
+
+func TestParseProbeHomeAndSocket(t *testing.T) {
+	d := parseProbe("Ubuntu", "home /home/a b\nsshconfig /home/a b/dots/ssh_config\nversion \nrelay sshush-wsl-relay 1\nsocket /home/a b/.ssh/s.sock\nanswers 0\nconfig\n")
+	if d.Home != "/home/a b" || d.Socket != "/home/a b/.ssh/s.sock" || !d.Answers || d.SSHConfig != "/home/a b/dots/ssh_config" {
+		t.Errorf("got %+v", d)
+	}
+}

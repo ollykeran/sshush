@@ -122,6 +122,13 @@ func (w *mainWindow) fillApp() {
 	}
 	setText(control(w.hwnd, idAppCommand), f.command)
 	w.setCheck(idAppPuTTY, f.putty)
+	w.setCheck(idAppMoba, f.moba)
+	w.setCheck(idAppWSL, f.wsl)
+	labels = nil
+	for _, c := range mobaChoices {
+		labels = append(labels, c.label)
+	}
+	fillCombo(control(w.hwnd, idAppMobaOpen), labels, f.mobaOpen)
 	w.setCheck(idAppUpdates, f.updates)
 	w.setCheck(idAppFlash, f.flash)
 }
@@ -142,6 +149,7 @@ func (w *mainWindow) appForm() appForm {
 		lock: chosen(idAppLock, w.app.lock), unlock: chosen(idAppUnlock, w.app.unlock),
 		terminal: comboIndex(w.hwnd, idAppTerminal), command: windowText(control(w.hwnd, idAppCommand)),
 		putty: w.checked(idAppPuTTY), updates: w.checked(idAppUpdates), flash: w.checked(idAppFlash),
+		moba: w.checked(idAppMoba), wsl: w.checked(idAppWSL), mobaOpen: comboIndex(w.hwnd, idAppMobaOpen),
 	}
 }
 
@@ -212,7 +220,7 @@ func (w *mainWindow) leaveCommand() bool {
 // once, reporting whether it was one.
 func (w *mainWindow) nowCommand(id, code uint16) bool {
 	switch id {
-	case idAskMode, idAppLock, idAppUnlock, idAppTerminal:
+	case idAskMode, idAppLock, idAppUnlock, idAppTerminal, idAppMobaOpen:
 		if code != cbnSelChange {
 			return true
 		}
@@ -220,7 +228,7 @@ func (w *mainWindow) nowCommand(id, code uint16) bool {
 		if code != enKillFocus || !w.commandEdited() || w.leaving {
 			return true
 		}
-	case idAskHello, idAskGrants, idNoteOn, idNoteMarked, idNoteCert, idCygwinCopy, idAppPuTTY, idAppUpdates, idAppFlash:
+	case idAskHello, idAskGrants, idNoteOn, idNoteMarked, idNoteCert, idCygwinCopy, idAppPuTTY, idAppUpdates, idAppFlash, idAppMoba, idAppWSL:
 		if code != bnClicked {
 			return true
 		}
@@ -260,9 +268,10 @@ func (w *mainWindow) updateNow() {
 	w.setCheck(idNoteMarked, p.MarkedOnly)
 	w.setCheck(idNoteCert, p.CertExpiry)
 	enable(idNoteMarked, p.On)
-	for _, id := range []int{idAppLock, idAppUnlock, idAppTerminal, idAppPuTTY, idAppFlash} {
+	for _, id := range []int{idAppLock, idAppUnlock, idAppTerminal, idAppPuTTY, idAppFlash, idAppMoba, idAppWSL} {
 		enable(id, a.loaded)
 	}
+	enable(idAppMobaOpen, a.loaded && w.checked(idAppMoba))
 	enable(idAppUpdates, a.loaded && !packaged()) // the Store does that
 	enable(idAppCommand, a.loaded && comboIndex(w.hwnd, idAppTerminal) == len(terminalChoices)-1)
 	enable(idAskGrants, !w.busy)

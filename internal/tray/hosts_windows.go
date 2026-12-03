@@ -367,7 +367,7 @@ func sshHostProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			if err != nil {
 				setText(control(hwnd, idError), upperFirstRune(err.Error())+".")
 				procRedrawWindow.Call(control(hwnd, idError), 0, 0, rdwInvalidate|rdwErase)
-				procMessageBeep.Call(mbIconExclamation)
+				osBeep()
 				return 1
 			}
 			d.host = h

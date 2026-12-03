@@ -16,6 +16,8 @@ import (
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/doctor"
+	"github.com/ollykeran/sshush/internal/mobaxterm"
+	"github.com/ollykeran/sshush/internal/sshconfig"
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/vaultops"
 	"github.com/ollykeran/sshush/internal/version"
@@ -195,16 +197,29 @@ func (d *demo) run(t *testing.T, stdin, name string, args ...string) string {
 }
 
 func (d *demo) tray() *tray {
-	return &tray{env: d.venv, kick: make(chan struct{}, 1), recheck: make(chan struct{}, 1), redraw: make(chan struct{}, 1),
+	t := &tray{env: d.venv, kick: make(chan struct{}, 1), recheck: make(chan struct{}, 1), redraw: make(chan struct{}, 1),
 		flashes: make(chan struct{}, 1), connects: make(chan struct{}, 1), updates: make(chan struct{}, 1),
 		approvalKick: make(chan struct{}, 1)}
+	t.sources.Store(&demoSources)
+	return t
+}
+
+// demoSources is what the Connections page lists.
+var demoSources = connectSources{
+	Windows: []sshconfig.Alias{{Name: "bastion", HostName: "bastion.corp.example"}, {Name: "git", HostName: "git.corp.example"},
+		{Name: "build-01", HostName: "build-01.corp.example"}, {Name: "build-02", HostName: "build-02.corp.example"}},
+	WSL: []wslSource{{Distro: "Ubuntu", Socket: "/home/me/.ssh/sshush-windows.sock", Relay: true,
+		Hosts: []sshconfig.Alias{{Name: "devbox", HostName: "devbox.lan"}, {Name: "gpu", HostName: "10.0.0.40"}}},
+		{Distro: "Debian", Socket: "/home/me/.ssh/sshush-windows.sock", Stale: true, Hosts: []sshconfig.Alias{{Name: "pi", HostName: "pi.lan"}}}},
+	PuTTY: []string{"router"},
+	Moba:  []mobaxterm.Session{{Name: "nas", Folder: "Home", Host: "nas.home.example", Port: "2222", User: "admin"}},
 }
 
 // demoPages are the main window's pages, by the name of their pictures.
 var demoPages = []struct {
 	name string
 	tab  int
-}{{"keys", idMainTabKeys}, {"vault", idMainTabVault}, {"activity", idMainTabActivity}, {"known-hosts", idMainTabHosts}, {"settings", idMainTabSettings}}
+}{{"keys", idMainTabKeys}, {"vault", idMainTabVault}, {"activity", idMainTabActivity}, {"known-hosts", idMainTabHosts}, {"connections", idMainTabConnections}, {"settings", idMainTabSettings}}
 
 // openMain opens the main window, at its first size or at w by h, and returns
 // it with what closes it. A window restores the size the last one had, so each
@@ -412,13 +427,13 @@ func (d *demo) categories(t *testing.T, file func(string) string) {
 		w, done := d.openMain(t, d.tray(), size.w, size.h)
 		w.click(idMainTabSettings)
 		time.Sleep(700 * time.Millisecond)
-		for i, name := range []string{"general", "agent", "keys", "wsl", "approval", "notifications", "connect"} {
+		for i, name := range []string{"general", "agent", "keys", "wsl", "approval", "notifications", "shortcuts", "connect"} {
 			onWindow(w, func() { activeMain.selectCategory(i); activeMain.updateButtons(); activeMain.categoryShown() })
 			time.Sleep(300 * time.Millisecond)
 			shoot(t, w.hwnd, file(size.name+"settings-"+name))
 		}
 		onWindow(w, func() {
-			activeMain.app.caption, activeMain.app.problem = idAppCommandCaption, "The command needs %h, where the host goes."
+			activeMain.app.caption, activeMain.app.problem = idAppCommandCaption, "The command needs %h, where the host goes, or %c, where the command goes."
 			activeMain.updateButtons()
 		})
 		shoot(t, w.hwnd, file(size.name+"settings-connect-error"))

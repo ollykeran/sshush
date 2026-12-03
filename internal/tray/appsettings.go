@@ -23,9 +23,29 @@ const (
 	idAppPuTTY
 	idAppUpdates
 	idAppFlash
+	idAppMoba
+	idAppMobaOpenLabel
+	idAppMobaOpen
+	idAppWSL
 )
 
-// terminalChoices are what Connect can open; the last is a command.
+// mobaChoices are how a MobaXterm session can be opened.
+var mobaChoices = []struct{ value, label string }{
+	{config.MobaXtermOpenApp, "MobaXterm"},
+	{config.MobaXtermOpenSSH, "ssh, with the session's options"},
+}
+
+// mobaChoice is the choice that open, a [tray].mobaxterm_open, is.
+func mobaChoice(open string) int {
+	for i, c := range mobaChoices {
+		if c.value == open {
+			return i
+		}
+	}
+	return 0
+}
+
+// terminalChoices are what Connections can open in; the last is a command.
 var terminalChoices = []struct{ value, label string }{
 	{"", "Windows Terminal, if installed"},
 	{config.TerminalWT, "Windows Terminal"},
@@ -53,11 +73,17 @@ type appForm struct {
 	terminal              int
 	command               string
 	putty, updates, flash bool
+	moba, wsl             bool
+	mobaOpen              int
 }
 
 // settings is f as [tray], or why it cannot be.
 func (f appForm) settings() (c config.TrayConfig, problem string) {
-	c = config.TrayConfig{HotkeyLock: f.lock, HotkeyUnlock: f.unlock, PuTTY: f.putty, CheckUpdates: f.updates, FlashOnUse: f.flash}
+	c = config.TrayConfig{HotkeyLock: f.lock, HotkeyUnlock: f.unlock, PuTTY: f.putty, CheckUpdates: f.updates, FlashOnUse: f.flash,
+		MobaXterm: f.moba, WSL: f.wsl}
+	if f.mobaOpen > 0 && f.mobaOpen < len(mobaChoices) {
+		c.MobaXtermOpen = mobaChoices[f.mobaOpen].value
+	}
 	if f.terminal > 0 && f.terminal < len(terminalChoices) {
 		c.Terminal = terminalChoices[f.terminal].value
 	}

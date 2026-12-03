@@ -17,6 +17,8 @@ func TestWriteTray(t *testing.T) {
 	for _, c := range []TrayConfig{
 		{HotkeyLock: "win+alt+l", HotkeyUnlock: "win+f9", Terminal: `custom:"C:\my term.exe" -e ssh %h`, PuTTY: true, CheckUpdates: true, FlashOnUse: true},
 		{Terminal: TerminalWT, CheckUpdates: true},
+		{Terminal: "custom:alacritty -e %c", MobaXterm: true, MobaXtermOpen: MobaXtermOpenSSH, WSL: true},
+		{MobaXterm: true},
 		{},
 	} {
 		if err := WriteTrayToPath(path, c); err != nil {
@@ -37,7 +39,7 @@ func TestWriteTray(t *testing.T) {
 
 func TestTrayRejects(t *testing.T) {
 	for _, line := range []string{
-		`hotkey_lock = "l"`, `hotkey_unlock = "win+l"`, `terminal = "cmd"`, `terminal = "custom:x"`, `terminal = "custom: %h"`,
+		`hotkey_lock = "l"`, `hotkey_unlock = "win+l"`, `terminal = "cmd"`, `terminal = "custom:x"`, `terminal = "custom: %h"`, `terminal = "custom:%c x"`, `mobaxterm_open = "putty"`,
 		"hotkey_lock = \"win+alt+l\"\nhotkey_unlock = \"Alt+Win+L\"",
 	} {
 		path := filepath.Join(t.TempDir(), "config.toml")
@@ -51,7 +53,7 @@ func TestTrayRejects(t *testing.T) {
 }
 
 func TestTraySurvivesMarshal(t *testing.T) {
-	want := TrayConfig{HotkeyLock: "win+alt+l", Terminal: "conhost", PuTTY: true}
+	want := TrayConfig{HotkeyLock: "win+alt+l", Terminal: "conhost", PuTTY: true, MobaXterm: true, MobaXtermOpen: MobaXtermOpenSSH, WSL: true}
 	data, err := MarshalConfig(Config{AgentType: AgentTypeKeys, SocketPath: "/tmp/a.sock", Tray: want})
 	if err != nil {
 		t.Fatal(err)

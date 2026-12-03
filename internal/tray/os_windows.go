@@ -23,6 +23,7 @@ var (
 	osCopy           = clipboard.Copy
 	osCopySecret     = clipboard.CopySecret
 	osHelloAvailable = winhello.Available
+	osBeep           = exclamationBeep
 
 	sendApproval = approval.Answer
 	approvalNow  = time.Now
@@ -34,6 +35,10 @@ var (
 	osInputIsUsers = inputIsUsers
 	osForeground   = foregroundWindow
 )
+
+// exclamationBeep plays the sound Windows makes for a warning, when a dialog
+// opens to ask or says something is wrong.
+func exclamationBeep() { procMessageBeep.Call(mbIconExclamation) }
 
 func messageBoxW(owner uintptr, text string, flags uint32) int {
 	title, _ := windows.UTF16PtrFromString("sshush")
