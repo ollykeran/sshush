@@ -31,6 +31,8 @@ func forbidOS() {
 	osCopy = func(string) error { no("copy"); return nil }
 	osCopySecret = func(string) error { no("copy of a secret"); return nil }
 	osHelloAvailable = func() error { no("question about Windows Hello"); return nil }
+	// A beep is what the dialogs do, not a mistake, so it is only kept quiet.
+	osBeep = func() {}
 	sendApproval = func(string, agent.ApprovalAnswer) error { no("answer to the agent"); return nil }
 }
 

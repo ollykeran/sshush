@@ -40,6 +40,8 @@ func tabPage(id uint16) int {
 		return pageActivity
 	case idMainTabHosts:
 		return pageHosts
+	case idMainTabConnections:
+		return pageConnections
 	case idMainTabSettings:
 		return pageSettings
 	}

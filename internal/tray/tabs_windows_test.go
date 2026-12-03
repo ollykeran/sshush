@@ -14,7 +14,7 @@ import (
 
 const bmGetCheckMsg = 0x00F0
 
-var tabIDs = []int{idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabSettings}
+var tabIDs = []int{idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabConnections, idMainTabSettings}
 
 // openTabs opens the main window, for an agent that is not there.
 func openTabs(t *testing.T) (*testDialog, func()) {
