@@ -169,8 +169,8 @@ func TestKeyLinesAreCut(t *testing.T) {
 
 // A name with control characters in it cannot pass for the dialog's own words.
 func TestPastedNamesAreCleaned(t *testing.T) {
-	e := knownhosts.Entry{Hosts: []string{"a‮example"}, Key: hostKey(t)}
-	if s := keyLines([]knownhosts.Entry{e}, true); strings.ContainsRune(s, '‮') {
+	e := knownhosts.Entry{Hosts: []string{"a" + string(rune(0x202e)) + "example"}, Key: hostKey(t)}
+	if s := keyLines([]knownhosts.Entry{e}, true); strings.ContainsRune(s, rune(0x202e)) {
 		t.Errorf("%q", s)
 	}
 }
