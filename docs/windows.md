@@ -186,7 +186,7 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 
 The Connections page lists what you can open `ssh` to, each row named by where it came from: **Windows** for a host in `~/.ssh/config` and the files it includes, leaving out patterns and `Match`; **WSL** and a distro's name for one in the `~/.ssh/config` of a distro set up to use this agent, opened in that distro with its own config; **PuTTY** and **MobaXterm** for their saved sessions. Each source but the first is turned on under **Connections** in Settings ([options](config.md#tray)). Hosts you signed in to lately come first, where the agent knows their names. Double-click a row, or select it and press Enter, to open it in a window of its own. A distro that is stopped is not started to read it: what it had last is listed, marked stopped.
 
-The Known hosts page searches `known_hosts` and removes hosts from it; **More…** beside a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
+The Known hosts page searches and sorts `known_hosts`, adds host keys to it, by asking a host or from lines pasted, and removes hosts from it, several at once if you select them with Ctrl or Shift; **More…** beside a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
 
 The tray is told by the agent when something changes, so what is done in a terminal or in WSL shows at once. An agent that cannot tell it, such as another program's, is asked every 2 seconds, or every 10 when nothing has happened for a while.
 

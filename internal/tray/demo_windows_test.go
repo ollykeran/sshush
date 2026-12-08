@@ -288,6 +288,7 @@ func (d *demo) extra(t *testing.T, out string) {
 
 	d.keyStates(t, file)
 	d.categories(t, file)
+	d.hostsAdd(t, file)
 
 	// The log panel, and the main window with it.
 	w, done = d.openMain(t, d.tray(), 0, 0)
@@ -352,6 +353,43 @@ func (d *demo) extra(t *testing.T, out string) {
 	for name, r := range demoRequests() {
 		d.ask(t, r, file("approval-"+name))
 	}
+}
+
+// hostsAdd pictures Known hosts sorted by host, from the last, and the dialog
+// that adds to it, empty and with an error.
+func (d *demo) hostsAdd(t *testing.T, file func(string) string) {
+	t.Helper()
+	w, done := d.openMain(t, d.tray(), 0, 0)
+	d.page(w, idMainTabHosts, 0)
+	for range 2 {
+		click := nmListView{hdr: nmHdr{idFrom: idHostsList, code: lvnColumnClick}}
+		w.send(w.hwnd, wmNotify, idHostsList, uintptr(unsafe.Pointer(&click)))
+	}
+	time.Sleep(300 * time.Millisecond)
+	shoot(t, w.hwnd, file("hosts-sorted"))
+	for _, row := range []int{0, 2, 3} {
+		sel := lvItem{stateMask: lvisSelected, state: lvisSelected}
+		procSendMessageW.Call(w.item(idHostsList), lvmSetItemState, uintptr(row), uintptr(unsafe.Pointer(&sel)))
+	}
+	w.send(w.hwnd, wmNextDlgCtl, w.item(idHostsList), 1)
+	time.Sleep(300 * time.Millisecond)
+	shoot(t, w.hwnd, file("hosts-selected"))
+	done()
+
+	for _, s := range []struct{ name, host, hostErr, lines, linesErr string }{
+		{name: "hosts-add"},
+		{name: "hosts-add-error", host: "build-03.corp.example", hostErr: "Could not ask build-03.corp.example for its keys: it refused the connection."},
+		{name: "hosts-add-lines", lines: "build-03.corp.example ssh-ed25519 AAAA\r\nnot a key", linesErr: "Line 1 is not a line of known_hosts."},
+	} {
+		hostsAddDialog.host, hostsAddDialog.hostErr, hostsAddDialog.lines, hostsAddDialog.linesErr = s.host, s.hostErr, s.lines, s.linesErr
+		u := onDesktop(t, func() { _, _ = runTemplate(0, hostsAddTemplate(), hostsAddDialogProc) })
+		dl := u.dialog()
+		time.Sleep(500 * time.Millisecond)
+		shoot(t, dl.hwnd, file(s.name))
+		dl.escape()
+		u.wait()
+	}
+	hostsAddDialog.host, hostsAddDialog.hostErr, hostsAddDialog.lines, hostsAddDialog.linesErr = "", "", "", ""
 }
 
 // keyStates pictures the details pane's views and states.

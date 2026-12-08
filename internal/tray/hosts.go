@@ -1,8 +1,11 @@
 package tray
 
 import (
+	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +33,7 @@ const (
 	idHostsList
 	idHostsCaption
 	idHostsRemove
+	idHostsAdd
 )
 
 // The list's context menu: what can be done with a key elsewhere.
@@ -59,7 +63,7 @@ const (
 // hostsPage holds every control on the Known hosts page.
 var hostsPage = func() map[uint16]bool {
 	m := map[uint16]bool{}
-	for id := uint16(idHostsFilterLabel); id <= idHostsRemove; id++ {
+	for id := uint16(idHostsFilterLabel); id <= idHostsAdd; id++ {
 		m[id] = true
 	}
 	return m
@@ -96,6 +100,65 @@ func hostsMatching(entries []knownhosts.Entry, text string) []knownhosts.Entry {
 	return out
 }
 
+// hostsOrder is the column the list is sorted by, and whether from the last.
+// The zero value is by host.
+type hostsOrder struct {
+	col  int
+	desc bool
+}
+
+// hostsByLine is the file's own order, which the list starts in.
+var hostsByLine = hostsOrder{col: 3}
+
+// clicked is the order after the heading of col is clicked: by it, or the
+// other way when it is so already.
+func (o hostsOrder) clicked(col int) hostsOrder {
+	if o.col == col {
+		return hostsOrder{col, !o.desc}
+	}
+	return hostsOrder{col: col}
+}
+
+// sortHosts puts entries in the order o. Entries that tie stay in the file's
+// order, and hashed names, which cannot be read, come after the rest.
+func sortHosts(entries []knownhosts.Entry, o hostsOrder) {
+	key := func(e knownhosts.Entry) string {
+		switch o.col {
+		case 0:
+			return strings.ToLower(hostsRow(e)[0])
+		case 1:
+			return strings.ToLower(hostKeyType(e.Key))
+		case 2:
+			return ssh.FingerprintSHA256(e.Key)
+		}
+		return ""
+	}
+	slices.SortStableFunc(entries, func(a, b knownhosts.Entry) int {
+		if o.col == 0 && a.Hashed() != b.Hashed() {
+			if a.Hashed() {
+				return 1
+			}
+			return -1
+		}
+		c := cmp.Compare(key(a), key(b))
+		if c == 0 {
+			c = cmp.Compare(a.Line, b.Line)
+			if o.col != 3 {
+				return c // ties stay in the file's order, whichever way
+			}
+		}
+		if o.desc {
+			return -c
+		}
+		return c
+	})
+}
+
+// sameEntry reports whether a and b say the same, wherever they are.
+func sameEntry(a, b knownhosts.Entry) bool {
+	return a.Marker == b.Marker && slices.Equal(a.Hosts, b.Hosts) && bytes.Equal(a.Key.Marshal(), b.Key.Marshal())
+}
+
 // hostsStatus says what the list shows of total entries, or why nothing.
 func hostsStatus(total, shown int) string {
 	switch {
@@ -122,14 +185,81 @@ func hostsQuestion(e knownhosts.Entry) string {
 	return text
 }
 
+// hostsRemoveQuestion warns before the entries go: as hostsQuestion for one.
+func hostsRemoveQuestion(entries []knownhosts.Entry) string {
+	if len(entries) == 1 {
+		return hostsQuestion(entries[0])
+	}
+	var b strings.Builder
+	revoked := 0
+	for i, e := range entries {
+		if e.Marker == "revoked" {
+			revoked++
+		}
+		if i == maxAddShown {
+			fmt.Fprintf(&b, "…and %d more\n", len(entries)-i)
+			continue
+		}
+		if i > maxAddShown {
+			continue
+		}
+		name := audit.Clean(e.Names())
+		if e.Hashed() {
+			name = "line " + strconv.Itoa(e.Line) + ", hashed"
+		}
+		if e.Marker != "" {
+			name += "  @" + e.Marker
+		}
+		b.WriteString(name + "\n    " + hostKeyType(e.Key) + "  " + ssh.FingerprintSHA256(e.Key) + "\n")
+	}
+	text := "Remove these " + strconv.Itoa(len(entries)) + " entries from known_hosts?\n\n" + strings.TrimRight(b.String(), "\n") +
+		"\n\nssh then asks about their keys as for hosts it has never seen. If a key changed and you do not know why, " +
+		"somebody may be posing as the host: ask whoever runs it first."
+	switch {
+	case revoked == 1:
+		text += "\n\nOne of them marks a key as REVOKED. Without it, ssh takes that key again."
+	case revoked > 1:
+		text += fmt.Sprintf("\n\n%d of them mark keys as REVOKED. Without them, ssh takes those keys again.", revoked)
+	}
+	return text + "\n\nThe file as it is now is kept as known_hosts.old."
+}
+
+func entriesWord(n int) string {
+	if n == 1 {
+		return "1 entry"
+	}
+	return strconv.Itoa(n) + " entries"
+}
+
+// hostsRemoved says what removing asked entries did, when gone of them were
+// still in the file.
+func hostsRemoved(asked []knownhosts.Entry, gone int) string {
+	switch {
+	case gone == 0 && len(asked) == 1:
+		return "It was no longer in known_hosts."
+	case gone == 0:
+		return "They were no longer in known_hosts."
+	case len(asked) == 1:
+		return "Removed " + hostsRow(asked[0])[0] + " from known_hosts."
+	case gone < len(asked):
+		left, verb := len(asked)-gone, "were"
+		if left == 1 {
+			verb = "was"
+		}
+		return fmt.Sprintf("Removed %s from known_hosts; %d %s no longer there.", entriesWord(gone), left, verb)
+	}
+	return "Removed " + entriesWord(gone) + " from known_hosts."
+}
+
 // hostsTemplate is the Known hosts page's controls, hidden until its tab is
 // chosen, in reading order.
 func hostsTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint32, string) dlgItem) []dlgItem {
 	return []dlgItem{
 		label(idHostsFilterLabel, 0, "Filter"),
 		{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: idHostsFilter, class: classEdit},
+		btn(idHostsAdd, "Add…"),
 		btn(idHostsRefresh, "Refresh"),
-		{style: wsChild | wsTabStop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idHostsList, className: classListView, text: "Known hosts"},
+		{style: wsChild | wsTabStop | wsBorder | lvsReport | lvsShowSelAlway, id: idHostsList, className: classListView, text: "Known hosts"},
 		label(idHostsCaption, 0, hostsCaption),
 		btn(idHostsRemove, "Remove…"),
 	}
@@ -142,10 +272,12 @@ func hostsLayout(out map[uint16]box, body box, m layoutMetrics) {
 	k := &cardKit{out: out, m: m}
 	bw := k.nat(idHostsRefresh, 90)
 	out[idHostsRefresh] = box{body.x + body.w - bw, body.y, bw, btnH}
+	aw := k.nat(idHostsAdd, 90)
+	out[idHostsAdd] = box{body.x + body.w - bw - gap - aw, body.y, aw, btnH}
 	lw := k.nat(idHostsFilterLabel, 44)
 	out[idHostsFilterLabel] = box{body.x, body.y + (btnH-s(lyLabelH))/2, lw, s(lyLabelH)}
 	ex := body.x + lw + gap
-	out[idHostsFilter] = box{ex, body.y + (btnH-s(lyFieldH))/2, min(s(320), max(body.x+body.w-bw-gap-ex, 0)), s(lyFieldH)}
+	out[idHostsFilter] = box{ex, body.y + (btnH-s(lyFieldH))/2, min(s(320), max(body.x+body.w-bw-aw-2*gap-ex, 0)), s(lyFieldH)}
 	footH := max(btnH, 2*s(lyLabelH))
 	footY := body.y + body.h - footH
 	rw := k.nat(idHostsRemove, 90)
