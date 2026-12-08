@@ -450,17 +450,6 @@ func selftestText(r selftest.Report) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-func selftestIcon(s selftest.Status) uint32 {
-	switch s {
-	case selftest.OK:
-		return mbIconInformation
-	case selftest.Warn:
-		return mbIconWarning
-	default:
-		return mbIconError
-	}
-}
-
 const (
 	mbIconInformation = windows.MB_ICONINFORMATION
 	mbIconWarning     = windows.MB_ICONWARNING
