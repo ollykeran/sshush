@@ -94,6 +94,12 @@
       "detail": "the agent is not running"
     },
     {
+      "id": "agent.login",
+      "title": "SSH login",
+      "status": "skip",
+      "detail": "the agent is not running"
+    },
+    {
       "id": "win.pipe-owner",
       "title": "Agent pipe",
       "status": "skip",

@@ -41,6 +41,10 @@ func (s Status) severity() int { return slices.Index([]Status{Fail, Warn, OK, Sk
 // checkTimeout is how long one check may take.
 const checkTimeout = 2 * time.Second
 
+// loginTimeout is how long the SSH login may take: starting a server, then
+// logging in to it, each of which selftest gives a few seconds.
+const loginTimeout = 15 * time.Second
+
 // Fix is what can be done about what a check found.
 type Fix struct {
 	// Describe says what applying it does, as an instruction.
@@ -67,6 +71,8 @@ type Check struct {
 	// Asked is set on a check that runs only when somebody asked for it, since
 	// it uses a key, the network or another program at some length.
 	Asked bool
+	// Timeout, when set, is how long it may take instead of checkTimeout.
+	Timeout time.Duration
 }
 
 // Finding is a check and its result.
@@ -124,6 +130,7 @@ func Checks(o Options) []Check {
 		{ID: "agent.version", Title: "Agent version", Run: e.agentVersion},
 		{ID: "agent.keys", Title: "Loaded keys", Run: e.agentKeys},
 		{ID: "agent.sign", Title: "Signing", Run: e.agentSign, Asked: true},
+		{ID: "agent.login", Title: "SSH login", Run: e.agentLogin, Asked: true, Timeout: loginTimeout},
 		{ID: "win.sshagent-service", Title: "Windows ssh-agent service", Run: e.service},
 		{ID: "win.sshagent-keys", Title: "Keys left in the Windows ssh-agent", Run: e.serviceKeys},
 		{ID: "win.pageant-owner", Title: "Pageant", Run: e.pageantOwner},
@@ -170,13 +177,14 @@ func RunOne(ctx context.Context, o Options, id string) (Finding, error) {
 	return Finding{}, fmt.Errorf("no check is called %q", id)
 }
 
-// run runs checks side by side, each for at most timeout. One that does not
-// end in time is left behind.
+// run runs checks side by side, each for at most timeout or its own Timeout.
+// One that does not end in time is left behind.
 func run(ctx context.Context, checks []Check, timeout time.Duration) Report {
 	report := make(Report, len(checks))
 	var wg sync.WaitGroup
 	for i, c := range checks {
 		wg.Go(func() {
+			timeout := cmp.Or(c.Timeout, timeout)
 			ctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			done := make(chan Result, 1)

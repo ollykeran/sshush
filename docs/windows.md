@@ -46,13 +46,13 @@ If your profile already exists, sshush adds the line for you the first time it r
 
 ## Doctor
 
-`sshush doctor` looks for what gets in the way: Windows' ssh-agent service and the keys left in it, another program answering as Pageant or on the pipe, an `SSH_AUTH_SOCK` that points elsewhere, a Git or VS Code that runs an ssh which cannot open a pipe, `~/.ssh/config` lines that bypass the agent, too many keys, and WSL distros whose sshush is not this version. It only looks. Each check takes two seconds at most, and the exit status is 1 when one fails.
+`sshush doctor` looks for what gets in the way: Windows' ssh-agent service and the keys left in it, another program answering as Pageant or on the pipe, an `SSH_AUTH_SOCK` that points elsewhere, a Git or VS Code that runs an ssh which cannot open a pipe, `~/.ssh/config` lines that bypass the agent, too many keys, and WSL distros whose sshush is not this version. It also runs the selftest: the agent signs with a key, then logs in with it over SSH to a temporary sshush server on 127.0.0.1, as `sshush selftest --extended` does. It only looks. Each check takes two seconds at most (the SSH login fifteen), and the exit status is 1 when one fails.
 
 - `--fix` goes through the fixes and asks before each; `--fix=ID` does one. A fix that needs an administrator has Windows ask as well.
 - `--yes` does not ask, and leaves the administrator's fixes alone.
 - `--json` is for scripts. It may hold paths and account names from your PC.
 
-Nothing it finds is sent anywhere. The checksum check downloads the published checksums, as `sshush selftest` does. Running WSL distros are asked; stopped ones are not started.
+Nothing it finds is sent anywhere, and the SSH login does not leave your PC. The checksum check downloads the published checksums, as `sshush selftest` does. Running WSL distros are asked; stopped ones are not started.
 
 Coming from another agent: [Windows' ssh-agent](migrate-from-windows-ssh-agent.md), [Pageant](migrate-from-pageant.md), [1Password](migrate-from-1password.md).
 
@@ -254,9 +254,7 @@ This is a hurdle for casual snooping and no more. An administrator gets past it,
 
 **Settings** edits what the agent serves and where: the agent type, its pipe, whether it also answers as Pageant and on a Cygwin socket for Git Bash, the vault file, the key files and the folders searched for keys. They are under **Agent** and **Keys and folders**, and are saved with **Save**; changes to what the agent does take effect when you press **Restart agent**. The other categories act at once: the theme, starting at sign-in, the log level and setup under **General**, WSL, approval, notifications, the hotkeys under **Shortcuts**, and the terminal and the sources of the Connections page under **Connections**.
 
-The footer runs `sshush selftest`. When it passes, the report offers the extended test (`sshush selftest --extended`): Yes starts a temporary sshush SSH server on 127.0.0.1, logs in to it with the agent's first key, and shuts it down again.
-
-**Doctor…**, beside it, runs [`sshush doctor`](#doctor) and lists what it found, with a button that applies the selected fix, after asking. The tray also runs the checks by itself, every hour and when the agent changes, leaving out those that use a key, the network or WSL. When one fails, the icon gets a red dot.
+**Doctor…**, in the footer, runs [`sshush doctor`](#doctor), the selftest included, and lists what it found, with a button that applies the selected fix, after asking. The tray also runs the checks by itself, every hour and when the agent changes, leaving out those that use a key, the network or WSL. When one fails, the icon gets a red dot.
 
 The first time the window opens, it offers to **set up** sshush: where your keys are now, importing them, making sshush the agent `ssh`, Git and PuTTY use, WSL, security, and a test. Any page can be skipped, and nothing is done but by a button that says so. **Run setup again…** on the Settings page brings it back.
 

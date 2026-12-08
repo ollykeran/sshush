@@ -67,6 +67,9 @@ type System interface {
 	Agent(socketPath string) AgentInfo
 	// Sign has the agent sign with its key k.
 	Sign(socketPath string, k *sshagent.Key) error
+	// Login logs in over SSH with the agent's key to a temporary sshush server
+	// on loopback, as 'sshush selftest --extended' does.
+	Login(socketPath string) selftest.Check
 	// Answers reports whether anything listens at path.
 	Answers(path string) bool
 	// DaemonPID is the process the pidfile names.
@@ -228,6 +231,8 @@ func (local) Sign(socketPath string, k *sshagent.Key) error {
 	defer s.Close()
 	return selftest.Sign(s, k)
 }
+
+func (local) Login(socketPath string) selftest.Check { return selftest.Extended(socketPath) }
 
 func (local) Answers(path string) bool {
 	conn, err := transport.Dial(path)
