@@ -50,7 +50,7 @@ type Options struct {
 // tray never touches the agent.
 func Run(env vaultops.Env, opts Options) {
 	t := &tray{env: env, kick: make(chan struct{}, 1), recheck: make(chan struct{}, 1),
-		redraw: make(chan struct{}, 1), flashes: make(chan struct{}, 1), connects: make(chan struct{}, 1), updates: make(chan struct{}, 1),
+		redraw: make(chan struct{}, 1), flashes: make(chan struct{}, 1), connects: make(chan struct{}, 1), wslAsks: make(chan struct{}, 1), updates: make(chan struct{}, 1),
 		openOnReady: opts.OpenWindow, keyPaths: opts.KeyPaths,
 		approvalKick: make(chan struct{}, 1)}
 	refreshStartup()
@@ -89,13 +89,18 @@ type tray struct {
 	flashes chan struct{} // see flash
 	hotkeys hotkeys
 	// settings is [tray] as it was last read, one reader at a time, and
-	// connect and update what the menu has because of it.
+	// sources what the Connections page lists because of it, and update
+	// what the menu has.
 	settingsMu sync.Mutex
 	settings   atomic.Pointer[config.TrayConfig]
 	connects   chan struct{} // see connectChanged
-	connect    atomic.Pointer[connectMenu]
+	sources    atomic.Pointer[connectSources]
 	updates    chan struct{} // see updateChanged
 	update     atomic.Pointer[string]
+	// wslHosts is what the WSL distros' ssh configs have; see wslhosts_windows.go.
+	wslHosts   atomic.Pointer[[]wslSource]
+	wslAsks    chan struct{} // see askWSLHosts
+	wslReprobe atomic.Bool
 }
 
 func (t *tray) ready() {
@@ -109,6 +114,7 @@ func (t *tray) ready() {
 	t.watchAgent()
 	go t.watchUpdates()
 	go t.watchFiles()
+	go t.watchWSLHosts()
 	if t.openOnReady {
 		t.openMain()
 	}

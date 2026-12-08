@@ -106,7 +106,7 @@ var sectionHeaders = []uint16{idVaultSecHeader, idAutoLockTitle, idVaultFileHead
 // explanations. The Settings page's are in settingsCaptionIDs.
 var secondaryLabels = map[uint16]bool{
 	idVaultPasswdCaption: true, idVaultRecoveryCaption: true, idVaultFileCaption: true,
-	idVaultHelloCaption: true, idAutoLockCaption: true, idKeyAskCaption: true, idHostsCaption: true,
+	idVaultHelloCaption: true, idAutoLockCaption: true, idKeyAskCaption: true, idHostsCaption: true, idConnCaption: true,
 }
 
 // detailButtons are the selected key's actions, in reading order. Remove is
@@ -166,12 +166,13 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 
 	// The page tabs, side by side, the same width.
 	tabY := margin + s(lyTitleH+lyLabelH) + gap
-	tw := max(nat(idMainTabKeys, 90), nat(idMainTabVault, 90), nat(idMainTabSettings, 90), nat(idMainTabActivity, 90), nat(idMainTabHosts, 90))
+	tw := max(nat(idMainTabKeys, 90), nat(idMainTabVault, 90), nat(idMainTabSettings, 90), nat(idMainTabActivity, 90), nat(idMainTabHosts, 90), nat(idMainTabConnections, 90))
 	out[idMainTabKeys] = box{margin, tabY, tw, btnH}
 	out[idMainTabVault] = box{margin + tw, tabY, tw, btnH}
 	out[idMainTabActivity] = box{margin + 2*tw, tabY, tw, btnH}
 	out[idMainTabHosts] = box{margin + 3*tw, tabY, tw, btnH}
-	out[idMainTabSettings] = box{margin + 4*tw, tabY, tw, btnH}
+	out[idMainTabConnections] = box{margin + 4*tw, tabY, tw, btnH}
+	out[idMainTabSettings] = box{margin + 5*tw, tabY, tw, btnH}
 	out[idMainTabLine] = box{margin, tabY + btnH, right - margin, max(s(1), 1)}
 
 	// Command bar: what is not about one key.
@@ -259,6 +260,7 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	vaultLayout(out, page, m)
 	activityLayout(out, page, m)
 	hostsLayout(out, page, m)
+	connectionsLayout(out, page, m)
 	settingsLayout(out, page, m)
 	return out
 }

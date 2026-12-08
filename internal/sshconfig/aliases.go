@@ -30,13 +30,29 @@ const (
 // one is left out too, since it is to be given to programs. A file that cannot
 // be read names none. It also returns the files it looked at.
 func Aliases(path string) (found []Alias, files []string) {
-	r := aliasReader{dir: filepath.Dir(path)}
+	return AliasesIn(path, PathMap{})
+}
+
+// PathMap says where the paths an ssh config of another system names are, as
+// this one sees them: a WSL distro's are under \\wsl.localhost\<distro>. A
+// relative Include there is of ~/.ssh, as ssh has it for a user's config,
+// wherever the file itself is. Its zero value is this system.
+type PathMap struct {
+	Root string // where the other system's / is
+	Home string // the home folder there, as it names it: /home/me
+}
+
+// AliasesIn is [Aliases] of a config whose Include lines name paths of the
+// system m maps.
+func AliasesIn(path string, m PathMap) (found []Alias, files []string) {
+	r := aliasReader{dir: filepath.Dir(path), m: m}
 	r.file(path, 0)
 	return r.found, r.files
 }
 
 type aliasReader struct {
 	dir   string // what Include is relative to
+	m     PathMap
 	files []string
 	found []Alias
 	// names is the hosts of the Host line that applies.
@@ -100,6 +116,18 @@ func (r *aliasReader) hostName(to string) {
 
 // included is the files an Include of pattern is of.
 func (r *aliasReader) included(pattern string) []string {
+	if r.m.Root != "" {
+		switch rest, home := strings.CutPrefix(pattern, "~/"); {
+		case home:
+			pattern = filepath.Join(r.m.Root, filepath.FromSlash(r.m.Home), filepath.FromSlash(rest))
+		case strings.HasPrefix(pattern, "/"):
+			pattern = filepath.Join(r.m.Root, filepath.FromSlash(pattern))
+		default:
+			pattern = filepath.Join(r.m.Root, filepath.FromSlash(r.m.Home), ".ssh", filepath.FromSlash(pattern))
+		}
+		paths, _ := filepath.Glob(pattern)
+		return paths
+	}
 	if rest, ok := strings.CutPrefix(filepath.ToSlash(pattern), "~/"); ok {
 		home, err := os.UserHomeDir()
 		if err != nil {

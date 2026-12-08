@@ -30,6 +30,12 @@ type Distro struct {
 	Type string
 	// Answers reports whether ssh there reaches an agent on the config's socket.
 	Answers bool
+	// Home is $HOME there, and Socket the socket ssh there is to use, as the
+	// distro names them; "" when not known.
+	Home, Socket string
+	// SSHConfig is the file ~/.ssh/config is there, links followed, which
+	// Windows cannot follow from outside; "" when there is none.
+	SSHConfig string
 }
 
 // IsUserDistro reports whether the WSL distro name is one somebody works in,
@@ -42,6 +48,10 @@ func IsUserDistro(name string) bool {
 func (d Distro) Ready() bool {
 	return d.Err == nil && d.Answers && (d.Type == config.AgentTypeWindows || d.usesRelay())
 }
+
+// UsesRelay reports whether sshush-wsl-relay serves the distro's socket, not
+// an sshush there.
+func (d Distro) UsesRelay() bool { return d.usesRelay() }
 
 // usesRelay reports whether the distro relies on sshush-wsl-relay. Where there
 // is an sshush with a config, that says what the distro does.
@@ -100,6 +110,8 @@ func (d Distro) State() string {
 // answered before sshush does any first-run setup. It is read from stdin, as
 // wsl.exe would rewrite parts of it in an argument.
 const probeScript = `PATH="$HOME/.local/bin:$HOME/go/bin:$HOME/bin:/usr/local/bin:$PATH"
+echo "home $HOME"
+c=$(readlink -f "$HOME/.ssh/config" 2>/dev/null) && [ -f "$c" ] && echo "sshconfig $c"
 echo "version $(command sshush --version 2>/dev/null)"
 r="$HOME/.local/bin/sshush-wsl-relay"
 [ -x "$r" ] && echo "relay $("$r" version 2>/dev/null)"
@@ -110,6 +122,7 @@ case "$s" in
 esac
 [ -z "$s" ] && [ -x "$r" ] && s="$HOME/.ssh/sshush-windows.sock"
 if [ -n "$s" ]; then
+echo "socket $s"
 a=2
 if [ -x "$r" ] && "$r" status --socket "$s" >/dev/null 2>&1; then
 a=0
@@ -154,6 +167,12 @@ func parseProbe(name, said string) Distro {
 	for _, line := range strings.Split(head, "\n") {
 		f := strings.Fields(line)
 		switch {
+		case strings.HasPrefix(line, "home /"):
+			d.Home = strings.TrimPrefix(line, "home ")
+		case strings.HasPrefix(line, "sshconfig /"):
+			d.SSHConfig = strings.TrimPrefix(line, "sshconfig ")
+		case strings.HasPrefix(line, "socket /"):
+			d.Socket = strings.TrimPrefix(line, "socket ")
 		case len(f) >= 3 && f[0] == "version" && f[1] == "sshush":
 			d.Version = f[2]
 		case len(f) == 3 && f[0] == "relay":

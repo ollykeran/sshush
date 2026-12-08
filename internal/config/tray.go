@@ -16,8 +16,14 @@ const (
 	TerminalWT      = "wt"
 	TerminalConhost = "conhost"
 	// TerminalCustom is followed by a command line, with %h where the host
-	// goes.
+	// goes, or %c where the whole command goes.
 	TerminalCustom = "custom:"
+)
+
+// Values of [tray].mobaxterm_open: how a MobaXterm session is opened.
+const (
+	MobaXtermOpenApp = ""    // in MobaXterm
+	MobaXtermOpenSSH = "ssh" // with OpenSSH, in the terminal
 )
 
 // TrayConfig is [tray]: what the tray does, beyond what it keeps for itself
@@ -26,18 +32,25 @@ type TrayConfig struct {
 	HotkeyLock   string // such as "win+alt+l", or "" for none
 	HotkeyUnlock string
 	Terminal     string // "" for automatic, or a Terminal value
-	PuTTY        bool   // PuTTY's saved sessions are in the Connect menu
+	PuTTY        bool   // PuTTY's saved sessions are under Connections
 	CheckUpdates bool   // asks GitHub once a day for a newer release
 	FlashOnUse   bool   // the icon flashes when a key is used
+	MobaXterm    bool   // MobaXterm's SSH sessions are under Connections
+	// MobaXtermOpen is a MobaXtermOpen value.
+	MobaXtermOpen string
+	WSL           bool // the hosts of WSL distros set up with sshush are too
 }
 
 type traySection struct {
-	HotkeyLock   string `toml:"hotkey_lock,omitempty"`
-	HotkeyUnlock string `toml:"hotkey_unlock,omitempty"`
-	Terminal     string `toml:"terminal,omitempty"`
-	PuTTY        bool   `toml:"putty_sessions,omitempty"`
-	CheckUpdates bool   `toml:"check_updates,omitempty"`
-	FlashOnUse   bool   `toml:"flash_on_use,omitempty"`
+	HotkeyLock    string `toml:"hotkey_lock,omitempty"`
+	HotkeyUnlock  string `toml:"hotkey_unlock,omitempty"`
+	Terminal      string `toml:"terminal,omitempty"`
+	PuTTY         bool   `toml:"putty_sessions,omitempty"`
+	CheckUpdates  bool   `toml:"check_updates,omitempty"`
+	FlashOnUse    bool   `toml:"flash_on_use,omitempty"`
+	MobaXterm     bool   `toml:"mobaxterm_sessions,omitempty"`
+	MobaXtermOpen string `toml:"mobaxterm_open,omitempty"`
+	WSL           bool   `toml:"wsl_hosts,omitempty"`
 }
 
 // trayExample is the generated config's commented-out [tray] header.
@@ -96,9 +109,9 @@ func CheckTerminal(s string) error {
 	switch {
 	case !custom:
 		return fmt.Errorf("the terminal must be %q, %q, or %q and a command", TerminalWT, TerminalConhost, TerminalCustom)
-	case !strings.Contains(command, "%h"):
-		return fmt.Errorf("the terminal's command needs %%h where the host goes")
-	case strings.HasPrefix(strings.TrimSpace(command), "%h"):
+	case !strings.Contains(command, "%h") && !strings.Contains(command, "%c"):
+		return fmt.Errorf("the terminal's command needs %%h where the host goes, or %%c where the command goes")
+	case strings.HasPrefix(strings.TrimSpace(command), "%h"), strings.HasPrefix(strings.TrimSpace(command), "%c"):
 		return fmt.Errorf("the terminal's command starts with the host, not a program")
 	case strings.ContainsAny(command, "\r\n\x00"):
 		return fmt.Errorf("the terminal's command is more than a line")
@@ -110,7 +123,8 @@ func trayFromFile(s *traySection) (TrayConfig, error) {
 	if s == nil {
 		return TrayConfig{}, nil
 	}
-	cfg := TrayConfig{Terminal: strings.TrimSpace(s.Terminal), PuTTY: s.PuTTY, CheckUpdates: s.CheckUpdates, FlashOnUse: s.FlashOnUse}
+	cfg := TrayConfig{Terminal: strings.TrimSpace(s.Terminal), PuTTY: s.PuTTY, CheckUpdates: s.CheckUpdates, FlashOnUse: s.FlashOnUse,
+		MobaXterm: s.MobaXterm, MobaXtermOpen: strings.TrimSpace(s.MobaXtermOpen), WSL: s.WSL}
 	fail := func(key string, err error) (TrayConfig, error) {
 		return TrayConfig{}, style.NewOutput().Error("[tray]." + key + ": " + err.Error()).AsError()
 	}
@@ -127,6 +141,9 @@ func trayFromFile(s *traySection) (TrayConfig, error) {
 	if err := CheckTerminal(cfg.Terminal); err != nil {
 		return fail("terminal", err)
 	}
+	if cfg.MobaXtermOpen != MobaXtermOpenApp && cfg.MobaXtermOpen != MobaXtermOpenSSH {
+		return fail("mobaxterm_open", fmt.Errorf("it is to be %q, or left out to open sessions in MobaXterm", MobaXtermOpenSSH))
+	}
 	return cfg, nil
 }
 
@@ -135,7 +152,7 @@ func trayForFile(cfg TrayConfig) *traySection {
 	if cfg == (TrayConfig{}) {
 		return nil
 	}
-	return &traySection{cfg.HotkeyLock, cfg.HotkeyUnlock, cfg.Terminal, cfg.PuTTY, cfg.CheckUpdates, cfg.FlashOnUse}
+	return &traySection{cfg.HotkeyLock, cfg.HotkeyUnlock, cfg.Terminal, cfg.PuTTY, cfg.CheckUpdates, cfg.FlashOnUse, cfg.MobaXterm, cfg.MobaXtermOpen, cfg.WSL}
 }
 
 // ReadTray reads [tray] in the config file at path.
@@ -163,14 +180,15 @@ func WriteTrayToPath(path string, cfg TrayConfig) error {
 			key      string
 			old, new bool
 		}{
-			{"flash_on_use", old.FlashOnUse, cfg.FlashOnUse}, {"check_updates", old.CheckUpdates, cfg.CheckUpdates}, {"putty_sessions", old.PuTTY, cfg.PuTTY},
+			{"flash_on_use", old.FlashOnUse, cfg.FlashOnUse}, {"check_updates", old.CheckUpdates, cfg.CheckUpdates},
+			{"wsl_hosts", old.WSL, cfg.WSL}, {"mobaxterm_sessions", old.MobaXterm, cfg.MobaXterm}, {"putty_sessions", old.PuTTY, cfg.PuTTY},
 		} {
 			if f.old != f.new {
 				text = setKey(text, "tray", f.key, fmt.Sprintf("%s = %t", f.key, f.new))
 			}
 		}
 		for _, f := range []struct{ key, old, new string }{
-			{"terminal", old.Terminal, cfg.Terminal}, {"hotkey_unlock", old.HotkeyUnlock, cfg.HotkeyUnlock}, {"hotkey_lock", old.HotkeyLock, cfg.HotkeyLock},
+			{"mobaxterm_open", old.MobaXtermOpen, cfg.MobaXtermOpen}, {"terminal", old.Terminal, cfg.Terminal}, {"hotkey_unlock", old.HotkeyUnlock, cfg.HotkeyUnlock}, {"hotkey_lock", old.HotkeyLock, cfg.HotkeyLock},
 		} {
 			if f.old != f.new {
 				text = setKey(text, "tray", f.key, optionalLine(f.key, f.new))

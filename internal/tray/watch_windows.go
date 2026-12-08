@@ -96,7 +96,6 @@ func (a *agentWatch) activity(page agent.EventPage) {
 	if t.notifyPolicy().MarkedOnly && slices.ContainsFunc(page.Events, func(e agent.Event) bool { return e.Op == agent.EventSign }) {
 		t.learnMarks()
 	}
-	hosts := false
 	for _, e := range page.Events {
 		if text := a.notify.text(e, t.notifyPolicy()); text != "" {
 			showToast(text)
@@ -104,10 +103,6 @@ func (a *agentWatch) activity(page agent.EventPage) {
 		if e.Op == agent.EventSign && e.Result == agent.ResultOK && !e.Time.Before(a.notify.started) {
 			t.flash()
 		}
-		hosts = hosts || e.HostName != ""
-	}
-	if hosts {
-		t.connectChanged()
 	}
 	notifyActivity()
 }

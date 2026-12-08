@@ -93,7 +93,7 @@ func createProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if err := createDialog.err; err != nil {
 			setText(control(hwnd, idError), describeCreateError(err))
 			procRedrawWindow.Call(control(hwnd, idError), 0, 0, rdwInvalidate|rdwErase)
-			procMessageBeep.Call(mbIconExclamation)
+			osBeep()
 			return 1
 		}
 		add, _, _ := procSendMessageW.Call(control(hwnd, idCreateAdd), bmGetCheck, 0, 0)

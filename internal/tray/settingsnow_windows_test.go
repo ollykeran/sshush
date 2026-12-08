@@ -172,7 +172,7 @@ func TestAskRevoke(t *testing.T) {
 
 // A config that cannot be read leaves nothing to press.
 func TestSettingsOfABadConfig(t *testing.T) {
-	d, done := openSettings(t, catConnect)
+	d, done := openSettings(t, catShortcuts)
 	path := runtime.ConfigPathDefault()
 	if filepath.Dir(path) != os.Getenv("USERPROFILE") {
 		t.Fatalf("not the test's config: %s", path)
