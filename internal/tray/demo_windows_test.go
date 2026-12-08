@@ -289,6 +289,7 @@ func (d *demo) extra(t *testing.T, out string) {
 	d.keyStates(t, file)
 	d.categories(t, file)
 	d.hostsAdd(t, file)
+	d.activitySorted(t, file)
 
 	// The log panel, and the main window with it.
 	w, done = d.openMain(t, d.tray(), 0, 0)
@@ -390,6 +391,22 @@ func (d *demo) hostsAdd(t *testing.T, file func(string) string) {
 		u.wait()
 	}
 	hostsAddDialog.host, hostsAddDialog.hostErr, hostsAddDialog.lines, hostsAddDialog.linesErr = "", "", "", ""
+}
+
+// activitySorted pictures Activity sorted by key, and filtered by letters of
+// a word that are not side by side.
+func (d *demo) activitySorted(t *testing.T, file func(string) string) {
+	t.Helper()
+	w, done := d.openMain(t, d.tray(), 0, 0)
+	d.page(w, idMainTabActivity, 0)
+	click := nmListView{hdr: nmHdr{idFrom: idActList, code: lvnColumnClick}, subItem: 3}
+	w.send(w.hwnd, wmNotify, idActList, uintptr(unsafe.Pointer(&click)))
+	time.Sleep(300 * time.Millisecond)
+	shoot(t, w.hwnd, file("activity-sorted"))
+	setText(w.item(idActFilter), "sgn gthb")
+	time.Sleep(300 * time.Millisecond)
+	shoot(t, w.hwnd, file("activity-filtered"))
+	done()
 }
 
 // keyStates pictures the details pane's views and states.

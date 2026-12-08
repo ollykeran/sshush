@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"os"
+	"slices"
 	"time"
 	"unsafe"
 
@@ -196,6 +197,26 @@ func (w *mainWindow) initActivity() {
 	// The list frees it with itself.
 	procSendMessageW.Call(list, lvmSetImageList, lvsilSmall, w.appImages)
 	w.appIcons = map[string]int32{}
+	w.activitySort = activityNewest
+}
+
+// activityColumnClicked sorts the list by the column whose heading was
+// clicked, or the other way when it is so already.
+func (w *mainWindow) activityColumnClicked(lParam uintptr) uintptr {
+	if col := clickedColumn(lParam, len(activityColumns)); col >= 0 {
+		w.activitySort = w.activitySort.activityClicked(col)
+		w.fillActivity(false)
+	}
+	return 0
+}
+
+// activitySelected is the event selected in the list, if one is.
+func (w *mainWindow) activitySelected() (agent.Event, bool) {
+	r, _, _ := procSendMessageW.Call(control(w.hwnd, idActList), lvmGetNextItem, ^uintptr(0), lvniSelected)
+	if i := int(int32(r)); i >= 0 && i < len(w.activity) {
+		return w.activity[i], true
+	}
+	return agent.Event{}, false
 }
 
 // appIcon is the index in the list's images of e's program's icon, or
@@ -223,20 +244,23 @@ func (w *mainWindow) appIcon(e agent.Event) int32 {
 	return image
 }
 
-// fillActivity shows the events that match the filter, keeping the list where
-// it is scrolled to. With background nobody asked for it: an error stays, and
-// what it counts is not announced.
+// fillActivity shows the events that match the filter, in the order chosen,
+// keeping the list where it is scrolled to and the event that is selected.
+// With background nobody asked for it: an error stays, and what it counts is
+// not announced.
 func (w *mainWindow) fillActivity(background bool) {
 	if w.page != pageActivity {
 		return
 	}
 	list := control(w.hwnd, idActList)
+	was, hadSelection := w.activitySelected()
 	events, status := w.t.activity.matching(windowText(control(w.hwnd, idActFilter)))
+	sortActivity(events, w.activitySort)
 	top, _, _ := procSendMessageW.Call(list, lvmGetTopIndex, 0, 0)
-	if top > 0 {
-		top += uintptr(max(len(events)-w.activityShown, 0)) // newer ones go above
+	if top > 0 && w.activitySort == activityNewest {
+		top += uintptr(max(len(events)-len(w.activity), 0)) // newer ones go above
 	}
-	w.activityShown = len(events)
+	w.activity = events
 
 	procSendMessageW.Call(list, wmSetRedraw, 0, 0)
 	procSendMessageW.Call(list, lvmDeleteAllItems, 0, 0)
@@ -261,7 +285,15 @@ func (w *mainWindow) fillActivity(background bool) {
 		procSendMessageW.Call(list, lvmEnsureVisible, uintptr(n-1), 0)
 		procSendMessageW.Call(list, lvmEnsureVisible, min(top, uintptr(n-1)), 0)
 	}
+	if i := slices.IndexFunc(events, func(e agent.Event) bool { return sameEvent(e, was) }); hadSelection && i >= 0 {
+		item := lvItem{stateMask: lvisSelected | lvisFocused, state: lvisSelected | lvisFocused}
+		procSendMessageW.Call(list, lvmSetItemState, uintptr(i), uintptr(unsafe.Pointer(&item)))
+		if !background {
+			procSendMessageW.Call(list, lvmEnsureVisible, uintptr(i), 0)
+		}
+	}
 	w.sizeActivityColumns()
+	w.showSort(idActList, len(activityColumns), w.activitySort)
 	procSendMessageW.Call(list, wmSetRedraw, 1, 0)
 	procRedrawWindow.Call(list, 0, 0, rdwInvalidate|rdwErase)
 	switch {

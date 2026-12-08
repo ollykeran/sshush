@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"unsafe"
 
+	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/forge"
 	"github.com/ollykeran/sshush/internal/knownhosts"
@@ -270,18 +271,19 @@ type mainWindow struct {
 	wsl       *wslState
 	// probe finds the WSL distro of keys recorded without one.
 	probe distroProbe
-	// The Activity page: how many events its list shows, and the icons of
-	// the programs in it, by path.
-	activityShown int
-	panel         *logPanel // the log panel, or nil when it is hidden
-	appImages     uintptr
-	appIcons      map[string]int32
+	// The Activity page: the events its list shows, how they are sorted, and
+	// the icons of the programs in it, by path.
+	activity     []agent.Event
+	activitySort listOrder
+	panel        *logPanel // the log panel, or nil when it is hidden
+	appImages    uintptr
+	appIcons     map[string]int32
 	// profilesShown is what the header's list of profiles has, and mergeAsked
 	// the conflict copies of the vault the user was asked about.
 	profilesShown, mergeAsked []string
 	// The Known hosts page: every entry, and those its list shows.
 	knownAll, known []knownhosts.Entry
-	hostsSort       hostsOrder // how the Known hosts list is sorted
+	hostsSort       listOrder // how the Known hosts list is sorted
 	// connAll is what the Connections page lists, conns what of it matches
 	// the filter, as shown; connNote is set while the status line says what
 	// came of opening one.
@@ -525,6 +527,9 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		if hdr.idFrom == idHostsList {
 			return w.hostsNotify(hdr.code, lParam)
+		}
+		if hdr.idFrom == idActList && hdr.code == lvnColumnClick {
+			return w.activityColumnClicked(lParam)
 		}
 		if hdr.idFrom == idCatList && hdr.code == lvnItemChanged {
 			w.categoryChanged()

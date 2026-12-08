@@ -100,28 +100,29 @@ func hostsMatching(entries []knownhosts.Entry, text string) []knownhosts.Entry {
 	return out
 }
 
-// hostsOrder is the column the list is sorted by, and whether from the last.
-// The zero value is by host.
-type hostsOrder struct {
+// listOrder is the column a list is sorted by, and whether from the last: the
+// Known hosts and Activity lists sort by a click on a column's heading. The
+// zero value is by the first column.
+type listOrder struct {
 	col  int
 	desc bool
 }
 
 // hostsByLine is the file's own order, which the list starts in.
-var hostsByLine = hostsOrder{col: 3}
+var hostsByLine = listOrder{col: 3}
 
 // clicked is the order after the heading of col is clicked: by it, or the
 // other way when it is so already.
-func (o hostsOrder) clicked(col int) hostsOrder {
+func (o listOrder) clicked(col int) listOrder {
 	if o.col == col {
-		return hostsOrder{col, !o.desc}
+		return listOrder{col, !o.desc}
 	}
-	return hostsOrder{col: col}
+	return listOrder{col: col}
 }
 
 // sortHosts puts entries in the order o. Entries that tie stay in the file's
 // order, and hashed names, which cannot be read, come after the rest.
-func sortHosts(entries []knownhosts.Entry, o hostsOrder) {
+func sortHosts(entries []knownhosts.Entry, o listOrder) {
 	key := func(e knownhosts.Entry) string {
 		switch o.col {
 		case 0:
