@@ -382,6 +382,11 @@ func grantKey(c agent.Client) string {
 	if c.Exe == "" || (c.Via == agent.ViaForwarded && c.Remote == "") {
 		return ""
 	}
+	// A file name alone is all there is of a program on this machine that could
+	// not be opened (see transport.PeerProcess), and anything can have it.
+	if c.Via != agent.ViaWSL && c.Via != agent.ViaForwarded && !strings.ContainsAny(c.Exe, `/\`) {
+		return ""
+	}
 	parts := []string{c.Via, c.Remote, c.User, c.Exe, c.Parents}
 	if c.Via != agent.ViaWSL {
 		for _, exe := range append([]string{c.Exe}, strings.Split(c.Parents, "\n")...) {

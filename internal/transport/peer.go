@@ -7,7 +7,7 @@ import "net"
 // this one may not ask about.
 type Peer struct {
 	PID  uint32
-	Exe  string // full path of its program
+	Exe  string // full path of its program; on Windows, only its file name when the process may not be opened
 	User string // account it runs as
 }
 
