@@ -208,7 +208,7 @@ func approvalProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMoveSize)
 		procSetForegroundWindow.Call(hwnd)
 		procSetFocus.Call(control(hwnd, idCancel))
-		procMessageBeep.Call(mbIconExclamation)
+		osBeep()
 		procPostMessageW.Call(hwnd, wmApprovalGone, 0, 0) // it may have gone already
 		return 0
 

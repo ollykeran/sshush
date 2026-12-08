@@ -10,6 +10,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/mobaxterm"
 	"github.com/ollykeran/sshush/internal/sshconfig"
 	"github.com/ollykeran/sshush/internal/vaultops"
 )
@@ -85,22 +86,113 @@ func TestHotkeyCode(t *testing.T) {
 	}
 }
 
-func TestConnectMenuOf(t *testing.T) {
-	hosts := []sshconfig.Alias{{Name: "web", HostName: "web.example.com"}, {Name: "Bastion", HostName: "10.0.0.1"}, {Name: "git", HostName: "github.com"}}
-	m := connectMenuOf(hosts, []string{"b", "a"}, []string{"[10.0.0.1]:2222", "unknown.example.com", "github.com", "10.0.0.1"})
-	want := connectMenu{Recent: []string{"Bastion", "git"}, Hosts: []string{"Bastion", "git", "web"}, PuTTY: []string{"a", "b"}}
-	if !m.equal(want) {
-		t.Errorf("got %+v, want %+v", m, want)
+func TestConnectionsOf(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	moba := []mobaxterm.Session{{Name: "nas", Folder: "Lab", Host: "10.0.0.9", User: "root", Port: "2222"}}
+	src := connectSources{
+		Windows: []sshconfig.Alias{{Name: "web", HostName: "web.example.com"}, {Name: "Bastion", HostName: "10.0.0.1"}, {Name: "git", HostName: "github.com"}},
+		WSL:     []wslSource{{Distro: "Ubuntu", Hosts: []sshconfig.Alias{{Name: "git", HostName: "github.com"}, {Name: "box", HostName: "box"}}, Socket: "/s", Relay: true, Stale: true}},
+		PuTTY:   []string{"b", "a"},
+		Moba:    moba,
 	}
-	var many []sshconfig.Alias
-	for range maxConnect + 3 {
-		many = append(many, sshconfig.Alias{Name: "h", HostName: "h"})
+	recent := []recentHost{
+		{HostName: "github.com", Via: agent.ViaWSL, Remote: "Ubuntu", Time: now},
+		{HostName: "[10.0.0.1]:2222", Time: now.Add(-time.Minute)},
+		{HostName: "[10.0.0.9]:2222", Time: now.Add(-2 * time.Minute)},
+		{HostName: "github.com", Via: agent.ViaWSL, Remote: "Debian", Time: now.Add(-3 * time.Minute)},
+		{HostName: "unknown.example.com", Time: now},
 	}
-	if m := connectMenuOf(many, nil, nil); len(m.Hosts) != maxConnect || m.More != 3 {
-		t.Errorf("%d hosts and %d more", len(m.Hosts), m.More)
+	var got []string
+	for _, c := range connectionsOf(src, recent) {
+		got = append(got, strings.Join(connectionRow(c), "|"))
 	}
-	if !connectMenuOf(nil, nil, []string{"github.com"}).empty() {
-		t.Error("a host that is in no config got into the menu")
+	when := func(d time.Duration) string { return whenLabel(now.Add(d)) }
+	want := []string{
+		"WSL Ubuntu (stopped)|git|github.com||" + when(0),
+		"Windows|Bastion|10.0.0.1||" + when(-time.Minute),
+		`MobaXterm|Lab\nas|10.0.0.9:2222|root|` + when(-2*time.Minute),
+		"Windows|git|github.com||",
+		"Windows|web|web.example.com||",
+		"WSL Ubuntu (stopped)|box|box||",
+		"PuTTY|a|||",
+		"PuTTY|b|||",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	rows := connectionsOf(src, nil)
+	if m := connectionsMatching(rows, "  UBUNTU "); len(m) != 2 {
+		t.Errorf("matching the source: %d", len(m))
+	}
+	if m := connectionsMatching(rows, "root"); len(m) != 1 || m[0].Source != srcMoba {
+		t.Errorf("matching the user: %+v", m)
+	}
+	if !src.equal(src) || src.equal(connectSources{Windows: src.Windows}) {
+		t.Error("equal is wrong")
+	}
+	if got := connectionsEmpty(config.TrayConfig{PuTTY: true}); !strings.Contains(got, "MobaXterm and WSL") {
+		t.Errorf("empty: %q", got)
+	}
+	if connectionsStatus(3, 1) != "1 of 3 connections match." || connectionsStatus(1, 1) != "1 connection." {
+		t.Error("status")
+	}
+}
+
+func TestWSLHostsKept(t *testing.T) {
+	last := []wslSource{{Distro: "Ubuntu", Hosts: []sshconfig.Alias{{Name: "a", HostName: "a"}}, Socket: "/s"}, {Distro: "Gone", Socket: "/s"}, {Distro: "Debian", Socket: "/s"}}
+	kept := decodeWSLHosts(encodeWSLHosts(append(last, wslSource{Distro: "-bad"})))
+	if len(kept) != 3 || !kept[0].Stale || kept[0].Hosts[0].Name != "a" {
+		t.Errorf("kept %+v", kept)
+	}
+	read := map[string]wslSource{"Arch": {Distro: "Arch", Socket: "/t"}}
+	got := nextWSLHosts([]string{"Arch", "Debian", "Ubuntu"}, read, last, []string{"Arch", "Debian"})
+	// Arch was read; Debian runs and has nothing now; Ubuntu is stopped; Gone
+	// is no longer installed.
+	if len(got) != 2 || got[0].Distro != "Arch" || got[0].Stale || got[1].Distro != "Ubuntu" || !got[1].Stale {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestOpenCommand(t *testing.T) {
+	all := func(name string) string { return `C:\bin\` + name }
+	conhost := config.TrayConfig{Terminal: config.TerminalConhost}
+	wsl := connection{Source: srcWSL, Distro: "Ubuntu", Name: "box", Socket: "/home/me/.ssh/s.sock", Relay: true}
+	got, _, err := openCommand(config.TrayConfig{}, wsl, all)
+	want := []string{`C:\bin\wt.exe`, "new-tab", `C:\bin\wsl.exe`, "-d", "Ubuntu", "--cd", "~", "--exec", "sh", "-c",
+		strings.ReplaceAll(wslConnectScript, ";", `\;`), "sshush-connect", "/home/me/.ssh/s.sock", "relay", "box"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("wsl in wt: %q, %v", got, err)
+	}
+	if got, _, err := openCommand(config.TrayConfig{Terminal: "custom:alacritty -e %c"}, wsl, all); err != nil || got[0] != `C:\bin\alacritty` || got[2] != `C:\bin\wsl.exe` || got[len(got)-2] != "relay" {
+		t.Errorf("wsl in a command: %q, %v", got, err)
+	}
+	if _, _, err := openCommand(config.TrayConfig{Terminal: "custom:alacritty -e ssh %h"}, wsl, all); err == nil || !strings.Contains(err.Error(), "%c") {
+		t.Errorf("a command with no %%c: %v", err)
+	}
+	for _, bad := range []connection{
+		{Source: srcWSL, Distro: "Ubuntu", Name: "box"},
+		{Source: srcWSL, Distro: "-x", Name: "box", Socket: "/s"},
+		{Source: srcWSL, Distro: "Ubuntu", Name: "-oProxyCommand=x", Socket: "/s"},
+	} {
+		if _, _, err := openCommand(conhost, bad, all); err == nil {
+			t.Errorf("%+v was opened", bad)
+		}
+	}
+	s := &mobaxterm.Session{Name: "nas", Folder: "Lab", Host: "10.0.0.9", Port: "2222", Command: "top; bash", ProxyType: mobaxterm.ProxySOCKS5}
+	moba := connection{Source: srcMoba, Name: s.Label(), Host: s.Host, Moba: s}
+	if got, _, err := openCommand(config.TrayConfig{}, moba, all); err != nil || !slices.Equal(got, []string{`C:\bin\mobaxterm.exe`, "-bookmark", `Lab\nas`}) {
+		t.Errorf("in MobaXterm: %q, %v", got, err)
+	}
+	got, dropped, err := openCommand(config.TrayConfig{Terminal: config.TerminalConhost, MobaXtermOpen: config.MobaXtermOpenSSH}, moba, all)
+	if want := []string{`C:\bin\conhost.exe`, `C:\bin\ssh.exe`, "-p", "2222", "-t", "10.0.0.9", "top; bash"}; err != nil || !slices.Equal(got, want) || !slices.Equal(dropped, []string{"SOCKS proxy"}) {
+		t.Errorf("with ssh: %q, %q, %v", got, dropped, err)
+	}
+	got, _, _ = openCommand(config.TrayConfig{MobaXtermOpen: config.MobaXtermOpenSSH}, moba, all)
+	if got[len(got)-1] != `top\; bash` {
+		t.Errorf("wt would split the command: %q", got)
+	}
+	if got, _, err := openCommand(conhost, connection{Source: srcPuTTY, Name: "a b"}, all); err != nil || !slices.Equal(got, []string{`C:\bin\putty.exe`, "-load", "a b"}) {
+		t.Errorf("putty: %q, %v", got, err)
 	}
 }
 

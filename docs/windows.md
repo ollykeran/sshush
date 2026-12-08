@@ -184,13 +184,15 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 
 ![The tray's Keys page](../demos/tray/keys.png)
 
+The Connections page lists what you can open `ssh` to, each row named by where it came from: **Windows** for a host in `~/.ssh/config` and the files it includes, leaving out patterns and `Match`; **WSL** and a distro's name for one in the `~/.ssh/config` of a distro set up to use this agent, opened in that distro with its own config; **PuTTY** and **MobaXterm** for their saved sessions. Each source but the first is turned on under **Connections** in Settings ([options](config.md#tray)). Hosts you signed in to lately come first, where the agent knows their names. Double-click a row, or select it and press Enter, to open it in a window of its own. A distro that is stopped is not started to read it: what it had last is listed, marked stopped.
+
 The Known hosts page searches and sorts `known_hosts`, adds host keys to it, by asking a host or from lines pasted, and removes hosts from it, several at once if you select them with Ctrl or Shift; **More…** beside a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
 
 The tray is told by the agent when something changes, so what is done in a terminal or in WSL shows at once. An agent that cannot tell it, such as another program's, is asked every 2 seconds, or every 10 when nothing has happened for a while.
 
 **Menu** (right-click the icon)
 
-- **Connect** opens `ssh` to a host in `~/.ssh/config` and the files it includes, leaving out patterns and `Match`. Hosts you signed in to lately come first, where the agent knows their names. PuTTY's saved sessions can be listed too. It is greyed when there are no hosts to list;
+- **Connections…** opens the window on its Connections page;
 - **Lock now** or **Unlock…**, which can also have a [hotkey](config.md#tray);
 - **Info** (also a button in the window, `sshush info` and a tab of the TUI) shows the version, where everything is, how the agent can be reached, how long it has run and how much it has signed. **Copy diagnostics** copies that and what doctor finds, with your home folder shortened to `~`, for a bug report;
 - **Update available**, where the [update check](config.md#tray) is on and found one. It opens the release's page, or runs `winget upgrade` if winget installed sshush.
@@ -250,7 +252,7 @@ This is a hurdle for casual snooping and no more. An administrator gets past it,
 
 **Show log**, at the foot of the window and in the tray's menu, opens a panel docked to the window's side that shows the log line by line as it is written. It follows the window when it moves; drag its edge to make it wider. **Pause** holds it still, and selecting text does too. **Record what the agent does**, in Settings under **General**, sets how much there is to show: *Off*, *Info*, *Info + listings* or *Debug*. A new level is saved to `[log]` in the config and takes effect at once, without restarting the agent or locking the vault.
 
-**Settings** edits what the agent serves and where: the agent type, its pipe, whether it also answers as Pageant and on a Cygwin socket for Git Bash, the vault file, the key files and the folders searched for keys. They are under **Agent** and **Keys and folders**, and are saved with **Save**; changes to what the agent does take effect when you press **Restart agent**. The other categories act at once: the theme, starting at sign-in, the log level and setup under **General**, WSL, approval, notifications, and the hotkeys and terminal under **Shortcuts and Connect**.
+**Settings** edits what the agent serves and where: the agent type, its pipe, whether it also answers as Pageant and on a Cygwin socket for Git Bash, the vault file, the key files and the folders searched for keys. They are under **Agent** and **Keys and folders**, and are saved with **Save**; changes to what the agent does take effect when you press **Restart agent**. The other categories act at once: the theme, starting at sign-in, the log level and setup under **General**, WSL, approval, notifications, the hotkeys under **Shortcuts**, and the terminal and the sources of the Connections page under **Connections**.
 
 The footer runs `sshush selftest`. When it passes, the report offers the extended test (`sshush selftest --extended`): Yes starts a temporary sshush SSH server on 127.0.0.1, logs in to it with the agent's first key, and shuts it down again.
 

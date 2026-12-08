@@ -65,6 +65,7 @@ func TestHostsAddTakesLines(t *testing.T) {
 // Asked again after a host could not be reached, the dialog keeps what was
 // typed and says why beside the host.
 func TestHostsAddShowsWhyAgain(t *testing.T) {
+	stub(t, &osBeep, func() {})
 	hostsAddDialog.host, hostsAddDialog.hostErr = "far.example", "Could not ask far.example for its keys: it did not answer."
 	ended := make(chan int, 1)
 	u := onDesktop(t, func() {

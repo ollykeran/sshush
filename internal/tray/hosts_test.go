@@ -111,6 +111,11 @@ func TestRequestLabel_signedMessage(t *testing.T) {
 // No two controls of the main window have the same ID.
 func TestHostsIDsAreTheirOwn(t *testing.T) {
 	for id := range hostsPage {
+		if vaultPage[id] || settingsPage[id] || activityPage[id] || connectionsPage[id] {
+			t.Errorf("%d is another page's too", id)
+		}
+	}
+	for id := range connectionsPage {
 		if vaultPage[id] || settingsPage[id] || activityPage[id] {
 			t.Errorf("%d is another page's too", id)
 		}

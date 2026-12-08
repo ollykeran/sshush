@@ -6,19 +6,20 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
+	"unsafe"
 
 	"fyne.io/systray"
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/mobaxterm"
 	"github.com/ollykeran/sshush/internal/platform/wincng"
 	"github.com/ollykeran/sshush/internal/runtime"
 	"github.com/ollykeran/sshush/internal/sshconfig"
 	"golang.org/x/sys/windows"
 )
 
-// filesEvery is how often the config and the ssh config are looked at for
-// changes.
+// filesEvery is how often the config, the ssh config and MobaXterm's are
+// looked at for changes.
 const filesEvery = 5 * time.Second
 
 // trayConfig is [tray] as it was last read.
@@ -38,8 +39,12 @@ func (t *tray) readTrayConfig() (failed []string) {
 	if err != nil {
 		return nil
 	}
-	if old := t.settings.Swap(&c); old == nil || old.HotkeyLock != c.HotkeyLock || old.HotkeyUnlock != c.HotkeyUnlock {
+	old := t.settings.Swap(&c)
+	if old == nil || old.HotkeyLock != c.HotkeyLock || old.HotkeyUnlock != c.HotkeyUnlock {
 		failed = t.setHotkeys(c)
+	}
+	if old == nil || old.WSL != c.WSL {
+		t.askWSLHosts()
 	}
 	t.connectChanged()
 	t.updateChanged()
@@ -52,7 +57,7 @@ func sayHotkeys(failed []string) {
 	}
 }
 
-// connectChanged has the Connect menu worked out again.
+// connectChanged has what the Connections page lists read again.
 func (t *tray) connectChanged() {
 	select {
 	case t.connects <- struct{}{}:
@@ -60,14 +65,19 @@ func (t *tray) connectChanged() {
 	}
 }
 
-// watchFiles keeps the tray up to date with the config and the ssh config for
-// as long as it runs.
+// connectSources is what the Connections page lists, as last read; nil until
+// it has been.
+func (t *tray) connectSources() *connectSources { return t.sources.Load() }
+
+// watchFiles keeps the tray up to date with the config, the ssh config,
+// PuTTY's and MobaXterm's sessions, and the hosts of WSL distros, for as long
+// as it runs.
 func (t *tray) watchFiles() {
 	sayHotkeys(t.readTrayConfig())
 	configPath := runtime.ConfigPathDefault()
 	sshPath, sshErr := sshconfig.Path()
-	var sshFiles []string
-	configStamp, sshStamp := stamp(configPath), ""
+	var watched []string
+	configStamp, filesStamp := stamp(configPath), ""
 	tick := time.NewTicker(filesEvery)
 	for {
 		select {
@@ -77,24 +87,47 @@ func (t *tray) watchFiles() {
 				configStamp = s
 				sayHotkeys(t.readTrayConfig())
 			}
-			if sshStamp != "" && stamp(sshFiles...) == sshStamp {
+			if filesStamp != "" && stamp(watched...) == filesStamp {
 				continue
 			}
 		}
-		var hosts []sshconfig.Alias
+		cfg := t.trayConfig()
+		var src connectSources
+		watched = nil
 		if sshErr == nil {
-			hosts, sshFiles = sshconfig.Aliases(sshPath)
+			src.Windows, watched = sshconfig.Aliases(sshPath)
 		}
-		sshStamp = stamp(sshFiles...)
-		var sessions []string
-		if t.trayConfig().PuTTY {
-			sessions = wincng.PuTTYSessions()
+		if cfg.PuTTY {
+			src.PuTTY = wincng.PuTTYSessions()
 		}
-		m := connectMenuOf(hosts, sessions, t.activity.recentHosts())
-		if old := t.connect.Swap(&m); old == nil || !old.equal(m) {
-			t.redrawMenu()
+		if cfg.MobaXterm {
+			if path := mobaIni(); path != "" {
+				watched = append(watched, path)
+				if data, err := os.ReadFile(path); err == nil {
+					src.Moba = mobaxterm.Parse(data, mobaxterm.EnvNow())
+				}
+			}
+		}
+		if cfg.WSL {
+			if w := t.wslHosts.Load(); w != nil {
+				src.WSL = *w
+			}
+		}
+		filesStamp = stamp(watched...)
+		if old := t.sources.Swap(&src); old == nil || !old.equal(src) {
+			notifyConnections()
 		}
 	}
+}
+
+// mobaIni is the MobaXterm.ini there is, or "".
+func mobaIni() string {
+	for _, p := range mobaxterm.Paths(os.Getenv("APPDATA"), lookProgram("mobaxterm.exe")) {
+		if fileExists(p) {
+			return p
+		}
+	}
+	return ""
 }
 
 // stamp changes when one of the files does.
@@ -108,59 +141,36 @@ func stamp(paths ...string) string {
 	return b
 }
 
-// addConnect adds the Connect menu, greyed when there is nothing to have in it.
+// addConnect adds the menu's way to the Connections page.
 func (t *tray) addConnect() {
-	m := t.connect.Load()
-	if m == nil {
-		return // not worked out yet; the menu is drawn again once it is
-	}
-	if m.empty() {
-		systray.AddMenuItem(connectEmpty, "").Disable()
-		return
-	}
-	menu := systray.AddMenuItem("Connect", "Open ssh to a host in your ssh config")
-	host := func(name string) {
-		onClick(menu.AddSubMenuItem(menuText(name), ""), func() {
-			start(connectCommand(t.trayConfig().Terminal, name, lookProgram))
-		})
-	}
-	for _, name := range m.Recent {
-		host(name)
-	}
-	if len(m.Recent) > 0 {
-		menu.AddSeparator()
-	}
-	for _, name := range m.Hosts {
-		host(name)
-	}
-	if len(m.PuTTY) > 0 && len(m.Hosts) > 0 {
-		menu.AddSeparator()
-	}
-	for _, name := range m.PuTTY {
-		onClick(menu.AddSubMenuItem("PuTTY: "+menuText(name), ""), func() { start(puttyCommand(name, lookProgram)) })
-	}
-	if m.More > 0 {
-		menu.AddSubMenuItem(fmt.Sprintf("… and %d more", m.More), "").Disable()
-	}
+	onClick(systray.AddMenuItem("Connections…", "Open ssh to a host, or a saved session"), func() { t.openMainAt(pageConnections) })
 }
 
-// menuText is s as a menu item, where & would mark a key.
-func menuText(s string) string { return strings.ReplaceAll(s, "&", "&&") }
-
-// start runs a command that opens a window of its own.
-func start(args []string, err error) {
-	if err == nil {
-		cmd := exec.Command(args[0], args[1:]...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE}
-		cmd.Dir, _ = os.UserHomeDir()
-		if err = cmd.Start(); err == nil {
-			err = cmd.Process.Release()
-		}
-	}
+// startCommand runs a command that opens a window of its own. It is not given
+// the tray's standard handles, nor empty ones, which a console program such as
+// conhost would pass on to what it runs; so not with os/exec.
+func startCommand(args []string) error {
+	line, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(args))
 	if err != nil {
-		showError("Could not connect: " + oneLine(err.Error()))
+		return err
 	}
+	var dir *uint16
+	if home, err := os.UserHomeDir(); err == nil {
+		dir, _ = windows.UTF16PtrFromString(home)
+	}
+	var si windows.StartupInfo
+	si.Cb = uint32(unsafe.Sizeof(si))
+	var pi windows.ProcessInformation
+	if err := windows.CreateProcess(nil, line, nil, nil, false, windows.CREATE_NEW_CONSOLE|windows.CREATE_UNICODE_ENVIRONMENT, nil, dir, &si, &pi); err != nil {
+		return err
+	}
+	windows.CloseHandle(pi.Thread)
+	windows.CloseHandle(pi.Process)
+	return nil
 }
+
+// osStart is startCommand; a variable for tests, which must not open windows.
+var osStart = startCommand
 
 // lookProgram finds a program: Windows' own where Windows has it, else on PATH
 // or where it installs itself.
@@ -168,7 +178,7 @@ func lookProgram(name string) string {
 	system := filepath.Join(os.Getenv("SystemRoot"), "System32")
 	var elsewhere []string
 	switch strings.ToLower(name) {
-	case "conhost.exe":
+	case "conhost.exe", "wsl.exe":
 		return filepath.Join(system, name)
 	case "ssh.exe":
 		// Not one of Git's or the like, which cannot open the agent's pipe.
@@ -179,6 +189,8 @@ func lookProgram(name string) string {
 		elsewhere = []string{filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", name)}
 	case "putty.exe":
 		elsewhere = []string{filepath.Join(os.Getenv("ProgramFiles"), "PuTTY", name), filepath.Join(os.Getenv("ProgramFiles(x86)"), "PuTTY", name)}
+	case "mobaxterm.exe":
+		elsewhere = []string{filepath.Join(os.Getenv("ProgramFiles(x86)"), "Mobatek", "MobaXterm", "MobaXterm.exe"), filepath.Join(os.Getenv("ProgramFiles"), "Mobatek", "MobaXterm", "MobaXterm.exe")}
 	}
 	if p, err := exec.LookPath(name); err == nil && filepath.IsAbs(p) {
 		return p

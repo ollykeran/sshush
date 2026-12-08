@@ -183,6 +183,8 @@ var buttonGlyphs = map[uint16]rune{
 	idHostsRefresh:    0xE72C, // Refresh
 	idHostsRemove:     0xE74D, // Delete
 	idHostsAdd:        0xE710, // Add
+	idConnRefresh:     0xE72C, // Refresh
+	idConnOpen:        0xE756, // CommandPrompt
 }
 
 // hasGlyph reports whether the button id shows an icon.
@@ -246,6 +248,7 @@ func mainTemplate() []uint16 {
 		{style: stop | tab, id: idMainTabVault, class: classButton, text: "&Vault"},
 		{style: stop | tab, id: idMainTabActivity, class: classButton, text: "A&ctivity"},
 		{style: stop | tab, id: idMainTabHosts, class: classButton, text: "Known hos&ts"},
+		{style: stop | tab, id: idMainTabConnections, class: classButton, text: "Conn&ections"},
 		{style: stop | tab, id: idMainTabSettings, class: classButton, text: "Settin&gs"},
 		label(idMainTabLine, 0, ""),
 		// The Keys page's command bar. Add ends the tabs' group.
@@ -335,11 +338,12 @@ func mainTemplate() []uint16 {
 	)
 	items = append(items, activityTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, hostsTemplate(hiddenBtn, hiddenLabel)...)
+	items = append(items, connectionsTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, settingsTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, []dlgItem{
 		// Status and footer.
 		label(idMainStatus, ssEndEllipsis, ""),
-		btn(idMainSelftest, "Run s&elftest"),
+		btn(idMainSelftest, "Run selftest"),
 		btn(idMainDoctor, "Doctor…"),
 		btn(idMainLogPanel, "Show log"),
 		btn(idMainInfo, "Info…"),

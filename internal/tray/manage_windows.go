@@ -70,6 +70,8 @@ const (
 	wmMainKey           = wmApp + 40 // another key was chosen over one with changes
 	wmMainProbed        = wmApp + 4  // distroProbe found where a key came from
 	wmMainTab           = wmApp + 23 // show mainWindow.wanted
+	wmMainPage          = wmApp + 24 // show the page wParam
+	wmMainConnections   = wmApp + 25 // what the Connections page lists changed
 	bnClicked           = 0
 	bmGetCheck          = 0x00F0
 	bmSetCheck          = 0x00F1
@@ -282,6 +284,11 @@ type mainWindow struct {
 	// The Known hosts page: every entry, and those its list shows.
 	knownAll, known []knownhosts.Entry
 	hostsSort       hostsOrder // how the Known hosts list is sorted
+	// connAll is what the Connections page lists, conns what of it matches
+	// the filter, as shown; connNote is set while the status line says what
+	// came of opening one.
+	connAll, conns []connection
+	connNote       bool
 
 	mu     sync.Mutex
 	result *opResult
@@ -318,7 +325,8 @@ const (
 	pageVault
 	pageSettings
 	pageActivity
-	pageHosts // last, as the numbers are kept in the registry
+	pageHosts
+	pageConnections // last, as the numbers are kept in the registry
 )
 
 // pageValue is the registry value that remembers the page last shown.
@@ -344,6 +352,29 @@ func (t *tray) openMain() {
 			showError(err.Error())
 		}
 	}()
+}
+
+// openMainAt opens the main window on page, or brings the open one forward
+// showing it.
+func (t *tray) openMainAt(page int) {
+	if h := mainWindowHwnd.Load(); h != 0 {
+		procPostMessageW.Call(h, wmMainPage, uintptr(page), 0)
+		t.openMain()
+		return
+	}
+	openingPage.Store(int32(page))
+	t.openMain()
+}
+
+// openingPage is the page the main window is to open on, or -1 for the last.
+var openingPage = func() *atomic.Int32 { var p atomic.Int32; p.Store(-1); return &p }()
+
+// notifyConnections tells an open main window that what the Connections page
+// lists has changed.
+func notifyConnections() {
+	if h := mainWindowHwnd.Load(); h != 0 {
+		procPostMessageW.Call(h, wmMainConnections, 0, 0)
+	}
 }
 
 // notifyMainWindow tells an open main window to look at the agent again.
@@ -488,8 +519,11 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if hdr.code == nmCustomDraw && isTab(uint16(hdr.idFrom)) {
 			return w.drawTab(lParam)
 		}
-		if hdr.code == nmCustomDraw && (hdr.idFrom == idActList || hdr.idFrom == idHostsList || hdr.idFrom == idCatList) {
+		if hdr.code == nmCustomDraw && (hdr.idFrom == idActList || hdr.idFrom == idHostsList || hdr.idFrom == idCatList || hdr.idFrom == idConnList) {
 			return w.customDraw(hwnd, lParam)
+		}
+		if hdr.idFrom == idConnList {
+			return w.connectionsNotify(hdr.code, lParam)
 		}
 		if hdr.idFrom == idHostsList {
 			return w.hostsNotify(hdr.code, lParam)
@@ -551,6 +585,9 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			}
 			return 1
 		}
+		if w.connectionsCommand(uint16(id), uint16(code)) {
+			return 1
+		}
 		if w.hostsCommand(uint16(id), uint16(code)) {
 			return 1
 		}
@@ -573,8 +610,11 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			return 0
 		}
 		if id == idOK { // Enter
-			if focus, _, _ := procGetFocus.Call(); focus == control(hwnd, idMainList) {
+			switch focus, _, _ := procGetFocus.Call(); focus {
+			case control(hwnd, idMainList):
 				w.toggleLoaded()
+			case control(hwnd, idConnList), control(hwnd, idConnFilter):
+				w.openConnection()
 			}
 			return 1
 		}
@@ -597,10 +637,21 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 	case wmMainActivity:
 		w.fillActivity(true)
+		if w.page == pageConnections {
+			w.fillConnections() // what was last used may have changed
+		}
 		w.showLevel()
 		if w.panel != nil {
 			w.panel.changed()
 		}
+		return 1
+
+	case wmMainPage:
+		w.selectPage(int(wParam))
+		return 1
+
+	case wmMainConnections:
+		w.fillConnections()
 		return 1
 
 	case wmMainTab:
@@ -681,7 +732,7 @@ func (w *mainWindow) command(id uint16) bool {
 		w.run("Asking the agent…", nil)
 	case idMainStartup:
 		w.startupToggled()
-	case idMainTabKeys, idMainTabVault, idMainTabSettings, idMainTabActivity, idMainTabHosts:
+	case idMainTabKeys, idMainTabVault, idMainTabSettings, idMainTabActivity, idMainTabHosts, idMainTabConnections:
 		// Later, and once: an arrow key clicks a tab twice, by giving it the
 		// focus and then by choosing it.
 		w.wanted = tabPage(id)
@@ -790,9 +841,13 @@ func (w *mainWindow) init() {
 	w.initSettings()
 	w.initHosts()
 	fillLevels(control(w.hwnd, idLogLevel))
-	if b := loadSetting(pageValue); len(b) == 1 && b[0] <= pageHosts {
+	if b := loadSetting(pageValue); len(b) == 1 && b[0] <= pageConnections {
 		w.page = int(b[0])
 	}
+	if p := openingPage.Swap(-1); p >= 0 {
+		w.page = int(p)
+	}
+	w.initConnections()
 	w.loadHosts()
 	w.loadSettings()
 	w.checkTab()
@@ -1236,6 +1291,13 @@ func (w *mainWindow) updateButtons() {
 	enable(idHostsRemove, true)
 	enable(idHostsAdd, !w.busy)
 
+	// The Connections page.
+	for id := range connectionsPage {
+		w.show(id, w.page == pageConnections)
+	}
+	enable(idConnRefresh, true)
+	enable(idConnOpen, w.connSelected() >= 0)
+
 	w.showLevel()
 
 	// The Settings page.
@@ -1269,6 +1331,8 @@ func (w *mainWindow) updateButtons() {
 				to = idMainTabActivity
 			case pageHosts:
 				to = idMainTabHosts
+			case pageConnections:
+				to = idMainTabConnections
 			}
 			procSendMessageW.Call(w.hwnd, wmNextDlgCtl, control(w.hwnd, to), 1)
 		}
@@ -1319,6 +1383,11 @@ func (w *mainWindow) selectPage(page int) {
 		w.fillActivity(false)
 	case page == pageHosts:
 		w.loadHosts() // ssh may have added to it since
+	case page == pageConnections:
+		w.t.connectChanged() // the files may have changed since
+		w.t.askWSLHosts()
+		w.connNote = false
+		w.fillConnections()
 	case page == pageVault:
 		w.showAutoLock() // the file may have changed since
 		if !w.busy {
@@ -1338,7 +1407,7 @@ func (w *mainWindow) status() (text string, isErr bool) {
 
 // checkTab draws the page tabs again, the one for the page shown selected.
 func (w *mainWindow) checkTab() {
-	for _, id := range []int{idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabSettings} {
+	for _, id := range []int{idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabConnections, idMainTabSettings} {
 		procSendMessageW.Call(control(w.hwnd, id), bmSetCheck, boolArg(tabPage(uint16(id)) == w.page), 0)
 		procRedrawWindow.Call(control(w.hwnd, id), 0, 0, rdwInvalidate|rdwErase)
 	}
@@ -1396,7 +1465,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainAudit, idMainRefresh,
 		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idKeyCopy, idKeyMore, idKeySave, idKeyTabDetails, idKeyTabData, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idWSLAgain, idWSLSetUp, idWSLRemove, idCygwinCopy,
-		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsAdd, idHostsRefresh, idHostsRemove, idActOpenLog, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
+		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabConnections, idHostsAdd, idHostsRefresh, idHostsRemove, idConnRefresh, idConnOpen, idActOpenLog, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
 		content := textWidth(w.hwnd, windowText(control(w.hwnd, int(id))))
@@ -1426,6 +1495,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	out[idMainFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainFilterLabel)))
 	out[idActFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idActFilterLabel)))
 	out[idHostsFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idHostsFilterLabel)))
+	out[idConnFilterLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idConnFilterLabel)))
 	out[idMainThemeLabel] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainThemeLabel)))
 	out[idMainVersion] = textWidth(w.hwnd, windowText(control(w.hwnd, idMainVersion))) + scale(4, w.ui.dpi)
 	return out

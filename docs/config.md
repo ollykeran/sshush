@@ -324,13 +324,16 @@ Inside WSL with `type = "windows"`, the agent on Windows goes by the config ther
 
 ## `[tray]`
 
-What the Windows tray does. **General** and **Shortcuts and Connect** on its Settings page change these, and a change made in the file takes effect within a few seconds. What else the tray keeps, such as where its window was, is in the registry.
+What the Windows tray does. **General**, **Shortcuts** and **Connections** on its Settings page change these, and a change made in the file takes effect within a few seconds. What else the tray keeps, such as where its window was, is in the registry.
 
 | Option | Meaning | Default |
 |--------|---------|---------|
 | `hotkey_lock`, `hotkey_unlock` | keys that lock the vault or ask to unlock it, whichever program is in front, such as `"win+alt+l"`: at least two of `win`, `ctrl`, `alt` and `shift` (or `win` and a function key), and a letter, digit or `f1` to `f11` | none |
-| `terminal` | what **Connect** opens `ssh` in: `"wt"`, `"conhost"`, or `"custom:"` and a command with `%h` where the host goes. The command is run as it is, without a shell | Windows Terminal if installed, else `conhost` |
-| `putty_sessions` | list PuTTY's saved sessions under **Connect** too | `false` |
+| `terminal` | what the **Connections** tab opens `ssh` in: `"wt"`, `"conhost"`, or `"custom:"` and a command with `%h` where the host goes, or `%c` where the whole command goes. WSL hosts, and MobaXterm sessions opened with `ssh`, need `%c`. The command is run as it is, without a shell | Windows Terminal if installed, else `conhost` |
+| `putty_sessions` | list PuTTY's saved sessions on the **Connections** tab too | `false` |
+| `mobaxterm_sessions` | list MobaXterm's SSH sessions there too, from `MobaXterm.ini` in `%APPDATA%\MobaXterm`, or beside a portable `MobaXterm.exe` on `PATH` | `false` |
+| `mobaxterm_open` | how a MobaXterm session opens: left out, in MobaXterm (`MobaXterm.exe -bookmark`), which uses this agent only when set to use external Pageant; `"ssh"`, with Windows' `ssh` in `terminal`, given the session's user, port, key, X11, compression, agent forwarding, jump hosts, proxy command and remote command. What `ssh` has no way to take, such as a SOCKS proxy or a PuTTY key file, is left out, and the tray says so | MobaXterm |
+| `wsl_hosts` | list the hosts in the `~/.ssh/config` of each WSL distro set up to use this agent (`sshush wsl setup`; see [Windows](windows.md)) there too. Each opens `ssh` in its distro, with the distro's own config. A distro is read only while it runs; while it is stopped, what it had last is listed | `false` |
 | `check_updates` | ask GitHub once a day for a newer release. A Microsoft Store install never does | `false` |
 | `flash_on_use` | flash the icon when a key is used | `false` |
 

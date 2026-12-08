@@ -390,7 +390,7 @@ func hostsAddProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		procSetFocus.Call(control(hwnd, focus))
 		procSendMessageW.Call(control(hwnd, focus), emSetSel, 0, ^uintptr(0))
 		if d.hostErr != "" || d.linesErr != "" {
-			procMessageBeep.Call(mbIconExclamation)
+			osBeep()
 		}
 		return 0 // focus set here, not by the dialog manager
 
@@ -426,7 +426,7 @@ func hostsAddProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			addr, err := readHostAddr(d.host)
 			if err != nil {
 				hostsAddError(hwnd, idAddHostError, upperFirstRune(err.Error())+".")
-				procMessageBeep.Call(mbIconExclamation)
+				osBeep()
 				return 1
 			}
 			d.addr = addr
@@ -436,7 +436,7 @@ func hostsAddProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			entries, err := readHostLines(d.lines)
 			if err != nil {
 				hostsAddError(hwnd, idAddLinesError, upperFirstRune(err.Error())+".")
-				procMessageBeep.Call(mbIconExclamation)
+				osBeep()
 				return 1
 			}
 			d.entries = entries
@@ -717,7 +717,7 @@ func sshHostProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			if err != nil {
 				setText(control(hwnd, idError), upperFirstRune(err.Error())+".")
 				procRedrawWindow.Call(control(hwnd, idError), 0, 0, rdwInvalidate|rdwErase)
-				procMessageBeep.Call(mbIconExclamation)
+				osBeep()
 				return 1
 			}
 			d.host = h

@@ -139,7 +139,7 @@ func inputDialogProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		procSetFocus.Call(edit)
 		if dialog.spec.errText != "" {
-			procMessageBeep.Call(mbIconExclamation)
+			osBeep()
 		}
 		return 0 // focus set here, not by the dialog manager
 
