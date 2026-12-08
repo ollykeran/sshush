@@ -73,8 +73,8 @@ func TestDiff(t *testing.T) {
 }
 
 func TestParseLook(t *testing.T) {
-	m, err := parseLook("arch x86_64\r\nhome /home/me\nshell zsh\nsystemd yes\nrc /home/me/.zshrc\nold YQo=\nwindows /mnt/c/a b/sshush.exe\n")
-	if err != nil || m.Shell != "zsh" || !m.Systemd || string(m.Old) != "a\n" || m.Windows != "/mnt/c/a b/sshush.exe" {
+	m, err := parseLook("arch x86_64\r\nhome /home/me\nshell zsh\nsystemd yes\nunit yes\nrc /home/me/.zshrc\nold YQo=\nwindows /mnt/c/a b/sshush.exe\n")
+	if err != nil || m.Shell != "zsh" || !m.Systemd || !m.HasUnit || string(m.Old) != "a\n" || m.Windows != "/mnt/c/a b/sshush.exe" {
 		t.Errorf("%+v, %v", m, err)
 	}
 	if _, err := parseLook("home /home/me\nrc /home/me/.zshrc\nwindows \n"); err == nil || !strings.Contains(err.Error(), "sshush.exe") {
@@ -300,8 +300,18 @@ func TestLook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Home != m.Home || got.Shell == "" || got.Windows != `/mnt/c/C:\it's` {
+	if got.Home != m.Home || got.Shell == "" || got.Windows != `/mnt/c/C:\it's` || got.HasUnit {
 		t.Errorf("%+v", got)
+	}
+	u := filepath.Join(m.Home, ".config", "systemd", "user")
+	if err := os.MkdirAll(u, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(u, unitName), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := look(context.Background(), sys, "test", `C:\`); err != nil || !got.HasUnit {
+		t.Errorf("a unit there: %+v, %v", got, err)
 	}
 }
 

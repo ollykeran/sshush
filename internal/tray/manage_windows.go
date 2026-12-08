@@ -12,12 +12,11 @@ import (
 	"sync/atomic"
 	"unsafe"
 
+	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/forge"
 	"github.com/ollykeran/sshush/internal/knownhosts"
-	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/runtime"
-	"github.com/ollykeran/sshush/internal/selftest"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vaultops"
 	"github.com/ollykeran/sshush/internal/version"
@@ -272,18 +271,19 @@ type mainWindow struct {
 	wsl       *wslState
 	// probe finds the WSL distro of keys recorded without one.
 	probe distroProbe
-	// The Activity page: how many events its list shows, and the icons of
-	// the programs in it, by path.
-	activityShown int
-	panel         *logPanel // the log panel, or nil when it is hidden
-	appImages     uintptr
-	appIcons      map[string]int32
+	// The Activity page: the events its list shows, how they are sorted, and
+	// the icons of the programs in it, by path.
+	activity     []agent.Event
+	activitySort listOrder
+	panel        *logPanel // the log panel, or nil when it is hidden
+	appImages    uintptr
+	appIcons     map[string]int32
 	// profilesShown is what the header's list of profiles has, and mergeAsked
 	// the conflict copies of the vault the user was asked about.
 	profilesShown, mergeAsked []string
 	// The Known hosts page: every entry, and those its list shows.
 	knownAll, known []knownhosts.Entry
-	hostsSort       hostsOrder // how the Known hosts list is sorted
+	hostsSort       listOrder // how the Known hosts list is sorted
 	// connAll is what the Connections page lists, conns what of it matches
 	// the filter, as shown; connNote is set while the status line says what
 	// came of opening one.
@@ -528,6 +528,9 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if hdr.idFrom == idHostsList {
 			return w.hostsNotify(hdr.code, lParam)
 		}
+		if hdr.idFrom == idActList && hdr.code == lvnColumnClick {
+			return w.activityColumnClicked(lParam)
+		}
 		if hdr.idFrom == idCatList && hdr.code == lvnItemChanged {
 			w.categoryChanged()
 			return 0
@@ -714,8 +717,6 @@ func (w *mainWindow) command(id uint16) bool {
 		w.copyPublicKey()
 	case idMainAttachCert:
 		w.attachCertificate()
-	case idMainSelftest:
-		w.selftest()
 	case idMainAudit:
 		w.audit()
 	case idMenuRotate:
@@ -1213,7 +1214,6 @@ func (w *mainWindow) updateButtons() {
 	// agent sshush runs, enabled while it runs.
 	w.show(idMainRestart, w.state.Managed)
 	enable(idMainRestart, canRestart(w.state) && !w.busy)
-	enable(idMainSelftest, !w.busy)
 	enable(idMainDoctor, !w.busy)
 	enable(idSetWizard, !w.busy)
 	enable(idMainInfo, !w.busy)
@@ -1464,7 +1464,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	pad, iconW, minW := scale(buttonPad, w.ui.dpi), scale(glyphPixels+glyphGap, w.ui.dpi), scale(buttonMinWidth, w.ui.dpi)
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainAudit, idMainRefresh,
-		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idKeyCopy, idKeyMore, idKeySave, idKeyTabDetails, idKeyTabData, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idWSLAgain, idWSLSetUp, idWSLRemove, idCygwinCopy,
+		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idKeyCopy, idKeyMore, idKeySave, idKeyTabDetails, idKeyTabData, idMainRename, idMainRemove, idMainDoctor, idMainInfo, idSetWizard, idWSLAgain, idWSLSetUp, idWSLRemove, idCygwinCopy,
 		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabConnections, idHostsAdd, idHostsRefresh, idHostsRemove, idConnRefresh, idConnOpen, idActOpenLog, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
@@ -2003,35 +2003,6 @@ func (w *mainWindow) copyVaultPath() {
 		return
 	}
 	w.setStatus("Copied the vault's path.", false)
-}
-
-// selftest runs the same checks as 'sshush selftest' and shows the report.
-func (w *mainWindow) selftest() {
-	socketPath := w.t.environment().SocketPath
-	w.run("Running the selftest…", func() opResult {
-		// The tray's own SSH_AUTH_SOCK is whatever it inherited; what matters
-		// is the value new terminals, and so ssh, will get.
-		persisted, _ := platform.PersistedEnv("SSH_AUTH_SOCK")
-		report := selftest.Run(socketPath, persisted, persisted)
-		res := opResult{report: selftestText(report), reportFlags: selftestIcon(report.Worst())}
-		if last := report.Checks[len(report.Checks)-1]; last.Name == "sign" && last.Status == selftest.OK {
-			res.report += "\n\n" + extendedQuestion
-			res.onYes = func() { w.selftestExtended(socketPath, report) }
-		}
-		return res
-	})
-}
-
-// extendedQuestion offers the extended selftest under a passing report.
-const extendedQuestion = "Run the extended test? It logs in over SSH to a temporary sshush server on this PC, using the agent's first key. Nothing leaves this PC."
-
-// selftestExtended adds the SSH login check to report, which passed as far as
-// signing, and shows the whole report again.
-func (w *mainWindow) selftestExtended(socketPath string, report selftest.Report) {
-	w.run("Running the extended selftest…", func() opResult {
-		report.Checks = append(report.Checks, selftest.Extended(socketPath))
-		return opResult{report: selftestText(report), reportFlags: selftestIcon(report.Worst())}
-	})
 }
 
 func (w *mainWindow) themeSelected() {

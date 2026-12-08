@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -57,5 +58,23 @@ func TestPeerPID_childProcess(t *testing.T) {
 	}
 	if !strings.EqualFold(peer.Exe, exe) || peer.User == "" {
 		t.Errorf("peer = %+v, want %s", peer, exe)
+	}
+}
+
+// The list of processes names a process that may not be opened: the System
+// process (pid 4), say, which a test may not open either.
+func TestProcessName(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := processName(uint32(os.Getpid())), filepath.Base(exe); !strings.EqualFold(got, want) {
+		t.Errorf("processName(self) = %q, want %q", got, want)
+	}
+	if got := processName(4); got != "System" {
+		t.Errorf("processName(4) = %q, want System", got)
+	}
+	if got := processExe(4); got != "System" {
+		t.Errorf("processExe(4) = %q, want the name from the list", got)
 	}
 }

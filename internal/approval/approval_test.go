@@ -367,3 +367,16 @@ func TestDecide_touch(t *testing.T) {
 		t.Errorf("with skip_touch: %v", err)
 	}
 }
+
+// A program that could not be opened is known by its file name alone, which
+// anything can have: nothing is remembered for it.
+func TestGrantKeyNeedsAPath(t *testing.T) {
+	if k := grantKey(agent.Client{Via: agent.ViaPipe, Exe: "ssh.exe"}); k != "" {
+		t.Errorf("a file name alone has a grant key: %q", k)
+	}
+	for _, exe := range []string{`C:\Windows\System32\OpenSSH\ssh.exe`, "/usr/bin/ssh"} {
+		if grantKey(agent.Client{Via: agent.ViaPipe, Exe: exe}) == "" {
+			t.Errorf("%s has no grant key", exe)
+		}
+	}
+}

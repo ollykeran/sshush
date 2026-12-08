@@ -69,6 +69,12 @@ func Newer(latest string) bool {
 	return Version != "dev" && compareSemver(Version, latest) < 0
 }
 
+// Older reports whether version v is older than this program. A development
+// build, or a v that is no version, cannot tell.
+func Older(v string) bool {
+	return Version != "dev" && semverCore(v) != "" && compareSemver(v, Version) < 0
+}
+
 // CheckLatest asks GitHub whether there is a newer release, and returns what to
 // tell the user, or "" when there is none.
 func CheckLatest() (string, error) {

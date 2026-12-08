@@ -35,6 +35,9 @@ type Machine struct {
 	Home    string
 	Shell   string // the base name of the user's shell
 	Systemd bool   // the user's systemd runs
+	// HasUnit is true when the relay's systemd user unit is there, from an
+	// earlier 'sshush wsl setup --systemd'.
+	HasUnit bool
 	// RC is the startup file the shell reads, and Old what is in it.
 	RC  string
 	Old []byte
@@ -71,6 +74,7 @@ sh=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)
 sh=$(basename "${sh:-${SHELL:-sh}}")
 echo "shell $sh"
 systemctl --user show-environment >/dev/null 2>&1 && echo "systemd yes"
+[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/` + unitName + `" ] && echo "unit yes"
 case "$sh" in
 bash) rc="$HOME/.bashrc" ;;
 zsh) rc="${ZDOTDIR:-$HOME}/.zshrc" ;;
@@ -109,6 +113,8 @@ func parseLook(said string) (Machine, error) {
 			m.Shell = value
 		case "systemd":
 			m.Systemd = true
+		case "unit":
+			m.HasUnit = true
 		case "rc":
 			m.RC = value
 		case "old":
@@ -259,6 +265,8 @@ func Plan(ctx context.Context, sys doctor.System, distro string, o Options) (Cha
 	if o.Systemd && !m.Systemd {
 		return Change{}, fmt.Errorf("%s: systemd does not run there", distro)
 	}
+	// Setting up again, as an update does, keeps the unit there is.
+	o.Systemd = o.Systemd || (m.HasUnit && m.Systemd)
 	c, err := m.plan(o)
 	if err != nil {
 		return Change{}, fmt.Errorf("%s: %s: %w", distro, m.RC, err)

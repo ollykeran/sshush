@@ -48,18 +48,41 @@ func PeerPID(conn net.Conn) (uint32, error) {
 	return pid, nil
 }
 
+// processExe is pid's program: its full path or, when the process may not be
+// opened, the file name the system's list of processes gives it. That is so of
+// one started under another logon of the same account, such as a WSL session a
+// scheduled task started, whose sshush relay would otherwise be nameless. Only
+// the account and SYSTEM may reach the agent at all (see ownerOnlySDDL), so the
+// name tells nothing apart that the path would not.
 func processExe(pid uint32) string {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
-		return ""
+		return processName(pid)
 	}
 	defer windows.CloseHandle(h)
 	buf := make([]uint16, windows.MAX_LONG_PATH)
 	n := uint32(len(buf))
 	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
-		return ""
+		return processName(pid)
 	}
 	return windows.UTF16ToString(buf[:n])
+}
+
+// processName is the file name of pid's program from the system's list of
+// processes, which needs no access to the process itself, or "".
+func processName(pid uint32) string {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(snap)
+	e := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		if e.ProcessID == pid {
+			return windows.UTF16ToString(e.ExeFile[:])
+		}
+	}
+	return ""
 }
 
 // userNames caches account names by SID: looking one up can mean asking a

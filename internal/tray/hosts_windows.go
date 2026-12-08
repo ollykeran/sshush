@@ -75,17 +75,18 @@ type nmListView struct {
 	subItem int32
 }
 
-// showHostsSort puts the arrow on the heading the list is sorted by, which
-// Windows also gives screen readers as the column's sort order.
-func (w *mainWindow) showHostsSort() {
-	header, _, _ := procSendMessageW.Call(control(w.hwnd, idHostsList), lvmGetHeader, 0, 0)
-	for i := range hostsColumns {
+// showSort puts the arrow on the heading of the list id that it is sorted by,
+// as o says, which Windows also gives screen readers as the column's sort
+// order. The list has columns columns.
+func (w *mainWindow) showSort(id uint16, columns int, o listOrder) {
+	header, _, _ := procSendMessageW.Call(control(w.hwnd, int(id)), lvmGetHeader, 0, 0)
+	for i := range columns {
 		item := hdItem{mask: hdiFormat}
 		procSendMessageW.Call(header, hdmGetItemW, uintptr(i), uintptr(unsafe.Pointer(&item)))
 		item.fmt &^= hdfSortUp | hdfSortDown
-		if i == w.hostsSort.col {
+		if i == o.col {
 			item.fmt |= hdfSortUp
-			if w.hostsSort.desc {
+			if o.desc {
 				item.fmt ^= hdfSortUp | hdfSortDown
 			}
 		}
@@ -93,12 +94,22 @@ func (w *mainWindow) showHostsSort() {
 	}
 }
 
+// clickedColumn is the column whose heading an LVN_COLUMNCLICK at lParam is
+// for, or -1 when it is none of columns.
+func clickedColumn(lParam uintptr, columns int) int {
+	col := int((*(**nmListView)(unsafe.Pointer(&lParam))).subItem)
+	if col < 0 || col >= columns {
+		return -1
+	}
+	return col
+}
+
 // hostsNotify handles a notification from the list.
 func (w *mainWindow) hostsNotify(code uint32, lParam uintptr) uintptr {
 	switch code {
 	case lvnColumnClick:
-		col := int((*(**nmListView)(unsafe.Pointer(&lParam))).subItem)
-		if col < 0 || col >= len(hostsColumns) {
+		col := clickedColumn(lParam, len(hostsColumns))
+		if col < 0 {
 			return 0
 		}
 		w.hostsSort = w.hostsSort.clicked(col)
@@ -189,7 +200,7 @@ func (w *mainWindow) fillHosts() {
 	for i := range hostsColumns {
 		procSendMessageW.Call(list, lvmSetColumnWidth, uintptr(i), lvscwAutosizeHeader)
 	}
-	w.showHostsSort()
+	w.showSort(idHostsList, len(hostsColumns), w.hostsSort)
 	for n, i := range selected {
 		item := lvItem{stateMask: lvisSelected | lvisFocused, state: lvisSelected}
 		if n == 0 {

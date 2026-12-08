@@ -21,7 +21,7 @@ func TestSortHosts(t *testing.T) {
 	a, b := hostKey(t), hostKey(t)
 	entries := knownhosts.Parse([]byte(xknownhosts.HashHostname("h.example") + " " + authorized(a) + "\n" +
 		"b.example " + authorized(b) + "\nA.example " + authorized(a) + "\nc.example " + authorized(b) + "\n"))
-	lines := func(o hostsOrder) []int {
+	lines := func(o listOrder) []int {
 		es := slices.Clone(entries)
 		sortHosts(es, o)
 		var out []int
@@ -31,30 +31,30 @@ func TestSortHosts(t *testing.T) {
 		return out
 	}
 	for _, tc := range []struct {
-		o    hostsOrder
+		o    listOrder
 		want []int
 	}{
 		{hostsByLine, []int{1, 2, 3, 4}},
-		{hostsOrder{3, true}, []int{4, 3, 2, 1}},
-		{hostsOrder{0, false}, []int{3, 2, 4, 1}}, // hashed last, and case is not minded
-		{hostsOrder{0, true}, []int{4, 2, 3, 1}},  // hashed last either way
+		{listOrder{3, true}, []int{4, 3, 2, 1}},
+		{listOrder{0, false}, []int{3, 2, 4, 1}}, // hashed last, and case is not minded
+		{listOrder{0, true}, []int{4, 2, 3, 1}},  // hashed last either way
 	} {
 		if got := lines(tc.o); !slices.Equal(got, tc.want) {
 			t.Errorf("%+v: %v, want %v", tc.o, got, tc.want)
 		}
 	}
 	// Ties stay in the file's order, whichever way.
-	byKey := lines(hostsOrder{2, false})
+	byKey := lines(listOrder{2, false})
 	if slices.Index(byKey, 1) > slices.Index(byKey, 3) || slices.Index(byKey, 2) > slices.Index(byKey, 4) {
 		t.Errorf("by fingerprint: %v", byKey)
 	}
-	desc := lines(hostsOrder{2, true})
+	desc := lines(listOrder{2, true})
 	if slices.Index(desc, 1) > slices.Index(desc, 3) {
 		t.Errorf("by fingerprint, from the last: %v", desc)
 	}
 
 	o := hostsByLine.clicked(3)
-	if o != (hostsOrder{3, true}) || o.clicked(3) != hostsByLine || o.clicked(1) != (hostsOrder{col: 1}) {
+	if o != (listOrder{3, true}) || o.clicked(3) != hostsByLine || o.clicked(1) != (listOrder{col: 1}) {
 		t.Errorf("%+v", o)
 	}
 }

@@ -41,7 +41,6 @@ const (
 	idMainRemove
 	idMainLoad
 	idMainAutoload
-	idMainSelftest
 	idMainDoctor
 	idMainThemeLabel
 	idMainTheme
@@ -164,7 +163,6 @@ var buttonGlyphs = map[uint16]rune{
 	idKeyCopy:         0xE8C8, // Copy
 	idKeyMore:         0xE712, // More
 	idMainAttachCert:  0xEB95, // Certificate
-	idMainSelftest:    0xE9D9, // Diagnostic
 	idMainDoctor:      0xE95E, // Health
 	idMainAudit:       0xE9D5, // CheckList
 	idMainRefresh:     0xE72C, // Refresh
@@ -343,7 +341,6 @@ func mainTemplate() []uint16 {
 	items = append(items, []dlgItem{
 		// Status and footer.
 		label(idMainStatus, ssEndEllipsis, ""),
-		btn(idMainSelftest, "Run selftest"),
 		btn(idMainDoctor, "Doctor…"),
 		btn(idMainLogPanel, "Show log"),
 		btn(idMainInfo, "Info…"),

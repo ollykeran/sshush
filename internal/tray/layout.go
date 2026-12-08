@@ -192,16 +192,14 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	// Footer and the status line above it.
 	footY := ch - margin - btnH
 	statusY := footY - gap - s(lyLabelH)
-	out[idMainSelftest] = box{margin, footY, nat(idMainSelftest, 110), btnH}
-	doctorX := margin + out[idMainSelftest].w + gap
-	out[idMainDoctor] = box{doctorX, footY, nat(idMainDoctor, 100), btnH}
-	panelX := doctorX + out[idMainDoctor].w + gap
+	out[idMainDoctor] = box{margin, footY, nat(idMainDoctor, 100), btnH}
+	panelX := margin + out[idMainDoctor].w + gap
 	out[idMainLogPanel] = box{panelX, footY, nat(idMainLogPanel, 110), btnH}
 	// The version is the least of the footer: it shortens, then goes.
 	infoX := panelX + out[idMainLogPanel].w + gap
 	out[idMainInfo] = box{infoX, footY, nat(idMainInfo, 76), btnH}
-	afterSelftest := infoX + out[idMainInfo].w + s(lyMargin)
-	vw := max(min(nat(idMainVersion, 80), right-afterSelftest), 0)
+	afterInfo := infoX + out[idMainInfo].w + s(lyMargin)
+	vw := max(min(nat(idMainVersion, 80), right-afterInfo), 0)
 	out[idMainVersion] = box{right - vw, footY + (btnH-s(lyLabelH))/2, vw, s(lyLabelH)}
 	out[idMainStatus] = box{margin, statusY, right - margin, s(lyLabelH)}
 
