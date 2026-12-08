@@ -85,6 +85,27 @@ func TestRemoveEntry(t *testing.T) {
 	}
 }
 
+func TestRemoveEntries(t *testing.T) {
+	a, b, c := testKey(t), testKey(t), testKey(t)
+	path := filepath.Join(t.TempDir(), "known_hosts")
+	data := lineFor("h", a) + lineFor("h", b) + lineFor("h", a) + lineFor("k", c)
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := List(path)
+	gone := []Entry{entries[0], entries[3], {Hosts: []string{"none"}, Key: a}}
+	if n, err := RemoveEntries(path, gone); n != 2 || err != nil {
+		t.Fatal(n, err)
+	}
+	// Of two lines alike, one goes for each entry.
+	if got, _ := os.ReadFile(path); string(got) != lineFor("h", b)+lineFor("h", a) {
+		t.Errorf("left %q", got)
+	}
+	if old, _ := os.ReadFile(path + ".old"); string(old) != data {
+		t.Errorf("kept %q", old)
+	}
+}
+
 func TestChecker(t *testing.T) {
 	a, b, revoked := testKey(t), testKey(t), testKey(t)
 	path := filepath.Join(t.TempDir(), "known_hosts")

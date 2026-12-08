@@ -182,6 +182,7 @@ var buttonGlyphs = map[uint16]rune{
 	idMainInfo:        0xE946, // Info
 	idHostsRefresh:    0xE72C, // Refresh
 	idHostsRemove:     0xE74D, // Delete
+	idHostsAdd:        0xE710, // Add
 }
 
 // hasGlyph reports whether the button id shows an icon.

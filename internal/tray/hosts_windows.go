@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"os"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +39,105 @@ func (w *mainWindow) initHosts() {
 		col := lvColumn{mask: lvcfText | lvcfWidth, cx: 80, text: text}
 		procSendMessageW.Call(list, lvmInsertColumnW, uintptr(i), uintptr(unsafe.Pointer(&col)))
 	}
+	w.hostsSort = hostsByLine
+}
+
+// The list's heading, and what its arrows need.
+const (
+	hdmGetItemW    = 0x1200 + 11
+	hdmSetItemW    = 0x1200 + 12
+	hdiFormat      = 0x4
+	hdfSortDown    = 0x200
+	hdfSortUp      = 0x400
+	lvnColumnClick = 0xFFFFFF94 // LVN_FIRST - 8
+)
+
+// hdItem is HDITEMW.
+type hdItem struct {
+	mask    uint32
+	cxy     int32
+	text    *uint16
+	hbm     uintptr
+	textMax int32
+	fmt     int32
+	lParam  uintptr
+	image   int32
+	order   int32
+	typ     uint32
+	filter  uintptr
+	state   uint32
+}
+
+// nmListView is NMLISTVIEW, as far as is read.
+type nmListView struct {
+	hdr     nmHdr
+	item    int32
+	subItem int32
+}
+
+// showHostsSort puts the arrow on the heading the list is sorted by, which
+// Windows also gives screen readers as the column's sort order.
+func (w *mainWindow) showHostsSort() {
+	header, _, _ := procSendMessageW.Call(control(w.hwnd, idHostsList), lvmGetHeader, 0, 0)
+	for i := range hostsColumns {
+		item := hdItem{mask: hdiFormat}
+		procSendMessageW.Call(header, hdmGetItemW, uintptr(i), uintptr(unsafe.Pointer(&item)))
+		item.fmt &^= hdfSortUp | hdfSortDown
+		if i == w.hostsSort.col {
+			item.fmt |= hdfSortUp
+			if w.hostsSort.desc {
+				item.fmt ^= hdfSortUp | hdfSortDown
+			}
+		}
+		procSendMessageW.Call(header, hdmSetItemW, uintptr(i), uintptr(unsafe.Pointer(&item)))
+	}
+}
+
+// hostsNotify handles a notification from the list.
+func (w *mainWindow) hostsNotify(code uint32, lParam uintptr) uintptr {
+	switch code {
+	case lvnColumnClick:
+		col := int((*(**nmListView)(unsafe.Pointer(&lParam))).subItem)
+		if col < 0 || col >= len(hostsColumns) {
+			return 0
+		}
+		w.hostsSort = w.hostsSort.clicked(col)
+		w.fillHosts()
+	case lvnKeyDown:
+		switch (*(**nmLVKeyDown)(unsafe.Pointer(&lParam))).vkey {
+		case vkF5:
+			w.hostsCommand(idHostsRefresh, bnClicked)
+		case vkDelete:
+			w.hostsCommand(idHostsRemove, bnClicked)
+		case 'A':
+			if ctrl, _, _ := procGetKeyState.Call(vkControl); ctrl&0x8000 != 0 {
+				w.selectAllHosts()
+			}
+		}
+	}
+	return 0
+}
+
+// hostsSelected is the indexes in w.known of the selected entries.
+func (w *mainWindow) hostsSelected() []int {
+	list := control(w.hwnd, idHostsList)
+	var out []int
+	from := ^uintptr(0)
+	for {
+		r, _, _ := procSendMessageW.Call(list, lvmGetNextItem, from, lvniSelected)
+		i := int(int32(r))
+		if i < 0 || i >= len(w.known) {
+			return out
+		}
+		out = append(out, i)
+		from = uintptr(i)
+	}
+}
+
+// selectAllHosts selects every row the list shows, as Ctrl+A does elsewhere.
+func (w *mainWindow) selectAllHosts() {
+	item := lvItem{stateMask: lvisSelected, state: lvisSelected}
+	procSendMessageW.Call(control(w.hwnd, idHostsList), lvmSetItemState, ^uintptr(0), uintptr(unsafe.Pointer(&item)))
 }
 
 // loadHosts reads known_hosts and shows it.
@@ -50,10 +152,23 @@ func (w *mainWindow) loadHosts() {
 	}
 }
 
-// fillHosts shows the entries that match the search.
+// fillHosts shows the entries that match the search, in the order chosen. The
+// entries that were selected stay so, if they are still there.
 func (w *mainWindow) fillHosts() {
 	list := control(w.hwnd, idHostsList)
-	w.known = hostsMatching(w.knownAll, windowText(control(w.hwnd, idHostsFilter)))
+	var was []knownhosts.Entry
+	for _, i := range w.hostsSelected() {
+		was = append(was, w.known[i])
+	}
+	known := hostsMatching(w.knownAll, windowText(control(w.hwnd, idHostsFilter)))
+	sortHosts(known, w.hostsSort)
+	var selected []int
+	for i, e := range known {
+		if slices.ContainsFunc(was, func(o knownhosts.Entry) bool { return sameEntry(e, o) }) {
+			selected = append(selected, i)
+		}
+	}
+	w.known = known
 	procSendMessageW.Call(list, wmSetRedraw, 0, 0)
 	procSendMessageW.Call(list, lvmDeleteAllItems, 0, 0)
 	for i, e := range w.known {
@@ -73,6 +188,17 @@ func (w *mainWindow) fillHosts() {
 	}
 	for i := range hostsColumns {
 		procSendMessageW.Call(list, lvmSetColumnWidth, uintptr(i), lvscwAutosizeHeader)
+	}
+	w.showHostsSort()
+	for n, i := range selected {
+		item := lvItem{stateMask: lvisSelected | lvisFocused, state: lvisSelected}
+		if n == 0 {
+			item.state |= lvisFocused
+		}
+		procSendMessageW.Call(list, lvmSetItemState, uintptr(i), uintptr(unsafe.Pointer(&item)))
+	}
+	if len(selected) > 0 {
+		procSendMessageW.Call(list, lvmEnsureVisible, uintptr(selected[0]), 0)
 	}
 	procSendMessageW.Call(list, wmSetRedraw, 1, 0)
 	procRedrawWindow.Call(list, 0, 0, rdwInvalidate|rdwErase)
@@ -95,36 +221,260 @@ func (w *mainWindow) hostsCommand(id, code uint16) bool {
 		w.loadHosts()
 	case id == idHostsRemove:
 		w.removeHost()
+	case id == idHostsAdd:
+		w.addHostKeys()
 	}
 	return true
 }
 
-// removeHost takes the selected entry out of known_hosts.
+// removeHost takes the selected entries out of known_hosts, after one
+// question about them all.
 func (w *mainWindow) removeHost() {
-	r, _, _ := procSendMessageW.Call(control(w.hwnd, idHostsList), lvmGetNextItem, ^uintptr(0), lvniSelected)
-	i := int(int32(r))
-	if i < 0 || i >= len(w.known) {
-		w.setStatus("Select the host to remove.", false)
+	var asked []knownhosts.Entry
+	for _, i := range w.hostsSelected() {
+		asked = append(asked, w.known[i])
+	}
+	if len(asked) == 0 {
+		w.setStatus("Select the hosts to remove.", false)
 		return
 	}
-	e := w.known[i]
-	if messageBoxOwned(w.hwnd, hostsQuestion(e), mbYesNo|mbIconWarning|mbDefButton2) != idYes {
+	if messageBoxOwned(w.hwnd, hostsRemoveQuestion(asked), mbYesNo|mbIconWarning|mbDefButton2) != idYes {
 		return
 	}
 	path, err := knownhosts.Path()
-	gone := false
+	gone := 0
 	if err == nil {
-		gone, err = knownhosts.RemoveEntry(path, e)
+		gone, err = knownhosts.RemoveEntries(path, asked)
 	}
 	w.loadHosts()
-	switch {
-	case err != nil:
-		w.setStatus("Could not remove it: "+oneLine(err.Error()), true)
-	case !gone:
-		w.setStatus("It was no longer in known_hosts.", false)
-	default:
-		w.setStatus("Removed "+hostsRow(e)[0]+" from known_hosts.", false)
+	if err != nil {
+		what := "them"
+		if len(asked) == 1 {
+			what = "it"
+		}
+		w.setStatus("Could not remove "+what+": "+oneLine(err.Error()), true)
+		return
 	}
+	w.setStatus(hostsRemoved(asked, gone), false)
+}
+
+// scanTimeout bounds asking a host for its keys.
+const scanTimeout = 15 * time.Second
+
+// hostsAddDialog is the open Add host keys dialog's state: what its fields
+// hold, the errors beside them, and, once it ends, what was asked for.
+var hostsAddDialog struct {
+	sync.Mutex
+	host, lines       string
+	hostErr, linesErr string
+	addr              string             // the host to ask, as host:port
+	entries           []knownhosts.Entry // or the lines pasted
+}
+
+var hostsAddDialogProc = windows.NewCallback(hostsAddProc)
+
+// addHostKeys adds keys to known_hosts: those a host shows when asked, as
+// ssh-keyscan does, or lines pasted. It shows them, and asks, first.
+func (w *mainWindow) addHostKeys() {
+	if w.busy {
+		return
+	}
+	hwnd := w.hwnd
+	w.run("Adding host keys…", func() opResult {
+		d := &hostsAddDialog
+		d.Lock()
+		defer d.Unlock()
+		d.host, d.lines, d.hostErr, d.linesErr = "", "", "", ""
+		defer func() { d.entries = nil }()
+		goruntime.LockOSThread()
+		defer goruntime.UnlockOSThread()
+		for {
+			d.addr, d.entries = "", nil
+			r, err := runTemplate(hwnd, hostsAddTemplate(), hostsAddDialogProc)
+			if r == idCancel {
+				return opResult{}
+			}
+			if r != idAddAsk && r != idAddLinesOK {
+				return opResult{err: fmt.Errorf("could not open the dialog: %w", err)}
+			}
+			d.hostErr, d.linesErr = "", ""
+			path, err := knownhosts.Path()
+			var existing []knownhosts.Entry
+			if err == nil {
+				existing, err = knownhosts.List(path)
+			}
+			if err != nil {
+				return opResult{err: fmt.Errorf("could not read known_hosts: %w", err)}
+			}
+			plan := pastePlan(existing, d.entries)
+			if d.addr != "" {
+				ctx, cancel := context.WithTimeout(context.Background(), scanTimeout)
+				keys, err := knownhosts.Scan(ctx, (&net.Dialer{}).DialContext, d.addr)
+				cancel()
+				if err != nil {
+					d.hostErr = "Could not ask " + knownhosts.HostName(d.addr) + " for its keys: " + scanError(err) + "."
+					continue
+				}
+				plan = scanPlan(existing, d.addr, keys)
+			}
+			q := plan.question()
+			if q == "" {
+				status, warning := plan.outcome()
+				res := opResult{status: status, after: w.reloadHosts(status)}
+				if warning != "" {
+					res.report, res.reportFlags = warning, mbIconWarning
+				}
+				return res
+			}
+			flags := uint32(mbYesNo | windows.MB_ICONQUESTION)
+			if d.addr != "" {
+				flags |= mbDefButton2 // the keys are only what answered
+			}
+			if messageBoxOwned(hwnd, q, flags) != idYes {
+				return opResult{}
+			}
+			if err := knownhosts.Append(path, plan.add); err != nil {
+				return opResult{err: fmt.Errorf("could not add to known_hosts: %w", err)}
+			}
+			return opResult{status: plan.added(), after: w.reloadHosts(plan.added())}
+		}
+	})
+}
+
+const (
+	dmSetDefID   = 0x0401
+	bmSetStyle   = 0x00F4
+	bsPushButton = 0x0
+	enSetFocus   = 0x0100
+	// maxPastedChars is what the field for lines takes: many keys.
+	maxPastedChars = 64 << 10
+)
+
+// setDefaultButton makes id the button Enter presses, and shows it so.
+func setDefaultButton(hwnd uintptr, id, other int) {
+	procSendMessageW.Call(control(hwnd, other), bmSetStyle, bsPushButton, 1)
+	procSendMessageW.Call(control(hwnd, id), bmSetStyle, bsDefPush, 1)
+	procSendMessageW.Call(hwnd, dmSetDefID, uintptr(id), 0)
+}
+
+// hostsAddButtons enables each part's button once its field holds something.
+func hostsAddButtons(hwnd uintptr) {
+	for _, p := range [][2]int{{idAddHost, idAddAsk}, {idAddLines, idAddLinesOK}} {
+		n, _, _ := procGetWindowTextLengthW.Call(control(hwnd, p[0]))
+		procEnableWindow.Call(control(hwnd, p[1]), boolArg(n > 0))
+	}
+}
+
+// hostsAddError shows why a part could not go on, beside it.
+func hostsAddError(hwnd uintptr, id int, text string) {
+	setText(control(hwnd, id), text)
+	procRedrawWindow.Call(control(hwnd, id), 0, 0, rdwInvalidate|rdwErase)
+}
+
+func hostsAddProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	d := &hostsAddDialog
+	switch msg {
+	case wmInitDialog:
+		procSendMessageW.Call(control(hwnd, idAddLines), emSetLimitText, maxPastedChars, 0)
+		setText(control(hwnd, idAddHost), d.host)
+		setText(control(hwnd, idAddLines), d.lines)
+		setText(control(hwnd, idAddHostError), d.hostErr)
+		setText(control(hwnd, idAddLinesError), d.linesErr)
+		hostsAddButtons(hwnd)
+		themeWindow(hwnd)
+		procSetForegroundWindow.Call(hwnd)
+		focus := idAddHost
+		if d.linesErr != "" || d.host == "" && d.lines != "" {
+			focus = idAddLines
+		}
+		procSetFocus.Call(control(hwnd, focus))
+		procSendMessageW.Call(control(hwnd, focus), emSetSel, 0, ^uintptr(0))
+		if d.hostErr != "" || d.linesErr != "" {
+			procMessageBeep.Call(mbIconExclamation)
+		}
+		return 0 // focus set here, not by the dialog manager
+
+	case wmCtlColorStatic:
+		return themedCtlColor(msg, wParam, lParam == control(hwnd, idAddHostError) || lParam == control(hwnd, idAddLinesError))
+
+	case wmCtlColorDlg, wmCtlColorBtn, wmCtlColorEdit:
+		return themedCtlColor(msg, wParam, false)
+
+	case wmThemeChanged:
+		applyWindowTheme(hwnd)
+		return 1
+
+	case wmDestroy:
+		unthemeWindow(hwnd)
+		return 0
+
+	case wmCommand:
+		id, code := int(wParam&0xFFFF), (wParam>>16)&0xFFFF
+		switch {
+		case id == idAddHost && code == enSetFocus:
+			setDefaultButton(hwnd, idAddAsk, idAddLinesOK)
+		case id == idAddLines && code == enSetFocus:
+			setDefaultButton(hwnd, idAddLinesOK, idAddAsk)
+		case id == idAddHost && code == enChange:
+			hostsAddButtons(hwnd)
+			hostsAddError(hwnd, idAddHostError, "")
+		case id == idAddLines && code == enChange:
+			hostsAddButtons(hwnd)
+			hostsAddError(hwnd, idAddLinesError, "")
+		case id == idAddAsk && code == bnClicked:
+			d.host, d.lines = windowText(control(hwnd, idAddHost)), windowText(control(hwnd, idAddLines))
+			addr, err := readHostAddr(d.host)
+			if err != nil {
+				hostsAddError(hwnd, idAddHostError, upperFirstRune(err.Error())+".")
+				procMessageBeep.Call(mbIconExclamation)
+				return 1
+			}
+			d.addr = addr
+			procEndDialog.Call(hwnd, idAddAsk)
+		case id == idAddLinesOK && code == bnClicked:
+			d.host, d.lines = windowText(control(hwnd, idAddHost)), windowText(control(hwnd, idAddLines))
+			entries, err := readHostLines(d.lines)
+			if err != nil {
+				hostsAddError(hwnd, idAddLinesError, upperFirstRune(err.Error())+".")
+				procMessageBeep.Call(mbIconExclamation)
+				return 1
+			}
+			d.entries = entries
+			procEndDialog.Call(hwnd, idAddLinesOK)
+		case id == idCancel: // also Esc and the close button
+			procEndDialog.Call(hwnd, idCancel)
+		default:
+			return 0
+		}
+		return 1
+	}
+	return 0
+}
+
+// reloadHosts reads known_hosts again, after it was changed, and says status.
+func (w *mainWindow) reloadHosts(status string) func() {
+	return func() {
+		w.loadHosts()
+		if w.page == pageHosts && !w.busy && !w.statusErr {
+			w.setStatus(status, false)
+		}
+	}
+}
+
+// scanError says why a host could not be asked, shortly.
+func scanError(err error) string {
+	var op *net.OpError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded):
+		return "it did not answer"
+	case errors.As(err, &op) && op.Op == "dial":
+		var dns *net.DNSError
+		if errors.As(err, &dns) {
+			return "there is no such host"
+		}
+		return "it refused the connection"
+	}
+	return oneLine(err.Error())
 }
 
 // giving is the selected key, when it can be used elsewhere.

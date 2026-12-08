@@ -184,7 +184,7 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 
 ![The tray's Keys page](../demos/tray/keys.png)
 
-The Known hosts page searches `known_hosts` and removes hosts from it; **More…** beside a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
+The Known hosts page searches and sorts `known_hosts`, adds host keys to it, by asking a host or from lines pasted, and removes hosts from it, several at once if you select them with Ctrl or Shift; **More…** beside a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
 
 The tray is told by the agent when something changes, so what is done in a terminal or in WSL shows at once. An agent that cannot tell it, such as another program's, is asked every 2 seconds, or every 10 when nothing has happened for a while.
 

@@ -209,7 +209,7 @@ func TestFilterGivesItsPlaceToTheList(t *testing.T) {
 // TestDialogsTabInReadingOrder checks that the new windows' controls can be
 // reached in the order they are read in, and each has an ID of its own.
 func TestDialogsTabInReadingOrder(t *testing.T) {
-	for name, b := range map[string][]uint16{"info": infoTemplate("1.2.3")} {
+	for name, b := range map[string][]uint16{"info": infoTemplate("1.2.3"), "host keys": hostsAddTemplate()} {
 		_, offsets, ids, _, _ := readTemplate(t, b)
 		seen := map[uint16]bool{}
 		last := -1

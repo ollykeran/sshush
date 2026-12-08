@@ -281,6 +281,7 @@ type mainWindow struct {
 	profilesShown, mergeAsked []string
 	// The Known hosts page: every entry, and those its list shows.
 	knownAll, known []knownhosts.Entry
+	hostsSort       hostsOrder // how the Known hosts list is sorted
 
 	mu     sync.Mutex
 	result *opResult
@@ -489,6 +490,9 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		if hdr.code == nmCustomDraw && (hdr.idFrom == idActList || hdr.idFrom == idHostsList || hdr.idFrom == idCatList) {
 			return w.customDraw(hwnd, lParam)
+		}
+		if hdr.idFrom == idHostsList {
+			return w.hostsNotify(hdr.code, lParam)
 		}
 		if hdr.idFrom == idCatList && hdr.code == lvnItemChanged {
 			w.categoryChanged()
@@ -1230,6 +1234,7 @@ func (w *mainWindow) updateButtons() {
 	}
 	enable(idHostsRefresh, true)
 	enable(idHostsRemove, true)
+	enable(idHostsAdd, !w.busy)
 
 	w.showLevel()
 
@@ -1391,7 +1396,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainAudit, idMainRefresh,
 		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idKeyCopy, idKeyMore, idKeySave, idKeyTabDetails, idKeyTabData, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idWSLAgain, idWSLSetUp, idWSLRemove, idCygwinCopy,
-		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsRefresh, idHostsRemove, idActOpenLog, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
+		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idHostsAdd, idHostsRefresh, idHostsRemove, idActOpenLog, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
 		content := textWidth(w.hwnd, windowText(control(w.hwnd, int(id))))
