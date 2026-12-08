@@ -283,6 +283,7 @@ type mainWindow struct {
 	profilesShown, mergeAsked []string
 	// The Known hosts page: every entry, and those its list shows.
 	knownAll, known []knownhosts.Entry
+	hostsSort       hostsOrder // how the Known hosts list is sorted
 	// connAll is what the Connections page lists, conns what of it matches
 	// the filter, as shown; connNote is set while the status line says what
 	// came of opening one.
@@ -523,6 +524,9 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		}
 		if hdr.idFrom == idConnList {
 			return w.connectionsNotify(hdr.code, lParam)
+		}
+		if hdr.idFrom == idHostsList {
+			return w.hostsNotify(hdr.code, lParam)
 		}
 		if hdr.idFrom == idCatList && hdr.code == lvnItemChanged {
 			w.categoryChanged()
@@ -1285,6 +1289,7 @@ func (w *mainWindow) updateButtons() {
 	}
 	enable(idHostsRefresh, true)
 	enable(idHostsRemove, true)
+	enable(idHostsAdd, !w.busy)
 
 	// The Connections page.
 	for id := range connectionsPage {
@@ -1460,7 +1465,7 @@ func (w *mainWindow) naturalWidths() map[uint16]int {
 	out := map[uint16]int{}
 	for _, id := range []uint16{idMainLock, idMainAgentToggle, idMainAdd, idMainCreateKey, idMainAudit, idMainRefresh,
 		idMainCreateVault, idMainCopyFp, idMainCopyPub, idMainAttachCert, idMainOpenFrom, idMainLoad, idKeyCopy, idKeyMore, idKeySave, idKeyTabDetails, idKeyTabData, idMainRename, idMainRemove, idMainSelftest, idMainDoctor, idMainInfo, idSetWizard, idWSLAgain, idWSLSetUp, idWSLRemove, idCygwinCopy,
-		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabConnections, idHostsRefresh, idHostsRemove, idConnRefresh, idConnOpen, idActOpenLog, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
+		idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabConnections, idHostsAdd, idHostsRefresh, idHostsRemove, idConnRefresh, idConnOpen, idActOpenLog, idMainLogPanel, idMainTabSettings, idVaultOpenFolder, idVaultCopyPath, idVaultBackup, idVaultImport,
 		idMainRestart, idVaultPasswd, idVaultRecovery, idSetSocketDefault, idSetVaultBrowse, idSetKeysAdd, idSetKeysRemove,
 		idSetDirsAdd, idSetDirsRemove, idSetSave, idSetDiscard} {
 		content := textWidth(w.hwnd, windowText(control(w.hwnd, int(id))))

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/ollykeran/sshush/internal/secfile"
 	"golang.org/x/crypto/ssh"
@@ -77,12 +78,35 @@ func Parse(data []byte) []Entry {
 	n := 0
 	for line := range bytes.Lines(data) {
 		n++
-		marker, hosts, key, comment, _, err := ssh.ParseKnownHosts(line)
-		if err == nil {
-			out = append(out, Entry{n, marker, hosts, key, comment})
+		if e, err := ParseLine(line); err == nil {
+			e.Line = n
+			out = append(out, e)
 		}
 	}
 	return out
+}
+
+// ParseLine reads one line of known_hosts. Unlike ssh.ParseKnownHosts it
+// takes a comment of more than one word, as OpenSSH does.
+func ParseLine(line []byte) (Entry, error) {
+	marker, hosts, key, comment, _, err := ssh.ParseKnownHosts(line)
+	if err == nil {
+		return Entry{Marker: marker, Hosts: hosts, Key: key, Comment: comment}, nil
+	}
+	fields := strings.Fields(string(line))
+	n := 3 // hosts, kind of key, key
+	if len(fields) > 0 && strings.HasPrefix(fields[0], "@") {
+		n++
+	}
+	if len(fields) <= n {
+		return Entry{}, err
+	}
+	e, again := ParseLine([]byte(strings.Join(fields[:n], " ")))
+	if again != nil {
+		return Entry{}, err
+	}
+	e.Comment = strings.Join(fields[n:], " ")
+	return e, nil
 }
 
 // Path is the user's known_hosts file.
@@ -120,13 +144,25 @@ func Remove(path, host string) ([]Entry, error) {
 // was still there. It is compared by what it says, as the file may have
 // changed since it was listed.
 func RemoveEntry(path string, gone Entry) (bool, error) {
-	done := false
+	n, err := RemoveEntries(path, []Entry{gone})
+	return n > 0, err
+}
+
+// RemoveEntries takes the entries out of the file at path, in one change, and
+// returns how many were still there. Each takes out one line that says what it
+// says, as the file may have changed since they were listed.
+func RemoveEntries(path string, gone []Entry) (int, error) {
+	done := make([]bool, len(gone))
 	got, err := remove(path, func(e Entry) bool {
-		same := !done && e.Marker == gone.Marker && slices.Equal(e.Hosts, gone.Hosts) && bytes.Equal(e.Key.Marshal(), gone.Key.Marshal())
-		done = done || same
-		return same
+		for i, g := range gone {
+			if !done[i] && e.Marker == g.Marker && slices.Equal(e.Hosts, g.Hosts) && bytes.Equal(e.Key.Marshal(), g.Key.Marshal()) {
+				done[i] = true
+				return true
+			}
+		}
+		return false
 	})
-	return len(got) > 0, err
+	return len(got), err
 }
 
 func remove(path string, drop func(Entry) bool) ([]Entry, error) {
@@ -187,6 +223,45 @@ func Add(path, host string, key ssh.PublicKey) error {
 		return err
 	}
 	return replace(path, append(data, xknownhosts.Line([]string{host}, key)+"\n"...))
+}
+
+// Text is the entry as a line of known_hosts, without its line break.
+func (e Entry) Text() string {
+	line := strings.Join(e.Hosts, ",") + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(e.Key)))
+	if e.Marker != "" {
+		line = "@" + e.Marker + " " + line
+	}
+	// A comment of more than one word is left out: ssh takes it, but not
+	// every program that reads the file does.
+	if c := strings.TrimSpace(e.Comment); c != "" && !strings.ContainsFunc(c, unicode.IsSpace) {
+		line += " " + c
+	}
+	return line
+}
+
+// Append adds the entries to the end of the file at path, making it if need
+// be. The file as it was is kept beside it with .old after its name.
+func Append(path string, entries []Entry) error {
+	data, err := read(path)
+	if err != nil {
+		return err
+	}
+	if err := secfile.MkdirAll(filepath.Dir(path)); err != nil {
+		return err
+	}
+	if len(data) > 0 {
+		if err := secfile.WriteFile(path+".old", data); err != nil {
+			return fmt.Errorf("keep a copy of known_hosts: %w", err)
+		}
+	}
+	out := slices.Clone(data)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	for _, e := range entries {
+		out = append(out, e.Text()+"\n"...)
+	}
+	return replace(path, out)
 }
 
 // Verdict is what known_hosts says of a host's key.
