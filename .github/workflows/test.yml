@@ -25,6 +25,21 @@ jobs:
           name: coverage
           path: benchmarks/coverage.out
 
+  # What a memory dump of the daemon would show, built as Linux releases are
+  # (with runtime/secret): test/e2e/memdump_test.go fails for any secret
+  # left where it must not be.
+  memory:
+    runs-on: ubuntu-latest
+    env:
+      GOEXPERIMENT: runtimesecret
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 ./internal/securemem/... ./internal/securesign/... ./internal/kdf/... ./internal/vault/... ./internal/agent/...
+      - run: go test -tags memdump -run MemoryDump -count=1 -v ./test/e2e
+
   test-macos:
     runs-on: macos-latest
     steps:
