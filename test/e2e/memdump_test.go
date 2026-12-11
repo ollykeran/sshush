@@ -55,6 +55,7 @@ import (
 // Checkpoints, in the order they are reached.
 const (
 	atUnlocked = "unlocked"
+	atAdded    = "added"
 	atSigned   = "signed"
 	atLocked   = "locked"
 	atRemoved  = "removed" // key files: every key removed
@@ -65,6 +66,7 @@ const (
 // keep secrets out of memory dumps add to it as they close each leak.
 var mustBeGone = map[string][]string{
 	atUnlocked: {"argon2", "master key"},
+	atAdded:    {"argon2", "master key"},
 	atSigned:   {"argon2", "master key"},
 	atLocked:   {"argon2", "master key"},
 }
@@ -125,6 +127,7 @@ func TestE2E_MemoryDumpVault(t *testing.T) {
 			t.Fatalf("add %s: exit %d\n%s", k.name, code, stderr)
 		}
 	}
+	report[atAdded] = scanDaemon(t, pid, needles)
 	signWithEach(t, socketPath, len(keys))
 	report[atSigned] = scanDaemon(t, pid, needles)
 
@@ -134,7 +137,7 @@ func TestE2E_MemoryDumpVault(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	report[atLocked] = scanDaemon(t, pid, needles)
 
-	checkReport(t, pid, "vault", report, []string{atUnlocked, atSigned, atLocked}, needles)
+	checkReport(t, pid, "vault", report, []string{atUnlocked, atAdded, atSigned, atLocked}, needles)
 }
 
 func TestE2E_MemoryDumpKeyFiles(t *testing.T) {

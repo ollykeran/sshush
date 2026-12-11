@@ -1,5 +1,7 @@
 package securemem
 
+import "runtime/debug"
+
 // Do runs f, which handles secrets, so that what it leaves behind is erased.
 // Where the Go runtime can (runtime/secret: linux/amd64 and linux/arm64,
 // built with GOEXPERIMENT=runtimesecret) it erases f's registers and stack
@@ -11,3 +13,13 @@ package securemem
 // f should copy what it returns into memory its caller allocated. Do returns
 // once f has, and re-panics with f's panic.
 func Do(f func()) { do(f) }
+
+// Purge has the garbage collector run and the memory it frees given back to
+// the system, which discards its contents: what work on secrets left in freed
+// heap memory is gone with it. With runtime/secret it is also what has the
+// runtime erase what [Do]'s work allocated. Memory still partly in use stays,
+// so it is a sweep after the fact, not a guarantee. Call it when a lot is
+// done with, such as on lock; it returns at once and does the work behind.
+func Purge() {
+	go debug.FreeOSMemory() // a GC, then the release
+}

@@ -97,6 +97,10 @@ func opensCanary(meta *VaultMetadata, masterKey []byte) bool {
 // setMasterKey takes masterKey over, zeroing it, in place of the one held; nil
 // is none, and so locked. The caller holds a.mu.
 func (a *VaultAgent) setMasterKey(masterKey []byte) {
+	if a.masterKey != nil && masterKey == nil {
+		// Locking: what using keys left in freed memory goes too.
+		defer securemem.Purge()
+	}
 	a.masterKey.Destroy()
 	a.masterKey, a.unlockedAt = nil, time.Time{}
 	if len(masterKey) > 0 {
