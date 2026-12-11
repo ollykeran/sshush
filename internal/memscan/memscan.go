@@ -60,6 +60,9 @@ func scanRegion(read func(uint64, []byte) (int, error), start, size uint64, long
 		for _, nd := range needles {
 			counts[nd.Name] += countIn(data, nd.Bytes, off == 0, int(overlap))
 		}
+		// Scanning this process, buf now holds whatever it read, needles
+		// included: cleared, so it is not found again where buf itself is.
+		clear(data)
 		if uint64(got) <= overlap || off+uint64(got) >= size {
 			return
 		}

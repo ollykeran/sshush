@@ -4,7 +4,10 @@
 //
 // It covers the bytes that are put in it and no more: what the crypto packages
 // derive from them, such as an expanded AES key or a parsed private key, is on
-// the heap like anything else.
+// the heap like anything else. For those: [Do] runs the work so what it leaves
+// on the stack (and, with the Go runtime's help, the heap) is erased, [Wipe]
+// and [WipeKey] clear what it made, and [Sealed] keeps a secret unreadable
+// between uses.
 package securemem
 
 import (
@@ -26,6 +29,7 @@ func New(n int) []byte {
 	}
 	block, err := alloc(n)
 	if err != nil || len(block) < n {
+		noteAlloc(BackendHeap, false)
 		return make([]byte, n)
 	}
 	mu.Lock()
