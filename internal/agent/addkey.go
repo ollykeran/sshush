@@ -116,10 +116,10 @@ func (r *reader) string() []byte {
 }
 
 // secretOps are the sshush-op operations whose requests carry a passphrase,
-// a recovery phrase or a private key.
+// a recovery phrase, a wrapping key or a private key.
 var secretOps = map[byte]bool{
-	OpUnlock: true, OpUnlockRecovery: true, OpAddKey: true, OpRotateKey: true,
-	OpChangePassphrase: true, OpSetRecovery: true, OpUnlockWrapped: true,
+	OpLock: true, OpUnlock: true, OpUnlockRecovery: true, OpAddKey: true, OpRotateKey: true,
+	OpChangePassphrase: true, OpSetRecovery: true, OpUnlockWrapped: true, OpWrapMasterKey: true,
 }
 
 // msgExtension and msgExtensionFailure are SSH_AGENTC_EXTENSION and

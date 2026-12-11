@@ -8,6 +8,7 @@ import (
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/keys"
+	"github.com/ollykeran/sshush/internal/securemem"
 )
 
 // This file is the vault's half of the agent seam: package agent owns the
@@ -31,6 +32,7 @@ func AddPrivateKeyFile(s *agent.Session, path string, autoload bool) error {
 	if err != nil {
 		return fmt.Errorf("vault: build add-key-opts payload: %w", err)
 	}
+	defer securemem.Free(payload)
 	if _, err := s.Op(agent.OpAddKey, payload); err != nil {
 		return fmt.Errorf("vault: add key to vault: %w", err)
 	}
@@ -42,7 +44,7 @@ func AddPrivateKeyFile(s *agent.Session, path string, autoload bool) error {
 // it came from. The caller still owns, and should zero, pemData.
 func AddPrivateKeyPEM(s *agent.Session, pemData []byte, path string, autoload bool) error {
 	payload := buildAddKeyOptsPayloadPEM(pemData, recordedPath(path), autoload)
-	defer clear(payload)
+	defer securemem.Free(payload)
 	if _, err := s.Op(agent.OpAddKey, payload); err != nil {
 		return fmt.Errorf("vault: add key to vault: %w", err)
 	}
@@ -103,7 +105,7 @@ func UnlockWithRecoveryPhrase(s *agent.Session, mnemonic string) error {
 // operation reports [agent.ErrOpUnknown].
 func ChangePassphraseOp(s *agent.Session, cred Credential, newPass []byte, newMnemonic string) error {
 	payload := BuildChangePassphrasePayload(cred, newPass, newMnemonic)
-	defer clear(payload)
+	defer securemem.Free(payload)
 	_, err := s.Op(agent.OpChangePassphrase, payload)
 	return err
 }
@@ -112,7 +114,7 @@ func ChangePassphraseOp(s *agent.Session, cred Credential, newPass []byte, newMn
 // phrase, proving the right to with cred. The old phrase stops working.
 func SetRecoveryOp(s *agent.Session, cred Credential, mnemonic string) error {
 	payload := BuildSetRecoveryPayload(cred, mnemonic)
-	defer clear(payload)
+	defer securemem.Free(payload)
 	_, err := s.Op(agent.OpSetRecovery, payload)
 	return err
 }

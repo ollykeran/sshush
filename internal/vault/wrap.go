@@ -8,6 +8,7 @@ import (
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/kdf"
 	"github.com/ollykeran/sshush/internal/securemem"
+	"github.com/ollykeran/sshush/internal/securewire"
 	ssh "golang.org/x/crypto/ssh"
 )
 
@@ -180,8 +181,8 @@ func (a *VaultAgent) unlockWrappedOp(payload []byte) []byte {
 // proving the right to with cred: an agent being unlocked is not enough.
 func WrapMasterKeyOp(s *agent.Session, cred Credential, key []byte) (WrappedKey, error) {
 	kind, secret := credentialWire(cred)
-	payload := ssh.Marshal(wrapRequestWire{CredKind: kind, Credential: secret, Key: key})
-	defer clear(payload)
+	payload := securewire.Build(securewire.Byte(kind), securewire.String(secret), securewire.String(key))
+	defer securemem.Free(payload)
 	data, err := s.Op(agent.OpWrapMasterKey, payload)
 	if err != nil {
 		return WrappedKey{}, err
@@ -195,8 +196,8 @@ func WrapMasterKeyOp(s *agent.Session, cred Credential, key []byte) (WrappedKey,
 // key. A wrapped key that does not open it, such as one from before its
 // passphrase was changed, reports [agent.ErrWrongPassphrase].
 func UnlockWrappedOp(s *agent.Session, key, wrapped []byte) error {
-	payload := ssh.Marshal(unwrapRequestWire{Key: key, Wrapped: wrapped})
-	defer clear(payload)
+	payload := securewire.Build(securewire.String(key), securewire.String(wrapped))
+	defer securemem.Free(payload)
 	_, err := s.Op(agent.OpUnlockWrapped, payload)
 	return err
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/kdf"
+	"github.com/ollykeran/sshush/internal/securewire"
 	"github.com/tyler-smith/go-bip39"
 	ssh "golang.org/x/crypto/ssh"
 )
@@ -254,11 +255,12 @@ func credentialFromWire(kind uint8, b []byte) (Credential, error) {
 	return Credential{}, fmt.Errorf("vault: unknown credential kind %d", kind)
 }
 
-// BuildChangePassphrasePayload is the OpChangePassphrase request body. The
-// caller should clear it after sending: it holds both passphrases.
+// BuildChangePassphrasePayload is the OpChangePassphrase request body, in
+// secure memory. The caller should securemem.Free it after sending: it holds
+// both passphrases.
 func BuildChangePassphrasePayload(cred Credential, newPass []byte, newMnemonic string) []byte {
 	kind, b := credentialWire(cred)
-	return ssh.Marshal(changePassphraseWire{CredKind: kind, Credential: b, NewPass: newPass, NewMnemonic: newMnemonic})
+	return securewire.Build(securewire.Byte(kind), securewire.String(b), securewire.String(newPass), securewire.Text(newMnemonic))
 }
 
 func parseChangePassphrasePayload(p []byte) (Credential, []byte, string, error) {
@@ -270,10 +272,11 @@ func parseChangePassphrasePayload(p []byte) (Credential, []byte, string, error) 
 	return cred, w.NewPass, w.NewMnemonic, err
 }
 
-// BuildSetRecoveryPayload is the OpSetRecovery request body.
+// BuildSetRecoveryPayload is the OpSetRecovery request body, in secure
+// memory for the caller to securemem.Free.
 func BuildSetRecoveryPayload(cred Credential, mnemonic string) []byte {
 	kind, b := credentialWire(cred)
-	return ssh.Marshal(setRecoveryWire{CredKind: kind, Credential: b, Mnemonic: mnemonic})
+	return securewire.Build(securewire.Byte(kind), securewire.String(b), securewire.Text(mnemonic))
 }
 
 func parseSetRecoveryPayload(p []byte) (Credential, string, error) {
