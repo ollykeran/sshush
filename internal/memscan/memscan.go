@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
+	"unsafe"
 )
 
 // ErrUnsupported is Scan's error where there is no way yet to read another
@@ -36,7 +38,7 @@ func Scan(pid int, needles []Needle) (map[string]int, error) {
 		counts[n.Name] = 0
 	}
 	err := regionsNamed(pid, func(read func(off uint64, buf []byte) (int, error), start, size uint64, _ string) {
-		scanRegion(read, start, size, longest, needles, counts)
+		scanRegion(ownRead(pid, read), start, size, longest, needles, counts)
 	})
 	return counts, err
 }
@@ -47,7 +49,7 @@ func Scan(pid int, needles []Needle) (map[string]int, error) {
 func Where(pid int, needle []byte) (addrs []uint64, regionsOf []string, err error) {
 	err = regionsNamed(pid, func(read func(uint64, []byte) (int, error), start, size uint64, name string) {
 		var at []uint64
-		scanRegionAt(read, start, size, len(needle), needle, &at)
+		scanRegionAt(ownRead(pid, read), start, size, len(needle), needle, &at)
 		for _, a := range at {
 			addrs = append(addrs, a)
 			regionsOf = append(regionsOf, name)
@@ -70,6 +72,28 @@ func Around(pid int, addr uint64, n int) []byte {
 		}
 	})
 	return out
+}
+
+// ownRead is read, but where pid is this process, the bytes of buf's own
+// memory are zeroed in what it reads into buf: they are whatever an earlier
+// read put there (a needle, say), not what the process holds.
+func ownRead(pid int, read func(uint64, []byte) (int, error)) func(uint64, []byte) (int, error) {
+	if pid != os.Getpid() {
+		return read
+	}
+	return func(addr uint64, buf []byte) (int, error) {
+		n, err := read(addr, buf)
+		if n <= 0 {
+			return n, err
+		}
+		lo := uint64(uintptr(unsafe.Pointer(unsafe.SliceData(buf))))
+		hi := lo + uint64(cap(buf))
+		from, to := max(addr, lo), min(addr+uint64(n), hi)
+		if from < to {
+			clear(buf[from-addr : to-addr])
+		}
+		return n, err
+	}
 }
 
 // scanRegionAt is scanRegion for one needle, recording the addresses.
