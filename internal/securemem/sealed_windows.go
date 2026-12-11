@@ -48,9 +48,11 @@ func (p *protectedSealer) open(buf []byte) error {
 
 func (p *protectedSealer) destroy() { Free(p.b) }
 
-func cryptMemory(proc *windows.LazyProc, b []byte) error {
-	if r, _, err := proc.Call(uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), protectSameProcess); r == 0 {
-		return fmt.Errorf("securemem: %s: %w", proc.Name, err)
-	}
-	return nil
+func cryptMemory(proc *windows.LazyProc, b []byte) (err error) {
+	Native(func() {
+		if r, _, e := proc.Call(uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), protectSameProcess); r == 0 {
+			err = fmt.Errorf("securemem: %s: %w", proc.Name, e)
+		}
+	})
+	return err
 }

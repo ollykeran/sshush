@@ -127,8 +127,14 @@ func signECDSA(k *ECParts, digest []byte) ([]byte, error) {
 	return ecdsaBlob(new(big.Int).SetBytes(sig[:size]), new(big.Int).SetBytes(sig[size:])), nil
 }
 
-// signWith imports the key in blob, signs digest with it and destroys it.
-func signWith(alg uintptr, blobType *uint16, blob, digest []byte, pad unsafe.Pointer, flags uintptr, sigLen int) ([]byte, error) {
+// signWith imports the key in blob, signs digest with it and destroys it,
+// then clears what CNG left of the key on the thread's stack.
+func signWith(alg uintptr, blobType *uint16, blob, digest []byte, pad unsafe.Pointer, flags uintptr, sigLen int) (sig []byte, err error) {
+	securemem.Native(func() { sig, err = signWithCNG(alg, blobType, blob, digest, pad, flags, sigLen) })
+	return sig, err
+}
+
+func signWithCNG(alg uintptr, blobType *uint16, blob, digest []byte, pad unsafe.Pointer, flags uintptr, sigLen int) ([]byte, error) {
 	var key uintptr
 	r, _, _ := procImportKeyPair.Call(alg, 0, uintptr(unsafe.Pointer(blobType)), uintptr(unsafe.Pointer(&key)),
 		uintptr(unsafe.Pointer(&blob[0])), uintptr(len(blob)), 0)
