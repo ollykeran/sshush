@@ -1,6 +1,8 @@
-// Package harden makes the daemon's process harder to read and to inject into
-// for other programs of the same user. It is no barrier to an administrator,
-// nor to a program that had the process open before.
+// Package harden makes sshush's processes harder to read and to inject into
+// for other programs of the same user: the daemon's (Process), and those of
+// the programs that handle passphrases on their way to it (Client). It is no
+// barrier to an administrator, nor to a program that had the process open
+// before.
 package harden
 
 import (
@@ -70,22 +72,29 @@ func Process() error {
 	return errors.Join(errs...)
 }
 
-// processSDDL is the access list of the process for the user sid. An
-// administrator is given no more than the user, as debug privilege, which is
-// what lets one past it, is turned on deliberately. OW is there as an owner
-// could otherwise rewrite the list.
-func processSDDL(sid string) string {
-	return fmt.Sprintf("D:P(A;;0x1fffff;;;SY)(A;;%#x;;;%s)(A;;%#x;;;OW)", userAccess, sid, windows.READ_CONTROL)
+// sddlFor is the access list of the process for the user sid, who may do
+// access to it. An administrator is given no more than the user, as debug
+// privilege, which is what lets one past it, is turned on deliberately. OW is
+// there as an owner could otherwise rewrite the list.
+func sddlFor(sid string, access uint32) string {
+	return fmt.Sprintf("D:P(A;;0x1fffff;;;SY)(A;;%#x;;;%s)(A;;%#x;;;OW)", access, sid, windows.READ_CONTROL)
 }
 
 // protect gives the process an access list that lets the user's other programs
 // neither read its memory nor take its handles.
-func protect() error {
+func protect() error { return protectWith(userAccess) }
+
+// clientAccess is what the user's other programs may do to a client: as to
+// the daemon, and what the program that ran it needs to wait for it (Git for
+// Windows' runtime opens its children again by their pid).
+const clientAccess = userAccess | windows.PROCESS_QUERY_INFORMATION
+
+func protectWith(access uint32) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return fmt.Errorf("protect the process: %w", err)
 	}
-	sd, err := windows.SecurityDescriptorFromString(processSDDL(user.User.Sid.String()))
+	sd, err := windows.SecurityDescriptorFromString(sddlFor(user.User.Sid.String(), access))
 	if err != nil {
 		return fmt.Errorf("protect the process: %w", err)
 	}
@@ -99,6 +108,20 @@ func protect() error {
 		return fmt.Errorf("protect the process: %w", err)
 	}
 	return nil
+}
+
+// Client hardens the process of a program that handles secrets on their way
+// to the daemon (the tray, the CLI, sshush-sign): as Process, but for the
+// mitigation policies, which would keep out the DLLs a program with windows
+// loads. What could not be done is in the error.
+func Client() error {
+	var errs []error
+	if !memdump {
+		errs = append(errs, protectWith(clientAccess))
+	}
+	procSetErrorMode.Call(semFailCriticalErrors | semNoGPFaultErrorBox)
+	errs = append(errs, excludeFromErrorReporting())
+	return errors.Join(errs...)
 }
 
 // excludeFromErrorReporting keeps Windows from writing the process's memory to
