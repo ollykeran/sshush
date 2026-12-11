@@ -212,7 +212,7 @@ func withPassphrase(path string, ask PassphraseFunc, decrypt func([]byte) (any, 
 			continue
 		}
 		key, err := decrypt(pass)
-		clear(pass)
+		securemem.Free(pass)
 		if errors.Is(err, x509.IncorrectPasswordError) {
 			continue
 		}

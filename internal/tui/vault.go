@@ -12,6 +12,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	zone "github.com/lrstanley/bubblezone"
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/secretinput"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vaultops"
 )
@@ -99,7 +101,7 @@ type VaultScreen struct {
 
 	fileSelector *FileSelector
 
-	passInput      textinput.Model
+	passInput      secretinput.Model
 	showPass       bool
 	passAction     string // "init-pass", "init-confirm", "unlock"
 	initPassphrase []byte
@@ -135,10 +137,9 @@ type VaultScreen struct {
 func NewVaultScreen(sk *Skeleton, configPath, socketPath, vaultPath string) *VaultScreen {
 	prefix := zone.NewPrefix()
 
-	pi := textinput.New()
+	pi := secretinput.New()
 	pi.Placeholder = "passphrase"
-	pi.EchoMode = textinput.EchoPassword
-	pi.EchoCharacter = '*'
+	pi.EchoChar = '*'
 
 	ri := textinput.New()
 	ri.Placeholder = "24-word recovery phrase"
@@ -464,10 +465,12 @@ func (s *VaultScreen) handlePassInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 	case "esc":
 		s.showPass = false
 		s.passInput.Blur()
+		s.passInput.Reset()
+		securemem.Free(s.initPassphrase)
 		s.initPassphrase = nil
 		return s, nil
 	case "enter":
-		value := []byte(s.passInput.Value())
+		value := s.passInput.Take()
 		switch s.passAction {
 		case "init-pass":
 			if len(value) == 0 {
@@ -477,16 +480,17 @@ func (s *VaultScreen) handlePassInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 			}
 			s.initPassphrase = value
 			s.passAction = "init-confirm"
-			s.passInput.SetValue("")
 			s.passInput.Placeholder = "confirm passphrase"
 			return s, nil
 		case "init-confirm":
-			if string(value) != string(s.initPassphrase) {
+			match := string(value) == string(s.initPassphrase)
+			securemem.Free(value)
+			if !match {
 				s.status = "passphrases do not match"
 				s.statusErr = true
 				s.passAction = "init-pass"
-				s.passInput.SetValue("")
 				s.passInput.Placeholder = "new vault passphrase"
+				securemem.Free(s.initPassphrase)
 				s.initPassphrase = nil
 				return s, nil
 			}
@@ -504,6 +508,7 @@ func (s *VaultScreen) handlePassInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 			s.statusErr = false
 			return s, unlockVaultPassphraseCmd(s.socketPath, value)
 		}
+		securemem.Free(value)
 		return s, nil
 	}
 	var cmd tea.Cmd
@@ -649,9 +654,10 @@ func (s *VaultScreen) startAdd(autoload bool) tea.Cmd {
 func (s *VaultScreen) startInit(withRecovery bool) tea.Cmd {
 	s.showPass = true
 	s.passAction = "init-pass"
+	securemem.Free(s.initPassphrase)
 	s.initPassphrase = nil
 	s.initRecovery = withRecovery
-	s.passInput.SetValue("")
+	s.passInput.Reset()
 	s.passInput.Placeholder = "new vault passphrase"
 	if !withRecovery {
 		s.passInput.Placeholder = "new vault passphrase (no recovery phrase)"
@@ -669,7 +675,7 @@ func (s *VaultScreen) startUnlockPassphrase() tea.Cmd {
 	}
 	s.showPass = true
 	s.passAction = "unlock"
-	s.passInput.SetValue("")
+	s.passInput.Reset()
 	s.passInput.Placeholder = "unlock passphrase"
 	return s.passInput.Focus()
 }
@@ -1096,11 +1102,7 @@ func listVaultIdentitiesCmd(vaultPath, socketPath string) tea.Cmd {
 
 func initVaultCmd(vaultPath string, passphrase []byte, withRecovery bool) tea.Cmd {
 	return func() tea.Msg {
-		defer func() {
-			for i := range passphrase {
-				passphrase[i] = 0
-			}
-		}()
+		defer securemem.Free(passphrase)
 		res, err := vaultops.Init(vaultEnv(vaultPath, ""), passphrase, vaultops.InitOptions{Recovery: withRecovery})
 		if err != nil {
 			return vaultInitResultMsg{err: vaultStatusErr(err)}
@@ -1151,11 +1153,7 @@ func setVaultAutoloadCmd(socketPath, fingerprint string, on bool) tea.Cmd {
 
 func unlockVaultPassphraseCmd(socketPath string, passphrase []byte) tea.Cmd {
 	return func() tea.Msg {
-		defer func() {
-			for i := range passphrase {
-				passphrase[i] = 0
-			}
-		}()
+		defer securemem.Free(passphrase)
 		if err := vaultops.UnlockPassphrase(vaultEnv("", socketPath), passphrase); err != nil {
 			return vaultOpResultMsg{err: vaultStatusErr(err)}
 		}

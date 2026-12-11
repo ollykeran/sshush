@@ -194,28 +194,28 @@ func TestAgentScreenLockUnlockButtons(t *testing.T) {
 		t.Fatalf("button labels %q missing lock/unlock", labels)
 	}
 
-	_, cmd := screen.pressButton(btnLock)
+	screen.pressButton(btnLock)
 	if !screen.showPass || screen.passAction != "lock" {
 		t.Errorf("after lock press showPass=%v action=%q, want true/'lock'", screen.showPass, screen.passAction)
 	}
-	if cmd == nil {
-		t.Error("lock press should return a focus cmd")
+	if !screen.passInput.Focused() {
+		t.Error("lock press should focus the passphrase input")
 	}
 	if screen.buttons.Pressed != -1 {
 		t.Errorf("lock press should not flash button, Pressed=%d", screen.buttons.Pressed)
 	}
 
 	sc := NewAgentScreen(sk, "", "/tmp/agent.sock")
-	_, cmd = sc.pressButton(btnUnlock)
+	sc.pressButton(btnUnlock)
 	if !sc.showPass || sc.passAction != "unlock" {
 		t.Errorf("after unlock press showPass=%v action=%q, want true/'unlock'", sc.showPass, sc.passAction)
 	}
-	if cmd == nil {
-		t.Error("unlock press should return a focus cmd")
+	if !sc.passInput.Focused() {
+		t.Error("unlock press should focus the passphrase input")
 	}
 
 	sc = NewAgentScreen(sk, "", "/tmp/agent.sock")
-	_, cmd = sc.pressButton(btnStart)
+	_, cmd := sc.pressButton(btnStart)
 	if sc.showPass {
 		t.Error("start press should not open the passphrase modal")
 	}
@@ -258,12 +258,12 @@ func TestAgentScreenLockVaultModeNeedsNoPassphrase(t *testing.T) {
 	// Keys mode (or unknown mode): lock still needs a passphrase prompt.
 	agent = NewAgentScreen(sk, "", "/tmp/agent.sock")
 	agent.vaultMode = "keys"
-	_, cmd = agent.pressButton(btnLock)
+	agent.pressButton(btnLock)
 	if !agent.showPass || agent.passAction != "lock" {
 		t.Errorf("keys-mode lock: showPass=%v action=%q, want true/'lock'", agent.showPass, agent.passAction)
 	}
-	if cmd == nil {
-		t.Error("keys-mode lock should return a focus cmd")
+	if !agent.passInput.Focused() {
+		t.Error("keys-mode lock should focus the passphrase input")
 	}
 }
 
@@ -284,9 +284,9 @@ func TestSkeletonDaemonFocusLockUnlock(t *testing.T) {
 		t.Run(string(tc.key), func(t *testing.T) {
 			agent.showPass = false
 			sk.navFocus = navFocusDaemon
-			_, cmd := sk.Update(tea.KeyPressMsg{Code: tc.key})
-			if cmd == nil {
-				t.Fatal("daemon-focus hotkey should return a focus cmd")
+			sk.Update(tea.KeyPressMsg{Code: tc.key})
+			if !agent.passInput.Focused() {
+				t.Fatal("daemon-focus hotkey should focus the passphrase input")
 			}
 			if sk.navFocus != navFocusScreen {
 				t.Errorf("navFocus=%v, want navFocusScreen", sk.navFocus)
@@ -309,9 +309,9 @@ func TestSkeletonGlobalLockUnlockHotkeys(t *testing.T) {
 	// From the nav bar on the agent tab.
 	sk.activeTab = 0
 	sk.navFocus = navFocusTabs
-	_, cmd := sk.Update(tea.KeyPressMsg{Code: 'L'})
-	if cmd == nil {
-		t.Fatal("global L from nav bar should return a focus cmd")
+	sk.Update(tea.KeyPressMsg{Code: 'L'})
+	if !agent.passInput.Focused() {
+		t.Fatal("global L from nav bar should focus the passphrase input")
 	}
 	if !agent.showPass || agent.passAction != "lock" {
 		t.Errorf("global L: showPass=%v action=%q, want true/'lock'", agent.showPass, agent.passAction)
@@ -324,9 +324,9 @@ func TestSkeletonGlobalLockUnlockHotkeys(t *testing.T) {
 	agent.showPass = false
 	sk.activeTab = 1
 	sk.navFocus = navFocusTabs
-	_, cmd = sk.Update(tea.KeyPressMsg{Code: 'u'})
-	if cmd == nil {
-		t.Fatal("global u from another tab should return a focus cmd")
+	sk.Update(tea.KeyPressMsg{Code: 'u'})
+	if !agent.passInput.Focused() {
+		t.Fatal("global u from another tab should focus the passphrase input")
 	}
 	if sk.activeTab != 0 {
 		t.Errorf("global u: activeTab=%d, want 0", sk.activeTab)
@@ -348,9 +348,9 @@ func TestSkeletonDaemonFocusEnterLockButton(t *testing.T) {
 	sk.navFocus = navFocusDaemon
 	agent.buttons.Active = btnLock
 
-	_, cmd := sk.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if cmd == nil {
-		t.Fatal("enter on lock button should return a focus cmd")
+	sk.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !agent.passInput.Focused() {
+		t.Fatal("enter on lock button should focus the passphrase input")
 	}
 	if sk.navFocus != navFocusScreen {
 		t.Errorf("navFocus=%v, want navFocusScreen", sk.navFocus)
