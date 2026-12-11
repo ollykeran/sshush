@@ -63,9 +63,9 @@ const (
 // be found nowhere in the daemon's memory there. The phases of the plan to
 // keep secrets out of memory dumps add to it as they close each leak.
 var mustBeGone = map[string][]string{
-	atUnlocked: {"argon2"},
-	atSigned:   {"argon2"},
-	atLocked:   {"argon2"},
+	atUnlocked: {"argon2", "master key/aes"},
+	atSigned:   {"argon2", "master key/aes"},
+	atLocked:   {"argon2", "master key"},
 }
 
 func TestE2E_MemoryDumpVault(t *testing.T) {
