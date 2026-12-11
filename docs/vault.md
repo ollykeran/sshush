@@ -62,6 +62,8 @@ How it is done (`internal/securemem`, `internal/securesign`):
 | Ed25519 signatures | in locked memory | in locked memory | in locked memory |
 | Others reading the process | the process's access list lets no other program of yours read it; no crash reports | not dumpable, no core dumps | no core dumps, no debugger may attach |
 
+The programs that hand the agent its secrets keep them the same way. `sshush`, the TUI and the tray read a passphrase or recovery phrase into locked memory, send it to the agent from there (a key being added too) rather than through Go's SSH agent client, which copies each request, and wipe it after. A recovery phrase is made and checked in locked memory as well. Like the agent, they let no other program of yours read them and write no crash reports.
+
 `sshush doctor` and `sshush info` show how the running agent keeps secrets ("Memory protection"), and doctor says what would keep them safer.
 
 What remains, by platform:
@@ -71,6 +73,7 @@ What remains, by platform:
 - **Linux, the master key's AES key schedule**: Go's AES expands the master key into round keys for each blob it decrypts, and on Linux a copy of them is now and then still found after lock. It is the one leftover there is not yet a fix for.
 - **Linux, many keys**: the kernel keyring has a quota per user (`/proc/sys/kernel/keys/maxbytes`, 20000 bytes by default). Keys beyond it are kept in locked memory instead of sealed, and doctor says so. Raise the quota for many large RSA keys.
 - **Locked memory limit**: where `ulimit -l` is too low for what the agent locks, secrets may be written to swap. Doctor says so; raise the limit (`LimitMEMLOCK=` for a systemd service).
+- **Typing and showing secrets**: a terminal's keystrokes reach the CLI and the TUI one key at a time as strings of their own, and a paste all at once; a recovery phrase shown in the TUI, or copied to the clipboard by any of them, is made into a string to do so; and a Windows text box keeps its own copy of what is typed into it, which Windows frees but does not wipe. Those copies are left to be reused, not wiped.
 - **Hibernation**: Linux will not hibernate while the agent holds `memfd_secret` memory. On Windows, sealed secrets are written to `hiberfil.sys` only encrypted.
 
 What no program can keep from a dump: an administrator, root or SYSTEM can read any process, as can a kernel debugger, and memory can be read from a machine's chips while it is on ("cold boot"). Lock the agent when you are away from the machine: `sshush lock`, or have it lock itself with [`[lock]`](config.md) (`on_session_lock`, `on_sleep`, `idle_minutes`).
