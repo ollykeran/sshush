@@ -13,6 +13,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/kdf"
+	"github.com/ollykeran/sshush/internal/securemem"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
@@ -410,11 +411,9 @@ func (k *KDFLockedKeyring) wipeVerifier() {
 	k.derivedKey = nil
 }
 
-func wipeBytes(b []byte) {
-	for i := range b {
-		b[i] = 0
-	}
-}
+// wipeBytes zeroes b, and frees it if it is from securemem (as kdf.DeriveKey's
+// keys are).
+func wipeBytes(b []byte) { securemem.Free(b) }
 
 // Lock implements sshagent.Agent. Passphrase is used only to derive and store a verifier; it is not retained.
 func (k *KDFLockedKeyring) Lock(passphrase []byte) error {

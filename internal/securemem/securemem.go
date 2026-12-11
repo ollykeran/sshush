@@ -38,12 +38,27 @@ func New(n int) []byte {
 	return block[:n:n]
 }
 
-// Move returns a copy of b from [New], and zeroes b.
+// Move returns b in memory from [New]: b itself if it is already there,
+// otherwise a copy, and b is zeroed.
 func Move(b []byte) []byte {
+	if owned(b) {
+		return b
+	}
 	out := New(len(b))
 	copy(out, b)
 	clear(b)
 	return out
+}
+
+// owned is whether b starts a block from New.
+func owned(b []byte) bool {
+	if len(b) == 0 {
+		return false
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	_, ok := blocks[unsafe.SliceData(b)]
+	return ok
 }
 
 // Free zeroes b, and gives its memory back if it came from [New]. Nothing may

@@ -14,6 +14,7 @@ package e2e
 // secret is in it, its count is only reported.
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdsa"
@@ -40,10 +41,12 @@ import (
 	"unicode/utf16"
 
 	"github.com/ollykeran/sshush/internal/kdf"
+	"github.com/ollykeran/sshush/internal/kdf/argon2"
 	"github.com/ollykeran/sshush/internal/memscan"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/sshushd"
 	"github.com/ollykeran/sshush/internal/vault"
+	upstream "golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
@@ -59,7 +62,11 @@ const (
 // mustBeGone is, for each checkpoint, the needles (by name prefix) that must
 // be found nowhere in the daemon's memory there. The phases of the plan to
 // keep secrets out of memory dumps add to it as they close each leak.
-var mustBeGone = map[string][]string{}
+var mustBeGone = map[string][]string{
+	atUnlocked: {"argon2"},
+	atSigned:   {"argon2"},
+	atLocked:   {"argon2"},
+}
 
 func TestE2E_MemoryDumpVault(t *testing.T) {
 	skipWithoutScanner(t)
@@ -325,7 +332,15 @@ func masterKeyNeedles(t *testing.T, vaultPath, pass string) []memscan.Needle {
 	for i := range 8 {
 		binary.LittleEndian.PutUint32(swapped[4*i:], w[8+i])
 	}
+	// Argon2's last block gives the key away. kdf's parameters, which the
+	// check against kdf.DeriveKey's key confirms.
+	const argonTime, argonMemory, argonThreads = 3, 64 * 1024, 1
+	if !bytes.Equal(upstream.IDKey([]byte(pass), meta.Salt, argonTime, argonMemory, argonThreads, 32), key) {
+		t.Fatal("the test's Argon2 parameters are not kdf's")
+	}
+	final := argon2.FinalBlock([]byte(pass), meta.Salt, argonTime, argonMemory, argonThreads, 32)
 	return []memscan.Needle{
+		{Name: "argon2 final block", Bytes: final[480:544]},
 		{Name: "master key", Bytes: key},
 		{Name: "master key/aes round keys", Bytes: rk},
 		{Name: "master key/aes round keys (words)", Bytes: swapped},

@@ -78,12 +78,9 @@ func decryptBlobInto(dst, masterKey, ciphertext []byte) ([]byte, error) {
 	return plain, nil
 }
 
-// wipe overwrites b with zeros. Call before discarding sensitive slices.
-func wipe(b []byte) {
-	for i := range b {
-		b[i] = 0
-	}
-}
+// wipe zeroes b, and frees it if it is from securemem (as kdf.DeriveKey's keys
+// are). Call before discarding sensitive slices.
+func wipe(b []byte) { securemem.Free(b) }
 
 const canaryPlaintext = "SSHUSH_VALID"
 
