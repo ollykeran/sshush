@@ -240,6 +240,7 @@ func addOverProtocol(t *testing.T, socketPath string) []memscan.Needle {
 	return slices.Concat(
 		integerNeedles("rsa d via ssh-add", rsaPriv.D.Bytes()),
 		integerNeedles("rsa p via ssh-add", rsaPriv.Primes[0].Bytes()),
+		integerNeedles("rsa q via ssh-add", rsaPriv.Primes[1].Bytes()),
 		integerNeedles("ecdsa d via ssh-add", ecD),
 	)
 }
