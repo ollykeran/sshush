@@ -3,12 +3,11 @@ package vault
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/ollykeran/sshush/internal/kdf"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/securewire"
-	"github.com/tyler-smith/go-bip39"
 	ssh "golang.org/x/crypto/ssh"
 )
 
@@ -37,19 +36,21 @@ var ErrBadMnemonic = errors.New("vault: recovery phrase is not a valid BIP-39 ph
 // unlocked agent still cannot change its passphrase without knowing a secret.
 type Credential struct {
 	Passphrase []byte
-	Mnemonic   string
+	Mnemonic   []byte
 }
 
 // masterKeyFrom derives the vault's master key from cred and proves it against
 // the canary. The caller owns the returned key and must wipe it.
 func masterKeyFrom(meta *VaultMetadata, cred Credential) ([]byte, error) {
-	if cred.Mnemonic == "" {
+	if len(cred.Mnemonic) == 0 {
 		return masterKeyFromPassphrase(meta, cred.Passphrase)
 	}
 	if meta == nil || len(meta.RecoverySalt) == 0 || len(meta.WrappedMasterKey) == 0 {
 		return nil, errNoRecovery
 	}
-	recoveryKey := kdf.DeriveKey([]byte(normalizeMnemonic(cred.Mnemonic)), meta.RecoverySalt)
+	phrase := normalizeMnemonic(cred.Mnemonic)
+	defer securemem.Free(phrase)
+	recoveryKey := kdf.DeriveKey(phrase, meta.RecoverySalt)
 	defer wipe(recoveryKey)
 	masterKey, err := decryptBlob(recoveryKey, meta.WrappedMasterKey)
 	if err != nil {
@@ -64,15 +65,14 @@ func masterKeyFrom(meta *VaultMetadata, cred Credential) ([]byte, error) {
 	return masterKey, nil
 }
 
-// normalizeMnemonic collapses the whitespace in a typed phrase, as unlocking
-// with one does.
-func normalizeMnemonic(m string) string {
-	return strings.Join(strings.Fields(strings.TrimSpace(m)), " ")
-}
-
-// checkMnemonic accepts "" (no recovery) or a valid BIP-39 phrase.
-func checkMnemonic(m string) error {
-	if m != "" && !bip39.IsMnemonicValid(normalizeMnemonic(m)) {
+// checkMnemonic accepts none (no recovery) or a valid BIP-39 phrase.
+func checkMnemonic(m []byte) error {
+	if len(m) == 0 {
+		return nil
+	}
+	phrase := normalizeMnemonic(m)
+	defer securemem.Free(phrase)
+	if !validMnemonic(phrase) {
 		return ErrBadMnemonic
 	}
 	return nil
@@ -80,13 +80,13 @@ func checkMnemonic(m string) error {
 
 // ChangePassphrase proves cred against the vault in store, then re-encrypts
 // the vault under newPass: a new salt and master key, every identity and the
-// canary encrypted again. newMnemonic becomes the recovery phrase; "" leaves
+// canary encrypted again. newMnemonic becomes the recovery phrase; none leaves
 // the vault without one. The vault is saved once, at the end, so a failure
 // anywhere leaves it as it was, in memory and on disk.
 //
 // It returns the new master key, which the caller owns and must wipe; an
 // agent that was unlocked keeps serving with it.
-func ChangePassphrase(store *VaultStore, cred Credential, newPass []byte, newMnemonic string) ([]byte, error) {
+func ChangePassphrase(store *VaultStore, cred Credential, newPass, newMnemonic []byte) ([]byte, error) {
 	if err := DefaultPassphrasePolicy.ValidateNew(newPass); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrWeakPassphrase, err)
 	}
@@ -98,11 +98,13 @@ func ChangePassphrase(store *VaultStore, cred Credential, newPass []byte, newMne
 		return nil, err
 	}
 	defer wipe(oldMaster)
-	return rekey(store, oldMaster, newPass, normalizeMnemonic(newMnemonic))
+	phrase := normalizeMnemonic(newMnemonic)
+	defer securemem.Free(phrase)
+	return rekey(store, oldMaster, newPass, phrase)
 }
 
 // rekey re-encrypts store from oldMaster to a key derived from newPass.
-func rekey(store *VaultStore, oldMaster, newPass []byte, newMnemonic string) ([]byte, error) {
+func rekey(store *VaultStore, oldMaster, newPass, newMnemonic []byte) ([]byte, error) {
 	meta := store.GetMetadata()
 	if meta == nil {
 		return nil, errWrongPassphrase
@@ -142,7 +144,7 @@ func rekey(store *VaultStore, oldMaster, newPass []byte, newMnemonic string) ([]
 		return nil, fmt.Errorf("vault: encrypt canary: %w", err)
 	}
 	next := &VaultMetadata{Salt: salt, Canary: canary, CreatedAt: meta.CreatedAt, RecoveryAt: time.Now().UTC()}
-	if newMnemonic != "" {
+	if len(newMnemonic) != 0 {
 		if next.RecoverySalt, next.WrappedMasterKey, err = wrapMasterKey(newMaster, newMnemonic); err != nil {
 			return nil, err
 		}
@@ -156,12 +158,12 @@ func rekey(store *VaultStore, oldMaster, newPass []byte, newMnemonic string) ([]
 
 // wrapMasterKey encrypts masterKey under a key derived from mnemonic, for
 // recovery.
-func wrapMasterKey(masterKey []byte, mnemonic string) (salt, wrapped []byte, err error) {
+func wrapMasterKey(masterKey, mnemonic []byte) (salt, wrapped []byte, err error) {
 	salt, err = kdf.GenerateSalt()
 	if err != nil {
 		return nil, nil, fmt.Errorf("vault: generate recovery salt: %w", err)
 	}
-	recoveryKey := kdf.DeriveKey([]byte(mnemonic), salt)
+	recoveryKey := kdf.DeriveKey(mnemonic, salt)
 	defer wipe(recoveryKey)
 	wrapped, err = encryptBlob(recoveryKey, masterKey)
 	if err != nil {
@@ -173,8 +175,8 @@ func wrapMasterKey(masterKey []byte, mnemonic string) (salt, wrapped []byte, err
 // SetRecovery proves cred against the vault in store and makes mnemonic its
 // recovery phrase, replacing any it had: the old phrase stops working. The
 // passphrase, and so every key's encryption, is unchanged.
-func SetRecovery(store *VaultStore, cred Credential, mnemonic string) error {
-	if mnemonic == "" {
+func SetRecovery(store *VaultStore, cred Credential, mnemonic []byte) error {
+	if len(mnemonic) == 0 {
 		return ErrBadMnemonic
 	}
 	if err := checkMnemonic(mnemonic); err != nil {
@@ -185,7 +187,9 @@ func SetRecovery(store *VaultStore, cred Credential, mnemonic string) error {
 		return err
 	}
 	defer wipe(masterKey)
-	salt, wrapped, err := wrapMasterKey(masterKey, normalizeMnemonic(mnemonic))
+	phrase := normalizeMnemonic(mnemonic)
+	defer securemem.Free(phrase)
+	salt, wrapped, err := wrapMasterKey(masterKey, phrase)
 	if err != nil {
 		return err
 	}
@@ -197,7 +201,7 @@ func SetRecovery(store *VaultStore, cred Credential, mnemonic string) error {
 
 // changePassphrase is ChangePassphrase for the running agent: the vault stays
 // as locked or unlocked as it was, and if unlocked, under its new master key.
-func (a *VaultAgent) changePassphrase(cred Credential, newPass []byte, newMnemonic string) error {
+func (a *VaultAgent) changePassphrase(cred Credential, newPass, newMnemonic []byte) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.adopt()
@@ -216,7 +220,7 @@ func (a *VaultAgent) changePassphrase(cred Credential, newPass []byte, newMnemon
 }
 
 // setRecovery is SetRecovery for the running agent.
-func (a *VaultAgent) setRecovery(cred Credential, mnemonic string) error {
+func (a *VaultAgent) setRecovery(cred Credential, mnemonic []byte) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.adopt()
@@ -229,18 +233,18 @@ type changePassphraseWire struct {
 	CredKind    uint8
 	Credential  []byte
 	NewPass     []byte
-	NewMnemonic string
+	NewMnemonic []byte
 }
 
 type setRecoveryWire struct {
 	CredKind   uint8
 	Credential []byte
-	Mnemonic   string
+	Mnemonic   []byte
 }
 
 func credentialWire(c Credential) (uint8, []byte) {
-	if c.Mnemonic != "" {
-		return 1, []byte(c.Mnemonic)
+	if len(c.Mnemonic) != 0 {
+		return 1, c.Mnemonic
 	}
 	return 0, c.Passphrase
 }
@@ -250,7 +254,7 @@ func credentialFromWire(kind uint8, b []byte) (Credential, error) {
 	case 0:
 		return Credential{Passphrase: b}, nil
 	case 1:
-		return Credential{Mnemonic: string(b)}, nil
+		return Credential{Mnemonic: b}, nil
 	}
 	return Credential{}, fmt.Errorf("vault: unknown credential kind %d", kind)
 }
@@ -258,15 +262,15 @@ func credentialFromWire(kind uint8, b []byte) (Credential, error) {
 // BuildChangePassphrasePayload is the OpChangePassphrase request body, in
 // secure memory. The caller should securemem.Free it after sending: it holds
 // both passphrases.
-func BuildChangePassphrasePayload(cred Credential, newPass []byte, newMnemonic string) []byte {
+func BuildChangePassphrasePayload(cred Credential, newPass, newMnemonic []byte) []byte {
 	kind, b := credentialWire(cred)
-	return securewire.Build(securewire.Byte(kind), securewire.String(b), securewire.String(newPass), securewire.Text(newMnemonic))
+	return securewire.Build(securewire.Byte(kind), securewire.String(b), securewire.String(newPass), securewire.String(newMnemonic))
 }
 
-func parseChangePassphrasePayload(p []byte) (Credential, []byte, string, error) {
+func parseChangePassphrasePayload(p []byte) (Credential, []byte, []byte, error) {
 	var w changePassphraseWire
 	if err := ssh.Unmarshal(p, &w); err != nil {
-		return Credential{}, nil, "", err
+		return Credential{}, nil, nil, err
 	}
 	cred, err := credentialFromWire(w.CredKind, w.Credential)
 	return cred, w.NewPass, w.NewMnemonic, err
@@ -274,15 +278,15 @@ func parseChangePassphrasePayload(p []byte) (Credential, []byte, string, error) 
 
 // BuildSetRecoveryPayload is the OpSetRecovery request body, in secure
 // memory for the caller to securemem.Free.
-func BuildSetRecoveryPayload(cred Credential, mnemonic string) []byte {
+func BuildSetRecoveryPayload(cred Credential, mnemonic []byte) []byte {
 	kind, b := credentialWire(cred)
-	return securewire.Build(securewire.Byte(kind), securewire.String(b), securewire.Text(mnemonic))
+	return securewire.Build(securewire.Byte(kind), securewire.String(b), securewire.String(mnemonic))
 }
 
-func parseSetRecoveryPayload(p []byte) (Credential, string, error) {
+func parseSetRecoveryPayload(p []byte) (Credential, []byte, error) {
 	var w setRecoveryWire
 	if err := ssh.Unmarshal(p, &w); err != nil {
-		return Credential{}, "", err
+		return Credential{}, nil, err
 	}
 	cred, err := credentialFromWire(w.CredKind, w.Credential)
 	return cred, w.Mnemonic, err

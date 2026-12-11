@@ -53,7 +53,7 @@ type vaultOpResultMsg struct {
 // only when recovery was generated (the caller must show it once and never store it
 // anywhere but recoveryFile).
 type vaultInitResultMsg struct {
-	mnemonic     string
+	mnemonic     []byte // in secure memory
 	recoveryFile string
 	err          error
 }
@@ -119,9 +119,12 @@ type VaultScreen struct {
 	metaField metaField
 	metaKey   string
 
+	// recoveryDisplay shows a new vault's recovery phrase, kept in secure
+	// memory and freed when the display is dismissed. Drawing it makes
+	// strings of it, which nothing can clear: the view is the one place.
 	recoveryDisplay struct {
 		visible bool
-		phrase  string
+		phrase  []byte
 		file    string
 	}
 
@@ -298,13 +301,14 @@ func (s *VaultScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		s.statusErr = false
 		s.vaultInitialized = true
-		if msg.mnemonic != "" {
+		if len(msg.mnemonic) != 0 {
+			securemem.Free(s.recoveryDisplay.phrase)
 			s.recoveryDisplay.visible = true
 			s.recoveryDisplay.phrase = msg.mnemonic
 			s.recoveryDisplay.file = msg.recoveryFile
 		}
 		s.status = "vault initialized"
-		if msg.mnemonic == "" {
+		if len(msg.mnemonic) == 0 {
 			s.status = "vault initialized without a recovery phrase"
 		}
 		return s, listVaultIdentitiesCmd(s.vaultPath, s.socketPath)
@@ -324,6 +328,8 @@ func (s *VaultScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if s.recoveryDisplay.visible {
 			s.recoveryDisplay.visible = false
+			securemem.Free(s.recoveryDisplay.phrase)
+			s.recoveryDisplay.phrase = nil
 			return s, nil
 		}
 		if s.showPass {
@@ -523,7 +529,8 @@ func (s *VaultScreen) handleRecoveryInput(msg tea.KeyPressMsg) (tea.Model, tea.C
 		s.recoveryInput.Blur()
 		return s, nil
 	case "enter":
-		mnemonic := strings.TrimSpace(s.recoveryInput.Value())
+		mnemonic := []byte(s.recoveryInput.Value()) // its whitespace is the vault's to collapse
+		s.recoveryInput.SetValue("")
 		s.showRecovery = false
 		s.recoveryInput.Blur()
 		s.status = "unlocking..."
@@ -905,7 +912,7 @@ func (s *VaultScreen) View() tea.View {
 	if s.recoveryDisplay.visible {
 		title := st.SectionTitleStyle.Render("Vault initialized — recovery phrase (write these down)")
 		boxW := sectionBoxWidth(width) - 4
-		body := lipgloss.NewStyle().Width(boxW).Render(s.recoveryDisplay.phrase)
+		body := lipgloss.NewStyle().Width(boxW).Render(string(s.recoveryDisplay.phrase))
 		box := st.FocusedBorderStyle.Width(boxW).Render(body)
 		hint := st.DimStyle.Render("Also written to " + utils.DisplayPath(s.recoveryDisplay.file) + " (readable only by you). Press any key to continue.")
 		return tea.NewView(lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center,
@@ -1161,8 +1168,9 @@ func unlockVaultPassphraseCmd(socketPath string, passphrase []byte) tea.Cmd {
 	}
 }
 
-func unlockVaultRecoveryCmd(socketPath, mnemonic string) tea.Cmd {
+func unlockVaultRecoveryCmd(socketPath string, mnemonic []byte) tea.Cmd {
 	return func() tea.Msg {
+		defer clear(mnemonic)
 		if err := vaultops.UnlockRecovery(vaultEnv("", socketPath), mnemonic); err != nil {
 			return vaultOpResultMsg{err: vaultStatusErr(err)}
 		}

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/ollykeran/sshush/internal/secfile"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 )
@@ -21,10 +22,11 @@ type InitOptions struct {
 
 // InitResult reports where the vault was created and, when recovery was
 // enabled, the phrase and the files holding it. Mnemonic is the only copy in
-// memory: show it once, and neither log nor store it.
+// memory, in memory from securemem.New: show it once, neither log nor store
+// it, and securemem.Free it.
 type InitResult struct {
 	VaultPath    string
-	Mnemonic     string // empty when InitOptions.Recovery was false
+	Mnemonic     []byte // nil when InitOptions.Recovery was false
 	RecoveryFile string // recovery.txt beside the vault
 	ExtraFile    string // the copy at InitOptions.RecoveryFile, if any
 }
@@ -76,21 +78,34 @@ func Init(env Env, passphrase []byte, opts InitOptions) (InitResult, error) {
 		return res, &OpError{Code: CodeLocalIO, Msg: "generate recovery phrase: " + err.Error(), Err: err}
 	}
 	if err := vault.EnableRecoveryWithPassphrase(store, passphrase, mnemonic); err != nil {
+		securemem.Free(mnemonic)
 		return res, &OpError{Code: CodeLocalIO, Msg: "enable recovery: " + err.Error(), Err: err}
 	}
 	recoveryTxt := filepath.Join(filepath.Dir(path), "recovery.txt")
-	if err := secfile.WriteFile(recoveryTxt, []byte(mnemonic+"\n")); err != nil {
+	if err := writeRecoveryFile(recoveryTxt, mnemonic); err != nil {
+		securemem.Free(mnemonic)
 		return res, &OpError{Code: CodeLocalIO, Msg: "write recovery.txt: " + err.Error(), Err: err}
 	}
-	res.Mnemonic = mnemonic
 	res.RecoveryFile = recoveryTxt
 
 	if opts.RecoveryFile != "" {
 		extra := utils.ExpandHomeDirectory(opts.RecoveryFile)
-		if err := secfile.WriteFile(extra, []byte(mnemonic+"\n")); err != nil {
+		if err := writeRecoveryFile(extra, mnemonic); err != nil {
+			securemem.Free(mnemonic)
 			return res, &OpError{Code: CodeLocalIO, Msg: "write recovery file: " + err.Error(), Err: err}
 		}
 		res.ExtraFile = extra
 	}
+	res.Mnemonic = mnemonic
 	return res, nil
+}
+
+// writeRecoveryFile writes mnemonic, and a newline, to path, with no copy of
+// it left on the heap.
+func writeRecoveryFile(path string, mnemonic []byte) error {
+	line := securemem.New(len(mnemonic) + 1)
+	defer securemem.Free(line)
+	copy(line, mnemonic)
+	line[len(mnemonic)] = '\n'
+	return secfile.WriteFile(path, line)
 }

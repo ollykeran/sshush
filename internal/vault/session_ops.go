@@ -93,17 +93,17 @@ func Identities(s *agent.Session) (Listing, error) {
 // UnlockWithRecoveryPhrase unlocks the vault behind s with its 24-word BIP-39
 // recovery phrase. A vault created with --no-recovery reports
 // [agent.ErrNoRecovery] rather than a wrong-phrase error.
-func UnlockWithRecoveryPhrase(s *agent.Session, mnemonic string) error {
-	_, err := s.Op(agent.OpUnlockRecovery, []byte(mnemonic))
+func UnlockWithRecoveryPhrase(s *agent.Session, mnemonic []byte) error {
+	_, err := s.Op(agent.OpUnlockRecovery, mnemonic)
 	return err
 }
 
 // ChangePassphraseOp has the vault agent behind s re-encrypt its vault under
 // newPass, proving the right to with cred, and make newMnemonic its recovery
-// phrase ("" for none). The agent stays locked or unlocked as it was. A wrong
+// phrase (none for none). The agent stays locked or unlocked as it was. A wrong
 // credential reports [agent.ErrWrongPassphrase]; an sshushd older than the
 // operation reports [agent.ErrOpUnknown].
-func ChangePassphraseOp(s *agent.Session, cred Credential, newPass []byte, newMnemonic string) error {
+func ChangePassphraseOp(s *agent.Session, cred Credential, newPass, newMnemonic []byte) error {
 	payload := BuildChangePassphrasePayload(cred, newPass, newMnemonic)
 	defer securemem.Free(payload)
 	_, err := s.Op(agent.OpChangePassphrase, payload)
@@ -112,7 +112,7 @@ func ChangePassphraseOp(s *agent.Session, cred Credential, newPass []byte, newMn
 
 // SetRecoveryOp has the vault agent behind s make mnemonic its recovery
 // phrase, proving the right to with cred. The old phrase stops working.
-func SetRecoveryOp(s *agent.Session, cred Credential, mnemonic string) error {
+func SetRecoveryOp(s *agent.Session, cred Credential, mnemonic []byte) error {
 	payload := BuildSetRecoveryPayload(cred, mnemonic)
 	defer securemem.Free(payload)
 	_, err := s.Op(agent.OpSetRecovery, payload)

@@ -359,7 +359,8 @@ func (a *VaultAgent) Lock(passphrase []byte) error {
 }
 
 // UnlockWithRecovery restores the master key using the recovery phrase and marks the vault unlocked.
-func (a *VaultAgent) UnlockWithRecovery(mnemonic string) error {
+// The phrase's whitespace is collapsed first, as typed phrases' are.
+func (a *VaultAgent) UnlockWithRecovery(mnemonic []byte) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.adopt()
@@ -369,7 +370,9 @@ func (a *VaultAgent) UnlockWithRecovery(mnemonic string) error {
 		// Legacy callers still see a generic failure; sshush-op reports the reason.
 		return errNoRecovery
 	}
-	recoveryKey := kdf.DeriveKey([]byte(mnemonic), meta.RecoverySalt)
+	phrase := normalizeMnemonic(mnemonic)
+	defer securemem.Free(phrase)
+	recoveryKey := kdf.DeriveKey(phrase, meta.RecoverySalt)
 	defer wipe(recoveryKey)
 	masterKey, err := decryptBlob(recoveryKey, meta.WrappedMasterKey)
 	if err != nil {

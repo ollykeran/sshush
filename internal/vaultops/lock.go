@@ -27,7 +27,7 @@ func UnlockPassphrase(env Env, passphrase []byte) error {
 // UnlockRecovery unlocks the vault agent with its 24-word BIP-39 recovery
 // phrase. A vault created without recovery reports [CodeNoRecovery] rather than
 // a wrong-phrase error.
-func UnlockRecovery(env Env, mnemonic string) error {
+func UnlockRecovery(env Env, mnemonic []byte) error {
 	c, err := open(env, "unlock-recovery", needAgent)
 	if err != nil {
 		return err

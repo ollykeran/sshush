@@ -2,11 +2,13 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
 
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/style"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vaultops"
@@ -109,7 +111,7 @@ func runVaultInit(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return vaultError(err)
 	}
-	if res.Mnemonic == "" {
+	if len(res.Mnemonic) == 0 {
 		style.NewOutput().Success("Vault initialized at " + utils.DisplayPath(res.VaultPath)).PrintErr()
 		return nil
 	}
@@ -119,27 +121,56 @@ func runVaultInit(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// printRecoveryPhrase shows a recovery phrase once, boxed so the words are
-// not copied with anything else, under heading, with fileLine (if any) after
-// it, and copies it to the clipboard as a secret.
-func printRecoveryPhrase(heading, mnemonic, fileLine string) {
+// printRecoveryPhrase shows a recovery phrase once, boxed with heading and
+// fileLine (if any), copies it to the clipboard as a secret, and frees it.
+//
+// The words are written from mnemonic itself, below the box and on lines of
+// their own so they are not copied with anything else: styling them would
+// copy them into strings, which nothing can clear. The clipboard is given a
+// string, the one copy made, as it takes nothing else.
+func printRecoveryPhrase(heading string, mnemonic []byte, fileLine string) {
+	defer securemem.Free(mnemonic)
 	fmt.Fprintln(os.Stderr)
-	out := style.NewOutput().Success(heading).Spacer()
-	for _, line := range wordWrap(mnemonic, 60) {
-		out.Info(line)
-	}
-	out.Spacer().
+	out := style.NewOutput().Success(heading).Spacer().
 		Info("Store this phrase offline; it is not saved anywhere else.")
 	if fileLine != "" {
 		out.Success(fileLine)
 	}
 	// The secret variant: the phrase is the whole vault, and on Windows an
 	// ordinary copy would sit in clipboard history and sync to other devices.
-	if err := CopySecretToClipboard(mnemonic); err == nil {
+	if err := CopySecretToClipboard(string(mnemonic)); err == nil {
 		out.Success("Copied to clipboard.")
 	}
 	fmt.Fprintln(os.Stderr, style.BoxWithMaxWidth(out.String(), 72))
+	fmt.Fprintln(os.Stderr)
+	for _, line := range wrapPhrase(mnemonic, 60) {
+		_, _ = os.Stderr.Write([]byte("  "))
+		_, _ = os.Stderr.Write(line)
+		_, _ = os.Stderr.Write([]byte("\n"))
+	}
+	fmt.Fprintln(os.Stderr)
 	os.Stderr.Sync()
+}
+
+// wrapPhrase splits phrase into lines of at most width bytes, breaking
+// between words; each line is a slice of phrase, not a copy.
+func wrapPhrase(phrase []byte, width int) [][]byte {
+	var lines [][]byte
+	for len(phrase) > 0 {
+		end := len(phrase)
+		if end > width {
+			end = bytes.LastIndexByte(phrase[:width+1], ' ')
+			if end <= 0 {
+				end = max(bytes.IndexByte(phrase, ' '), 0)
+				if end == 0 {
+					end = len(phrase)
+				}
+			}
+		}
+		lines = append(lines, phrase[:end])
+		phrase = bytes.TrimLeft(phrase[end:], " ")
+	}
+	return lines
 }
 
 func newVaultListCommand() *cobra.Command {
@@ -382,39 +413,14 @@ func runUnlockRecovery(cmd *cobra.Command, _ []string) error {
 		return vaultError(err)
 	}
 	fmt.Fprint(os.Stderr, "Recovery phrase (24 words): ")
-	reader := bufio.NewReader(os.Stdin)
-	line, err := reader.ReadString('\n')
+	line, err := readSecretLine(bufio.NewReader(os.Stdin))
 	if err != nil {
 		return style.NewOutput().Error("read recovery phrase: " + err.Error()).AsError()
 	}
-	if err := vaultops.UnlockRecovery(e, strings.TrimSpace(line)); err != nil {
+	defer ClearBytes(line)
+	if err := vaultops.UnlockRecovery(e, line); err != nil { // its whitespace is the vault's to collapse
 		return vaultError(err)
 	}
 	style.NewOutput().Success("Vault unlocked with recovery phrase.").PrintErr()
 	return nil
-}
-
-func wordWrap(s string, maxLineLen int) []string {
-	words := strings.Fields(s)
-	if len(words) == 0 {
-		return nil
-	}
-	var lines []string
-	var line string
-	for _, w := range words {
-		if line == "" {
-			line = w
-			continue
-		}
-		if len(line)+1+len(w) <= maxLineLen {
-			line += " " + w
-		} else {
-			lines = append(lines, line)
-			line = w
-		}
-	}
-	if line != "" {
-		lines = append(lines, line)
-	}
-	return lines
 }

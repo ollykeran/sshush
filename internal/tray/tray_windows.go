@@ -376,9 +376,8 @@ func (t *tray) promptRecovery() error {
 		if button != idOK {
 			return errCancelled
 		}
-		phrase := strings.Join(strings.Fields(strings.ToLower(string(b))), " ")
+		err = vaultops.UnlockRecovery(t.environment(), b) // the vault collapses its whitespace and case
 		clear(b)
-		err = vaultops.UnlockRecovery(t.environment(), phrase)
 		switch {
 		case err == nil, vaultops.CodeOf(err) == vaultops.CodeNotLocked:
 			return nil

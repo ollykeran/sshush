@@ -273,11 +273,11 @@ func TestUnlockWithRecoveryPhrase(t *testing.T) {
 	d := u.dialog()
 	d.click(idExtra)
 	d.gone()
-	enter(u, other)
+	enter(u, string(other))
 	if s := u.dialog().text(idError); !strings.Contains(s, "does not unlock") || !v.agent.Locked() {
 		t.Errorf("after another vault's: %q, locked %v", s, v.agent.Locked())
 	}
-	enter(u, "  "+strings.ToUpper(strings.ReplaceAll(phrase, " ", "   ")))
+	enter(u, "  "+strings.ToUpper(strings.ReplaceAll(string(phrase), " ", "   ")))
 	wantUnlock(t, u, v, got, nil, false)
 
 	v.lock(t)

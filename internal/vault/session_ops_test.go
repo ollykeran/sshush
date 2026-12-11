@@ -185,7 +185,7 @@ func startLockedVaultAgentSocket(t *testing.T, dir string, pass []byte) string {
 
 // startLockedRecoveryVaultAgentSocket starts a locked vault agent whose vault
 // has a recovery phrase enabled, and returns the socket alongside that phrase.
-func startLockedRecoveryVaultAgentSocket(t *testing.T, dir string, pass []byte) (socketPath, mnemonic string) {
+func startLockedRecoveryVaultAgentSocket(t *testing.T, dir string, pass []byte) (socketPath string, mnemonic []byte) {
 	t.Helper()
 	socketPath, store := startVaultAgentSocket(t, dir, pass)
 	mnemonic, err := GenerateRecoveryMnemonic()
@@ -253,7 +253,7 @@ func TestOp_recoveryDistinguishesNoRecoveryFromWrongPhrase(t *testing.T) {
 	if _, err := rs.Op(agent.OpUnlockRecovery, []byte("abandon abandon abandon")); !errors.Is(err, agent.ErrWrongPassphrase) {
 		t.Errorf("wrong phrase: want ErrWrongPassphrase, got %v", err)
 	}
-	if _, err := rs.Op(agent.OpUnlockRecovery, []byte(mnemonic)); err != nil {
+	if _, err := rs.Op(agent.OpUnlockRecovery, mnemonic); err != nil {
 		t.Fatalf("unlock with the right phrase: %v", err)
 	}
 }

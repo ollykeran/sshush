@@ -168,7 +168,7 @@ func TestMerge_useIsNoChange(t *testing.T) {
 
 func TestMerge_otherVault(t *testing.T) {
 	a, b, pass, _ := twoCopies(t)
-	if err := b.changePassphrase(Credential{Passphrase: pass}, []byte("another Passphrase 12345!"), ""); err != nil {
+	if err := b.changePassphrase(Credential{Passphrase: pass}, []byte("another Passphrase 12345!"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Merge(a.store.file(), b.store.file()); !errors.Is(err, ErrOtherVault) {
@@ -233,7 +233,7 @@ func TestSync_fileChangedUnderneath(t *testing.T) {
 func TestSync_passphraseChangedElsewhere(t *testing.T) {
 	a, b, pass, first := twoCopies(t)
 	newPass := []byte("another Passphrase 12345!")
-	if err := b.changePassphrase(Credential{Passphrase: pass}, newPass, ""); err != nil {
+	if err := b.changePassphrase(Credential{Passphrase: pass}, newPass, nil); err != nil {
 		t.Fatal(err)
 	}
 	onB := addNamed(t, b, "onB")
@@ -288,7 +288,7 @@ func TestSync_rekeyTakesWhatOthersWrote(t *testing.T) {
 	onB := addNamed(t, b, "onB")
 	overwrite(t, a, b)
 	newPass := []byte("another Passphrase 12345!")
-	if err := a.changePassphrase(Credential{Passphrase: pass}, newPass, ""); err != nil {
+	if err := a.changePassphrase(Credential{Passphrase: pass}, newPass, nil); err != nil {
 		t.Fatal(err)
 	}
 	next := reopened(t, a, newPass)
@@ -306,7 +306,7 @@ func TestSync_rekeyTakesWhatOthersWrote(t *testing.T) {
 
 func TestMerge_recoveryPhraseChangedLast(t *testing.T) {
 	a, b, pass, _ := twoCopies(t)
-	phrase := func(v *VaultAgent) string {
+	phrase := func(v *VaultAgent) []byte {
 		m, err := GenerateRecoveryMnemonic()
 		if err != nil {
 			t.Fatal(err)

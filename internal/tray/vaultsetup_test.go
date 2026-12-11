@@ -31,7 +31,7 @@ func TestNewPassphraseProblem(t *testing.T) {
 
 func TestPhraseLines(t *testing.T) {
 	words := strings.Fields(strings.Repeat("abandon ", 23) + "art")
-	got := phraseLines(strings.Join(words, " "))
+	got := string(phraseLines([]byte(strings.Join(words, " "))))
 	lines := strings.Split(got, "\r\n")
 	if len(lines) != 4 {
 		t.Fatalf("got %d lines, want 4 of six words:\n%s", len(lines), got)

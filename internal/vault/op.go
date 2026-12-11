@@ -79,8 +79,8 @@ func (a *VaultAgent) handleOp(contents []byte) []byte {
 		return resultFor(a.Unlock(payload))
 
 	case agent.OpUnlockRecovery:
-		mnemonic := strings.Join(strings.Fields(strings.TrimSpace(string(payload))), " ")
-		return resultFor(a.UnlockWithRecovery(mnemonic))
+		defer clear(payload)
+		return resultFor(a.UnlockWithRecovery(payload))
 
 	case agent.OpSessionLoad:
 		fp := strings.TrimSpace(string(payload))
