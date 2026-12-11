@@ -11,8 +11,8 @@ var (
 	procVirtualQueryEx = windows.NewLazySystemDLL("kernel32.dll").NewProc("VirtualQueryEx")
 )
 
-// regions calls f for each committed, readable region of process pid.
-func regions(pid int, f func(read func(uint64, []byte) (int, error), start, size uint64)) error {
+// regionsNamed calls f for each committed, readable region of process pid.
+func regionsNamed(pid int, f func(read func(uint64, []byte) (int, error), start, size uint64, name string)) error {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ, false, uint32(pid))
 	if err != nil {
 		return fmt.Errorf("memscan: open process %d: %w", pid, err)
@@ -34,7 +34,7 @@ func regions(pid int, f func(read func(uint64, []byte) (int, error), start, size
 			return nil
 		}
 		if mbi.State == windows.MEM_COMMIT && readable(mbi.Protect) {
-			f(read, uint64(mbi.BaseAddress), uint64(mbi.RegionSize))
+			f(read, uint64(mbi.BaseAddress), uint64(mbi.RegionSize), fmt.Sprintf("%#x+%#x type %#x protect %#x", mbi.BaseAddress, mbi.RegionSize, mbi.Type, mbi.Protect))
 		}
 		next := mbi.BaseAddress + mbi.RegionSize
 		if next <= addr {

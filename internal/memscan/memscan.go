@@ -35,10 +35,70 @@ func Scan(pid int, needles []Needle) (map[string]int, error) {
 	for _, n := range needles {
 		counts[n.Name] = 0
 	}
-	err := regions(pid, func(read func(off uint64, buf []byte) (int, error), start, size uint64) {
+	err := regionsNamed(pid, func(read func(off uint64, buf []byte) (int, error), start, size uint64, _ string) {
 		scanRegion(read, start, size, longest, needles, counts)
 	})
 	return counts, err
+}
+
+// Where returns the addresses at which needle is found in process pid's
+// memory, and for each the region it is in, as the system describes it (on
+// Linux the line of /proc/pid/maps), for a test to say where a secret was left.
+func Where(pid int, needle []byte) (addrs []uint64, regionsOf []string, err error) {
+	err = regionsNamed(pid, func(read func(uint64, []byte) (int, error), start, size uint64, name string) {
+		var at []uint64
+		scanRegionAt(read, start, size, len(needle), needle, &at)
+		for _, a := range at {
+			addrs = append(addrs, a)
+			regionsOf = append(regionsOf, name)
+		}
+	})
+	return addrs, regionsOf, err
+}
+
+// Around returns the n bytes of process pid's memory that start at addr, or
+// fewer where they cannot all be read: to look at what a secret was found in.
+func Around(pid int, addr uint64, n int) []byte {
+	var out []byte
+	_ = regionsNamed(pid, func(read func(uint64, []byte) (int, error), start, size uint64, _ string) {
+		if out != nil || addr < start || addr >= start+size {
+			return
+		}
+		buf := make([]byte, min(uint64(n), start+size-addr))
+		if got, err := read(addr, buf); err == nil {
+			out = buf[:got]
+		}
+	})
+	return out
+}
+
+// scanRegionAt is scanRegion for one needle, recording the addresses.
+func scanRegionAt(read func(uint64, []byte) (int, error), start, size uint64, longest int, needle []byte, at *[]uint64) {
+	buf := make([]byte, chunk+longest)
+	overlap := uint64(longest - 1)
+	for off := uint64(0); off < size; {
+		n := min(uint64(len(buf)), size-off)
+		got, err := read(start+off, buf[:n])
+		if err != nil || got == 0 {
+			return
+		}
+		data := buf[:got]
+		for i := 0; ; {
+			j := bytes.Index(data[i:], needle)
+			if j < 0 {
+				break
+			}
+			if p := i + j; off == 0 || p+len(needle) > int(overlap) {
+				*at = append(*at, start+off+uint64(p))
+			}
+			i += j + 1
+		}
+		clear(data)
+		if uint64(got) <= overlap || off+uint64(got) >= size {
+			return
+		}
+		off += uint64(got) - overlap
+	}
 }
 
 // chunk is how much of a region is read at once.

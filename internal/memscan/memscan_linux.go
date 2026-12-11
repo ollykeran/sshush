@@ -8,11 +8,11 @@ import (
 	"strings"
 )
 
-// regions calls f for each readable mapping of process pid, from
+// regionsNamed calls f for each readable mapping of process pid, from
 // /proc/pid/maps, reading through /proc/pid/mem. The process must let this one
 // read it (ptrace access): same user, dumpable, and Yama's ptrace_scope
 // satisfied, which memdump builds of the daemon see to.
-func regions(pid int, f func(read func(uint64, []byte) (int, error), start, size uint64)) error {
+func regionsNamed(pid int, f func(read func(uint64, []byte) (int, error), start, size uint64, name string)) error {
 	maps, err := os.Open(fmt.Sprintf("/proc/%d/maps", pid))
 	if err != nil {
 		return fmt.Errorf("memscan: %w", err)
@@ -42,7 +42,7 @@ func regions(pid int, f func(read func(uint64, []byte) (int, error), start, size
 		if err1 != nil || err2 != nil || end <= start {
 			continue
 		}
-		f(read, start, end-start)
+		f(read, start, end-start, sc.Text())
 	}
 	return sc.Err()
 }

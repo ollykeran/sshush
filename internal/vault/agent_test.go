@@ -173,12 +173,11 @@ func BenchmarkSignChain_Raw(b *testing.B) {
 	}
 	fp := fingerprint(sshPub.PublicKey())
 	encrypted, _, _ := store.GetIdentity(fp)
-	masterKey := va.masterKey
 	data := []byte("benchmark data to sign for SSH agent performance test")
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		plain, _ := decryptBlob(masterKey, encrypted)
+		plain, _ := va.decrypt(encrypted)
 		priv, _ := unmarshalPrivateKey(plain, "ssh-ed25519")
 		signer, _ := ssh.NewSignerFromKey(priv)
 		_, _ = signer.Sign(nil, data)

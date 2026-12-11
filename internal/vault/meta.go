@@ -161,7 +161,7 @@ func (a *VaultAgent) rotate(r rotateRequest) error {
 	if _, stored := a.identity(fp); stored {
 		return errors.New("vault: the new key is in the vault already")
 	}
-	blob, err := encryptBlob(a.masterKey, plain)
+	blob, err := a.encrypt(plain)
 	if err != nil {
 		return fmt.Errorf("vault: encrypt key blob: %w", err)
 	}

@@ -96,7 +96,7 @@ func (a *VaultAgent) keepProtection(raw any, fp string) any {
 	if !ok || !stored || id.Hardware == nil {
 		return raw
 	}
-	plain, err := decryptBlob(a.masterKey, id.EncryptedBlob)
+	plain, err := a.decrypt(id.EncryptedBlob)
 	if err != nil {
 		return raw
 	}

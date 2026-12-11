@@ -23,7 +23,7 @@ const ExtensionQuery = "query"
 type VaultAgent struct {
 	store            *VaultStore
 	mu               sync.RWMutex
-	masterKey        []byte               // nil when locked; freed on Lock(), so used only under mu (see setMasterKey)
+	masterKey        *securemem.Sealed    // nil when locked; destroyed on Lock(), so used only under mu (see setMasterKey)
 	unlockedAt       time.Time            // when masterKey was set
 	sessionAutoload0 map[string]struct{}  // fingerprints added this run with autoload=0 (visible until restart)
 	sessionExpiry    map[string]time.Time // when keys in sessionAutoload0 leave it, for those that do
@@ -229,7 +229,7 @@ func (a *VaultAgent) addKey(key sshagent.AddedKey, dest *agent.Destinations, aut
 	if err != nil {
 		return fmt.Errorf("vault: marshal private key: %w", err)
 	}
-	encrypted, err := encryptBlob(a.masterKey, plain)
+	encrypted, err := a.encrypt(plain)
 	if err != nil {
 		return fmt.Errorf("vault: encrypt key blob: %w", err)
 	}
@@ -421,7 +421,7 @@ func (a *VaultAgent) signerForKey(key ssh.PublicKey) (ssh.Signer, error) {
 	if cert := agent.CertOf(key); cert != nil && !a.hasCertificate(fp, cert) {
 		return nil, errKeyNotFound
 	}
-	plain, err := decryptBlobSecure(a.masterKey, encrypted)
+	plain, err := a.decryptSecure(encrypted)
 	if err != nil {
 		return nil, fmt.Errorf("vault: decrypt key for signing: %w", err)
 	}

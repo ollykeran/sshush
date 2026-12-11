@@ -48,7 +48,7 @@ type KDFLockedKeyring struct {
 
 	locked     bool
 	salt       []byte
-	derivedKey []byte // 32-byte kdf.DeriveKey output
+	derivedKey *securemem.Sealed // 32-byte kdf.DeriveKey output
 
 	pending  []PendingKey
 	mode     string // an Encrypted constant, for rescans
@@ -406,7 +406,7 @@ func (k *KDFLockedKeyring) logf(format string, args ...any) {
 
 func (k *KDFLockedKeyring) wipeVerifier() {
 	wipeBytes(k.salt)
-	wipeBytes(k.derivedKey)
+	k.derivedKey.Destroy()
 	k.salt = nil
 	k.derivedKey = nil
 }
@@ -428,7 +428,7 @@ func (k *KDFLockedKeyring) Lock(passphrase []byte) error {
 	}
 	derived := kdf.DeriveKey(passphrase, salt)
 	k.salt = append([]byte(nil), salt...)
-	k.derivedKey = derived
+	k.derivedKey, _ = securemem.Seal(derived) // fails only for an empty one
 	k.locked = true
 	return nil
 }
@@ -441,7 +441,11 @@ func (k *KDFLockedKeyring) Unlock(passphrase []byte) error {
 		return errKDFAgentNotLocked
 	}
 	got := kdf.DeriveKey(passphrase, k.salt)
-	ok := kdf.ConstantTimeCompare(got, k.derivedKey)
+	ok := false
+	_ = k.derivedKey.Open(func(want []byte) error {
+		ok = kdf.ConstantTimeCompare(got, want)
+		return nil
+	})
 	wipeBytes(got)
 	if !ok {
 		return errKDFAgentIncorrectPassphrase

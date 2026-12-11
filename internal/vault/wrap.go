@@ -97,12 +97,44 @@ func opensCanary(meta *VaultMetadata, masterKey []byte) bool {
 // setMasterKey takes masterKey over, zeroing it, in place of the one held; nil
 // is none, and so locked. The caller holds a.mu.
 func (a *VaultAgent) setMasterKey(masterKey []byte) {
-	securemem.Free(a.masterKey)
+	a.masterKey.Destroy()
 	a.masterKey, a.unlockedAt = nil, time.Time{}
-	if masterKey != nil {
-		a.masterKey = securemem.Move(masterKey)
+	if len(masterKey) > 0 {
+		// Sealed between uses: see securemem.Sealed. It takes masterKey
+		// over, and fails only for an empty one.
+		a.masterKey, _ = securemem.Seal(masterKey)
 		a.unlockedAt = time.Now().Round(0)
 	}
+}
+
+// encrypt is encryptBlob under the master key, which must be held. The
+// caller holds a.mu.
+func (a *VaultAgent) encrypt(plain []byte) (out []byte, err error) {
+	err = a.masterKey.Open(func(key []byte) (err error) {
+		out, err = encryptBlob(key, plain)
+		return err
+	})
+	return out, err
+}
+
+// decrypt is decryptBlob under the master key, which must be held. The
+// caller holds a.mu.
+func (a *VaultAgent) decrypt(ciphertext []byte) (out []byte, err error) {
+	err = a.masterKey.Open(func(key []byte) (err error) {
+		out, err = decryptBlob(key, ciphertext)
+		return err
+	})
+	return out, err
+}
+
+// decryptSecure is decryptBlobSecure under the master key, which must be
+// held. The caller holds a.mu.
+func (a *VaultAgent) decryptSecure(ciphertext []byte) (out []byte, err error) {
+	err = a.masterKey.Open(func(key []byte) (err error) {
+		out, err = decryptBlobSecure(key, ciphertext)
+		return err
+	})
+	return out, err
 }
 
 // UnlockedSince is when the vault was unlocked, by the wall clock, or false
