@@ -55,7 +55,10 @@ const userAccess = windows.PROCESS_QUERY_LIMITED_INFORMATION | windows.PROCESS_T
 // Process hardens this process, for the rest of its life. What could not be
 // done is in the error, and the rest is done all the same.
 func Process() error {
-	errs := []error{protect()}
+	var errs []error
+	if !memdump {
+		errs = append(errs, protect())
+	}
 	procSetErrorMode.Call(semFailCriticalErrors | semNoGPFaultErrorBox)
 	errs = append(errs, excludeFromErrorReporting())
 	for _, m := range mitigations {
