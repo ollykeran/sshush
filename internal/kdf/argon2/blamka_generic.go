@@ -6,6 +6,7 @@ package argon2
 
 var useSSE4 bool
 
+//nolint:unused // sshush: used by blamka_ref.go, not on amd64 (as upstream)
 func processBlockGeneric(out, in1, in2 *block, xor bool) {
 	var t block
 	for i := range t {

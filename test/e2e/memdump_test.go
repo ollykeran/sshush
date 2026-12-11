@@ -45,6 +45,7 @@ import (
 	"github.com/ollykeran/sshush/internal/kdf/argon2"
 	"github.com/ollykeran/sshush/internal/memscan"
 	"github.com/ollykeran/sshush/internal/platform"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/sshushd"
 	"github.com/ollykeran/sshush/internal/vault"
 	upstream "golang.org/x/crypto/argon2"
@@ -62,13 +63,26 @@ const (
 )
 
 // mustBeGone is, for each checkpoint, the needles (by name prefix) that must
-// be found nowhere in the daemon's memory there. The phases of the plan to
-// keep secrets out of memory dumps add to it as they close each leak.
+// be found nowhere in the vault daemon's memory there.
 var mustBeGone = map[string][]string{
-	atUnlocked: {"argon2", "master key"},
-	atAdded:    {"argon2", "master key"},
-	atSigned:   {"argon2", "master key"},
-	atLocked:   {"argon2", "master key"},
+	atUnlocked: everySecret,
+	atAdded:    everySecret,
+	// Signing leaves what Go's crypto/rsa and crypto/ecdsa copied of a key
+	// until a collection; where CNG signs instead it leaves nothing.
+	atSigned: slices.Concat(vaultSecrets, []string{"ed25519"}, onWindows("rsa", "ecdsa")),
+	atLocked: everySecret,
+}
+
+var (
+	vaultSecrets = []string{"passphrase", "argon2", "master key"}
+	everySecret  = slices.Concat(vaultSecrets, []string{"ed25519", "rsa", "ecdsa"})
+)
+
+func onWindows(names ...string) []string {
+	if runtime.GOOS == "windows" {
+		return names
+	}
+	return nil
 }
 
 // reportOnly says which needles, by name prefix, are only reported on this
@@ -79,8 +93,20 @@ var mustBeGone = map[string][]string{
 // round keys 0 and 1 zeroed. It happens with runtime/secret on and with async
 // preemption off, and was not seen with GOMAXPROCS=1 (in 18 runs) or ever on
 // Windows. Not found yet: until it is, a failure here would be a flaky one.
+//
+// Elsewhere than Windows, RSA and ECDSA keys are signed with by Go, and what
+// it copies of them is gone after the vault is locked only where
+// runtime/secret erases it (Linux, built with GOEXPERIMENT=runtimesecret).
 var reportOnly = map[string][]string{
-	"linux": {"master key/aes"},
+	"linux":  slices.Concat([]string{"master key/aes"}, withoutSecretRuntime("rsa", "ecdsa")),
+	"darwin": {"rsa", "ecdsa"},
+}
+
+func withoutSecretRuntime(names ...string) []string {
+	if securemem.Status().SecretRuntime {
+		return nil
+	}
+	return names
 }
 
 func TestE2E_MemoryDumpVault(t *testing.T) {
@@ -137,7 +163,7 @@ func TestE2E_MemoryDumpVault(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	report[atLocked] = scanDaemon(t, pid, needles)
 
-	checkReport(t, pid, "vault", report, []string{atUnlocked, atAdded, atSigned, atLocked}, needles)
+	checkReport(t, pid, "vault", report, []string{atUnlocked, atAdded, atSigned, atLocked}, needles, mustBeGone)
 }
 
 func TestE2E_MemoryDumpKeyFiles(t *testing.T) {
@@ -176,7 +202,9 @@ func TestE2E_MemoryDumpKeyFiles(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	report[atRemoved] = scanDaemon(t, pid, needles)
 
-	checkReport(t, pid, "key files", report, []string{atSigned, atRemoved}, needles)
+	// Keys mode keeps every key parsed on the heap (x/crypto's keyring):
+	// reported only, until it stops.
+	checkReport(t, pid, "key files", report, []string{atSigned, atRemoved}, needles, nil)
 }
 
 // TestExpandAES256 checks the key schedule against FIPS 197, appendix A.3.
@@ -284,7 +312,7 @@ func where(t *testing.T, pid int, n memscan.Needle) {
 
 // checkReport logs the counts, writes them to $SSHUSH_MEMDUMP_REPORT when set,
 // and fails for any needle mustBeGone says must not be there.
-func checkReport(t *testing.T, pid int, agent string, report map[string]map[string]int, order []string, needles []memscan.Needle) {
+func checkReport(t *testing.T, pid int, agent string, report map[string]map[string]int, order []string, needles []memscan.Needle, mustBeGone map[string][]string) {
 	t.Helper()
 	var b strings.Builder
 	fmt.Fprintf(&b, "%-36s", "secret")

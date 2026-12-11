@@ -182,6 +182,10 @@ func (a *VaultAgent) listing() (Listing, error) {
 	return Listing{VaultPath: a.store.Path(), Identities: identities, Info: Describe(a.store), HasInfo: true}, nil
 }
 
+// CopiesAddedKeys implements agent.KeyCopier: Add keeps a key encrypted, so
+// what it was given may be zeroed after.
+func (a *VaultAgent) CopiesAddedKeys() bool { return true }
+
 // Add encrypts the private key and adds it to the store with autoload=false,
 // and adds the fingerprint to the session set so the key is visible until restart.
 // A certificate is kept with the identity of its key.
@@ -208,13 +212,20 @@ func (a *VaultAgent) addKeyWithAutoload(key sshagent.AddedKey, autoload bool, ke
 // addKey is addKeyWithAutoload with what the key is constrained to for this
 // run, or nil to leave that as it is.
 func (a *VaultAgent) addKey(key sshagent.AddedKey, dest *agent.Destinations, autoload bool, keyFilepath string) error {
+	k, err := newKeyOf(key.PrivateKey, key.Comment)
+	if err != nil {
+		return err
+	}
+	defer k.free()
+	return a.addNew(k, key, dest, autoload, keyFilepath)
+}
+
+// addNew adds k, with the certificate and constraints of key, whose private
+// key it does not use.
+func (a *VaultAgent) addNew(k newKey, key sshagent.AddedKey, dest *agent.Destinations, autoload bool, keyFilepath string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	signer, err := hw.NewSigner(key.PrivateKey)
-	if err != nil {
-		return fmt.Errorf("vault: create signer: %w", err)
-	}
-	pub := signer.PublicKey()
+	pub := k.pub
 	pubBlob := pub.Marshal()
 	fp := fingerprint(pub)
 	if a.masterKey == nil {
@@ -225,24 +236,23 @@ func (a *VaultAgent) addKey(key sshagent.AddedKey, dest *agent.Destinations, aut
 			return err
 		}
 	}
-	key.PrivateKey = a.keepProtection(key.PrivateKey, fp)
-	plain, err := marshalPrivateKey(key.PrivateKey)
+	plain, hardware, err := a.encodedFor(k, fp)
 	if err != nil {
-		return fmt.Errorf("vault: marshal private key: %w", err)
+		return err
 	}
 	encrypted, err := a.encrypt(plain)
+	wipe(plain)
 	if err != nil {
 		return fmt.Errorf("vault: encrypt key blob: %w", err)
 	}
-	wipe(plain)
 	id := Identity{
 		Fingerprint:   fp,
 		PublicKey:     pubBlob,
 		EncryptedBlob: encrypted,
-		Comment:       key.Comment,
+		Comment:       k.comment,
 		Filepath:      keyFilepath,
 		Autoload:      autoload,
-		Hardware:      hardwareOf(key.PrivateKey),
+		Hardware:      hardware,
 	}
 	// Adding a key again never takes away what must be asked before its use.
 	old, stored := a.identity(fp)
@@ -399,9 +409,9 @@ func (a *VaultAgent) adopt() {
 }
 
 // sign signs data with key's private key, which only keys that are listed
-// (autoload=true or in session set) may do. The key is decrypted, used and
-// zeroed in securesign.Use, so neither it nor what crypto made of it is left
-// in memory. One in hardware is signed with after the lock is released: it
+// (autoload=true or in session set) may do. The key is decrypted into secure
+// memory and signed with by securesign.Sign, which leaves nothing of it in
+// memory. One in hardware is signed with after the lock is released: it
 // waits for the user, and counts for nothing if the vault was locked
 // meanwhile.
 func (a *VaultAgent) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
@@ -447,25 +457,28 @@ func (a *VaultAgent) signSoftware(key ssh.PublicKey, data []byte, flags sshagent
 		return nil, nil, fmt.Errorf("vault: decrypt key for signing: %w", err)
 	}
 	defer securemem.Free(plain)
-	err = securesign.Use(func() (any, error) {
-		priv, err := unmarshalPrivateKey(plain, base.Type())
+	if k, _, ok, err := hw.Parse(plain, nil); ok {
 		if err != nil {
-			return nil, fmt.Errorf("vault: unmarshal private key: %w", err)
+			return nil, nil, fmt.Errorf("vault: %w", err)
 		}
-		return priv, nil
-	}, func(priv any) error {
-		signer, err := hw.NewSigner(priv)
+		signer, err := hw.NewSigner(k)
 		if err != nil {
-			return fmt.Errorf("vault: create signer: %w", err)
+			return nil, nil, fmt.Errorf("vault: create signer: %w", err)
 		}
-		if _, ok := hw.InfoOf(signer); ok {
-			hwSigner = signer
-			return nil
-		}
-		sig, err = agent.SignWithSigner(signer, data, flags)
-		return err
-	})
-	return sig, hwSigner, err
+		return nil, signer, nil
+	}
+	algorithm := ""
+	switch flags {
+	case 0:
+	case sshagent.SignatureFlagRsaSha256:
+		algorithm = ssh.KeyAlgoRSASHA256
+	case sshagent.SignatureFlagRsaSha512:
+		algorithm = ssh.KeyAlgoRSASHA512
+	default:
+		return nil, nil, fmt.Errorf("agent: unsupported signature flags: %d", flags)
+	}
+	sig, err = securesign.Sign(base, plain, data, algorithm)
+	return sig, nil, err
 }
 
 // Sign signs data with key: see sign.

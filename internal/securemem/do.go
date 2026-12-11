@@ -1,6 +1,10 @@
 package securemem
 
-import "runtime/debug"
+import (
+	"runtime"
+	"runtime/debug"
+	"time"
+)
 
 // Do runs f, which handles secrets, so that what it leaves behind is erased.
 // Where the Go runtime can (runtime/secret: linux/amd64 and linux/arm64,
@@ -20,6 +24,14 @@ func Do(f func()) { do(f) }
 // runtime erase what [Do]'s work allocated. Memory still partly in use stays,
 // so it is a sweep after the fact, not a guarantee. Call it when a lot is
 // done with, such as on lock; it returns at once and does the work behind.
+//
+// Two collections: some of what crypto keeps of a key (crypto/ecdsa's cache
+// of keys made ready to sign with) goes only after a cleanup that the first
+// one's collecting the key starts.
 func Purge() {
-	go debug.FreeOSMemory() // a GC, then the release
+	go func() {
+		runtime.GC()
+		time.Sleep(50 * time.Millisecond) // for cleanups to run
+		debug.FreeOSMemory()              // a GC, then the release
+	}()
 }

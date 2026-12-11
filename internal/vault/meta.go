@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/ollykeran/sshush/internal/agent"
-	"github.com/ollykeran/sshush/internal/hw"
 )
 
 // flushEvery is the least time between two writes of the vault that are only
@@ -134,20 +133,12 @@ func (a *VaultAgent) rotateOp(payload []byte) []byte {
 }
 
 func (a *VaultAgent) rotate(r rotateRequest) error {
-	key, err := addedKeyFromPEM(r.PEM)
+	key, err := newKeyFromPEM(r.PEM)
 	if err != nil {
 		return err
 	}
-	signer, err := hw.NewSigner(key.PrivateKey)
-	if err != nil {
-		return fmt.Errorf("vault: create signer: %w", err)
-	}
-	fp := fingerprint(signer.PublicKey())
-	plain, err := marshalPrivateKey(key.PrivateKey)
-	if err != nil {
-		return fmt.Errorf("vault: marshal private key: %w", err)
-	}
-	defer wipe(plain)
+	defer key.free()
+	fp := fingerprint(key.pub)
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -161,15 +152,20 @@ func (a *VaultAgent) rotate(r rotateRequest) error {
 	if _, stored := a.identity(fp); stored {
 		return errors.New("vault: the new key is in the vault already")
 	}
+	plain, hardware, err := a.encodedFor(key, fp)
+	if err != nil {
+		return err
+	}
 	blob, err := a.encrypt(plain)
+	wipe(plain)
 	if err != nil {
 		return fmt.Errorf("vault: encrypt key blob: %w", err)
 	}
 	// All of the old one but what is the key's own.
 	id := old
-	id.Fingerprint, id.PublicKey, id.EncryptedBlob, id.Comment = fp, signer.PublicKey().Marshal(), blob, key.Comment
+	id.Fingerprint, id.PublicKey, id.EncryptedBlob, id.Comment = fp, key.pub.Marshal(), blob, key.comment
 	id.Filepath, id.AccessTime, id.Certificates = "", "", nil
-	id.Hardware = hardwareOf(key.PrivateKey)
+	id.Hardware = hardware
 	id.LastUsedAt, id.LastSHA1At = time.Time{}, time.Time{}
 	id.ExpiresOn, id.RetireOn, id.ReplacedBy = "", "", ""
 	id.Tags, id.Hosts, id.ForwardHosts = slices.Clone(old.Tags), slices.Clone(old.Hosts), slices.Clone(old.ForwardHosts)
