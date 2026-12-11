@@ -110,6 +110,9 @@ func (i Info) Rows(now time.Time) []Row {
 	}
 	if a := i.Agent; a != nil {
 		add("Signatures today", strconv.Itoa(a.Signed))
+		if m := a.Memory; m != nil {
+			add("Memory protection", audit.Clean(m.String()))
+		}
 		for _, e := range a.Endpoints {
 			value := endpointNames[e.Via]
 			if value == "" {

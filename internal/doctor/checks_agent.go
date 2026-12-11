@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/audit"
 	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/selftest"
 	"github.com/ollykeran/sshush/internal/transport"
@@ -57,6 +58,24 @@ func (e *env) serverName(a AgentInfo) string {
 		}
 	}
 	return "another program"
+}
+
+// agentMemory says how the agent keeps secrets in memory, and what would
+// keep them safer.
+func (e *env) agentMemory(context.Context) Result {
+	a := e.agent()
+	switch {
+	case a.Err != nil:
+		return skip("the agent is not running")
+	case !a.Backend.SpeaksOps:
+		return skip("the agent is not sshush's")
+	case a.Memory == nil:
+		return skip("the agent did not say: it is older than this sshush")
+	}
+	if w := a.Memory.Weakness(); w != "" {
+		return warn("%s: %s", audit.Clean(a.Memory.String()), audit.Clean(w))
+	}
+	return ok("%s", audit.Clean(a.Memory.String()))
 }
 
 func (e *env) agentVersion(context.Context) Result {

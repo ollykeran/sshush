@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/version"
 )
 
@@ -29,6 +30,9 @@ type Info struct {
 	// Distros is the WSL distros that have asked something of it, and when
 	// each last did.
 	Distros map[string]time.Time `json:"distros,omitempty"`
+	// Memory is how it keeps secrets in memory; nil from one before there
+	// was this.
+	Memory *securemem.Info `json:"memory,omitempty"`
 }
 
 // maxDistros bounds what is kept: a client can call its distro anything.
@@ -95,6 +99,8 @@ func (h *Hub) Info(now time.Time) Info {
 	if i.Endpoints == nil {
 		i.Endpoints = []Endpoint{}
 	}
+	m := securemem.Status()
+	i.Memory = &m
 	if h.info.day == now.Format(dayLayout) {
 		i.Signed = h.info.signed
 	}

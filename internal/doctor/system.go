@@ -18,6 +18,7 @@ import (
 	"github.com/ollykeran/sshush/internal/pageant"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/platform/wincng"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/selftest"
 	"github.com/ollykeran/sshush/internal/sshushd"
 	"github.com/ollykeran/sshush/internal/transport"
@@ -38,6 +39,8 @@ type AgentInfo struct {
 	Keys       []*sshagent.Key
 	KeysErr    error
 	Pending    []agent.PendingKey
+	// Memory is how it keeps secrets in memory, nil when it did not say.
+	Memory *securemem.Info
 	// Server is the process that serves the pipe, where that can be told.
 	Server transport.Peer
 }
@@ -217,6 +220,9 @@ func (local) Agent(socketPath string) AgentInfo {
 	}
 	info.Version, info.VersionErr = s.Version()
 	info.Keys, info.KeysErr = s.List()
+	if i, err := s.Info(); err == nil {
+		info.Memory = i.Memory
+	}
 	if info.Backend.Mode != "vault" && info.Backend.SpeaksOps {
 		info.Pending, _ = s.PendingKeys()
 	}

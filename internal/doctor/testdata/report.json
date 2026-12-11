@@ -88,6 +88,12 @@
       "detail": "the agent is not running"
     },
     {
+      "id": "agent.memory",
+      "title": "Memory protection",
+      "status": "skip",
+      "detail": "the agent is not running"
+    },
+    {
       "id": "agent.sign",
       "title": "Signing",
       "status": "skip",
