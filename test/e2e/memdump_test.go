@@ -188,7 +188,11 @@ func TestE2E_MemoryDumpKeyFiles(t *testing.T) {
 	}
 	report := map[string]map[string]int{}
 
-	signWithEach(t, socketPath, len(keys))
+	// Keys added the way ssh-add adds them, over the agent protocol.
+	added := addOverProtocol(t, socketPath)
+	needles = append(needles, added...)
+
+	signWithEach(t, socketPath, len(keys)+2)
 	report[atSigned] = scanDaemon(t, pid, needles)
 
 	conn, err := net.Dial("unix", socketPath)
@@ -202,9 +206,42 @@ func TestE2E_MemoryDumpKeyFiles(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	report[atRemoved] = scanDaemon(t, pid, needles)
 
-	// Keys mode keeps every key parsed on the heap (x/crypto's keyring):
-	// reported only, until it stops.
-	checkReport(t, pid, "key files", report, []string{atSigned, atRemoved}, needles, nil)
+	checkReport(t, pid, "key files", report, []string{atSigned, atRemoved}, needles, map[string][]string{
+		atSigned:  slices.Concat([]string{"ed25519"}, onWindows("rsa", "ecdsa")),
+		atRemoved: {"ed25519", "rsa", "ecdsa"},
+	})
+}
+
+// addOverProtocol adds an RSA and an ECDSA key to the agent at socketPath as
+// ssh-add does, and returns their needles.
+func addOverProtocol(t *testing.T, socketPath string) []memscan.Needle {
+	t.Helper()
+	rsaPriv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecPriv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.Dial("unix", socketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	c := sshagent.NewClient(conn)
+	for _, k := range []any{rsaPriv, ecPriv} {
+		if err := c.Add(sshagent.AddedKey{PrivateKey: k, Comment: "memdump-ssh-add"}); err != nil {
+			t.Fatalf("add over the protocol: %v", err)
+		}
+	}
+	ecD := make([]byte, 48)
+	ecPriv.D.FillBytes(ecD)
+	return slices.Concat(
+		integerNeedles("rsa d via ssh-add", rsaPriv.D.Bytes()),
+		integerNeedles("rsa p via ssh-add", rsaPriv.Primes[0].Bytes()),
+		integerNeedles("ecdsa d via ssh-add", ecD),
+	)
 }
 
 // TestExpandAES256 checks the key schedule against FIPS 197, appendix A.3.

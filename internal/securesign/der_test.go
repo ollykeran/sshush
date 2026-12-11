@@ -139,3 +139,36 @@ func TestDModPrimeMinusOne(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckQinv(t *testing.T) {
+	k, _ := rsa.GenerateKey(rand.Reader, 2048)
+	p, q := k.Primes[0].Bytes(), k.Primes[1].Bytes()
+	if !checkQinv(p, q, k.Precomputed.Qinv.Bytes()) {
+		t.Fatal("right Qinv refused")
+	}
+	wrong := new(big.Int).Add(k.Precomputed.Qinv, big.NewInt(1))
+	if checkQinv(p, q, wrong.Bytes()) {
+		t.Fatal("wrong Qinv accepted")
+	}
+	// q^-1 mod p is not p^-1 mod q.
+	if checkQinv(q, p, k.Precomputed.Qinv.Bytes()) {
+		t.Fatal("Qinv of the primes the other way round accepted")
+	}
+}
+
+func TestModOf(t *testing.T) {
+	for range 20 {
+		x, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 3072))
+		m, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 1536))
+		m.Add(m, big.NewInt(1))
+		got := new(big.Int).SetBytes(modOf(x.Bytes(), m.Bytes()))
+		if want := new(big.Int).Mod(x, m); got.Cmp(want) != 0 {
+			t.Fatalf("%x mod %x: got %x, want %x", x, m, got, want)
+		}
+		a := new(big.Int).Mod(x, m)
+		got = new(big.Int).SetBytes(mulMod(a.FillBytes(make([]byte, len(m.Bytes()))), x.Bytes(), m.Bytes()))
+		if want := new(big.Int).Mod(new(big.Int).Mul(a, x), m); got.Cmp(want) != 0 {
+			t.Fatalf("mulMod: got %x, want %x", got, want)
+		}
+	}
+}

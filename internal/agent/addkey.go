@@ -52,12 +52,67 @@ func (c *skConn) addSecretly(b []byte) (handled bool, err error) {
 		if !handled || err != nil {
 			return
 		}
+		copies := copiesAddedKeys(c.agent.inner)
+		if r, ok := key.PrivateKey.(*rsa.PrivateKey); ok && !copies {
+			r.Precomputed.Qinv = nil // worked out again, rather than trusted
+			r.Precompute()
+		}
 		err = c.agent.Add(key)
-		if copiesAddedKeys(c.agent.inner) {
+		if copies {
 			securemem.WipeKey(key.PrivateKey)
 		}
 	})
 	return handled, err
+}
+
+// msgLock and msgUnlock are SSH_AGENTC_LOCK and SSH_AGENTC_UNLOCK, whose
+// requests carry a passphrase.
+const (
+	msgLock   = 22
+	msgUnlock = 23
+)
+
+// lockSecretly answers a request, b, to lock or unlock the agent, as
+// ServeAgent would, and reports whether it was one: in securemem.Do, leaving
+// no copy of the passphrase. b is the caller's to free.
+func (c *skConn) lockSecretly(b []byte) (handled bool, err error) {
+	if len(b) == 0 || (b[0] != msgLock && b[0] != msgUnlock) {
+		return false, nil
+	}
+	r := reader{b: b[1:], ok: true}
+	pass := r.string()
+	if !r.ok || len(r.b) != 0 {
+		return true, ErrBadRequest
+	}
+	securemem.Do(func() {
+		if b[0] == msgLock {
+			err = c.agent.Lock(pass)
+		} else {
+			err = c.agent.Unlock(pass)
+		}
+	})
+	return true, err
+}
+
+// reader reads SSH wire format in place.
+type reader struct {
+	b  []byte
+	ok bool
+}
+
+func (r *reader) string() []byte {
+	if !r.ok || len(r.b) < 4 {
+		r.ok = false
+		return nil
+	}
+	n := binary.BigEndian.Uint32(r.b)
+	if uint64(n) > uint64(len(r.b)-4) {
+		r.ok = false
+		return nil
+	}
+	s := r.b[4 : 4+n : 4+n]
+	r.b = r.b[4+n:]
+	return s
 }
 
 // secretOps are the sshush-op operations whose requests carry a passphrase,
@@ -203,6 +258,21 @@ func parseKeyAdd(b []byte) (key sshagent.AddedKey, ok bool, err error) {
 	return *parsed, true, nil
 }
 
+// rsaKey is an RSA key from the numbers in a request. Unlike x/crypto's, it
+// is not Precomputed: that copies the key into buffers nothing wipes. Its
+// CRT coefficient is the request's (q⁻¹ mod p, as PKCS #1 has it), which is
+// checked where it is used (securesign.MarshalRSA, crypto/rsa); an agent
+// that signs with it as it is has it Precomputed (see addSecretly).
+func rsaKey(n, e, d, p, q, iqmp *big.Int) *rsa.PrivateKey {
+	k := &rsa.PrivateKey{
+		PublicKey: rsa.PublicKey{E: int(e.Int64()), N: n},
+		D:         d,
+		Primes:    []*big.Int{p, q},
+	}
+	k.Precomputed.Qinv = iqmp
+	return k
+}
+
 // wipeInts zeroes big integers parsed from a request and not kept.
 func wipeInts(ints ...*big.Int) {
 	for _, i := range ints {
@@ -235,18 +305,11 @@ func parseRSAKey(req []byte) (*sshagent.AddedKey, error) {
 	if err := ssh.Unmarshal(req, &k); err != nil {
 		return nil, err
 	}
-	wipeInts(k.Iqmp)
 	if err := checkRSAKeyParams(k.N, k.E, k.P, k.Q); err != nil {
-		wipeInts(k.D, k.P, k.Q)
+		wipeInts(k.D, k.P, k.Q, k.Iqmp)
 		return nil, err
 	}
-	priv := &rsa.PrivateKey{
-		PublicKey: rsa.PublicKey{E: int(k.E.Int64()), N: k.N},
-		D:         k.D,
-		Primes:    []*big.Int{k.P, k.Q},
-	}
-	priv.Precompute()
-	return withConstraints(&sshagent.AddedKey{PrivateKey: priv, Comment: k.Comments}, k.Constraints)
+	return withConstraints(&sshagent.AddedKey{PrivateKey: rsaKey(k.N, k.E, k.D, k.P, k.Q, k.Iqmp), Comment: k.Comments}, k.Constraints)
 }
 
 func parseEd25519Key(req []byte) (*sshagent.AddedKey, error) {
@@ -313,10 +376,9 @@ func parseRSACert(req []byte) (*sshagent.AddedKey, error) {
 	if err := ssh.Unmarshal(req, &k); err != nil {
 		return nil, err
 	}
-	wipeInts(k.Iqmp)
 	cert, err := parseCertificate(k.CertBytes, "RSA")
 	if err != nil {
-		wipeInts(k.D, k.P, k.Q)
+		wipeInts(k.D, k.P, k.Q, k.Iqmp)
 		return nil, err
 	}
 	var pub struct {
@@ -325,20 +387,14 @@ func parseRSACert(req []byte) (*sshagent.AddedKey, error) {
 		N    *big.Int
 	}
 	if err := ssh.Unmarshal(cert.Key.Marshal(), &pub); err != nil {
-		wipeInts(k.D, k.P, k.Q)
+		wipeInts(k.D, k.P, k.Q, k.Iqmp)
 		return nil, fmt.Errorf("agent: Unmarshal failed to parse public key: %v", err)
 	}
 	if err := checkRSAKeyParams(pub.N, pub.E, k.P, k.Q); err != nil {
-		wipeInts(k.D, k.P, k.Q)
+		wipeInts(k.D, k.P, k.Q, k.Iqmp)
 		return nil, err
 	}
-	priv := &rsa.PrivateKey{
-		PublicKey: rsa.PublicKey{E: int(pub.E.Int64()), N: pub.N},
-		D:         k.D,
-		Primes:    []*big.Int{k.Q, k.P},
-	}
-	priv.Precompute()
-	return withConstraints(&sshagent.AddedKey{PrivateKey: priv, Certificate: cert, Comment: k.Comments}, k.Constraints)
+	return withConstraints(&sshagent.AddedKey{PrivateKey: rsaKey(pub.N, pub.E, k.D, k.P, k.Q, k.Iqmp), Certificate: cert, Comment: k.Comments}, k.Constraints)
 }
 
 func parseECDSACert(req []byte) (*sshagent.AddedKey, error) {

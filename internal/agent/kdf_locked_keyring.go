@@ -182,7 +182,13 @@ func (k *KDFLockedKeyring) addInner(key sshagent.AddedKey) error {
 		return err
 	}
 	key.ConstraintExtensions = nil
-	signer, err := hw.NewSigner(key.PrivateKey)
+	pub, err := publicKeyOf(key.PrivateKey)
+	if h, ok := key.PrivateKey.(*hw.Key); ok {
+		var signer ssh.Signer
+		if signer, err = hw.NewSigner(h); err == nil {
+			pub = signer.PublicKey()
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -192,12 +198,12 @@ func (k *KDFLockedKeyring) addInner(key sshagent.AddedKey) error {
 		}
 	}
 	if key.Certificate != nil {
-		if err := CheckCertificate(key.Certificate, signer.PublicKey()); err != nil {
+		if err := CheckCertificate(key.Certificate, pub); err != nil {
 			return err
 		}
 	}
 	// Before the key is there to be used.
-	fp := KeyFingerprint(signer.PublicKey())
+	fp := KeyFingerprint(pub)
 	if confirm {
 		p := k.policies[fp]
 		p.Confirm = true
@@ -386,7 +392,11 @@ func (k *KDFLockedKeyring) unlockDeferred(i int) error {
 		k.logf("sign with %s refused: %v", p.Path, err)
 		return fmt.Errorf("%w: %s: %v", ErrKeyNeedsPassphrase, p.Name(), err)
 	}
-	if err := k.addInner(sshagent.AddedKey{PrivateKey: raw, Comment: p.Name()}); err != nil {
+	err = k.addInner(sshagent.AddedKey{PrivateKey: raw, Comment: p.Name()})
+	if copiesAddedKeys(k.inner) {
+		securemem.WipeKey(raw)
+	}
+	if err != nil {
 		return err
 	}
 	if cert, err := CertificateBeside(p.Path, p.PublicKey); err != nil {
@@ -430,6 +440,7 @@ func (k *KDFLockedKeyring) Lock(passphrase []byte) error {
 	k.salt = append([]byte(nil), salt...)
 	k.derivedKey, _ = securemem.Seal(derived) // fails only for an empty one
 	k.locked = true
+	securemem.Purge() // what signing left in freed memory
 	return nil
 }
 
@@ -611,7 +622,12 @@ func (k *KDFLockedKeyring) Extension(extensionType string, contents []byte) ([]b
 	return k.inner.Extension(extensionType, contents)
 }
 
+// CopiesAddedKeys implements [KeyCopier], as the keyring it holds keys in
+// does.
+func (k *KDFLockedKeyring) CopiesAddedKeys() bool { return copiesAddedKeys(k.inner) }
+
 var (
+	_ KeyCopier         = (*KDFLockedKeyring)(nil)
 	_ CertificateSetter = (*KDFLockedKeyring)(nil)
 	_ DestinationKeeper = (*KDFLockedKeyring)(nil)
 	_ ExpiryNotifier    = (*KDFLockedKeyring)(nil)

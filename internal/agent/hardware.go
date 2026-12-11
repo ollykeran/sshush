@@ -54,10 +54,15 @@ func newHWKeyring(inner sshagent.ExtendedAgent) *hwKeyring {
 	return &hwKeyring{ExtendedAgent: inner}
 }
 
-// newKeyring is an empty keyring.
+// newKeyring is an empty keyring, which keeps keys sealed (see
+// sealedKeyring).
 func newKeyring() *hwKeyring {
-	return newHWKeyring(sshagent.NewKeyring().(sshagent.ExtendedAgent))
+	return newHWKeyring(newSealedKeyring())
 }
+
+// CopiesAddedKeys implements [KeyCopier]: a key in hardware is kept as it
+// is, and is no secret; any other is the inner keyring's.
+func (r *hwKeyring) CopiesAddedKeys() bool { return copiesAddedKeys(r.ExtendedAgent) }
 
 func (r *hwKeyring) Add(key sshagent.AddedKey) error {
 	raw, ok := key.PrivateKey.(*hw.Key)
@@ -505,17 +510,26 @@ func (c *skConn) reply(b []byte) error {
 // not know, and requests that carry secrets (see addkey.go), which it would
 // leave copies of. b is the caller's to free.
 func (c *skConn) serveSecretly(b []byte) (reply []byte, handled bool) {
+	if reply, handled = c.extendSecretly(b); handled {
+		return reply, true
+	}
 	var err error
 	if _, ok, _ := parseSKAdd(b); ok {
 		// What a security key's key is parsed into is kept, and slices b:
 		// parsed again from a copy. It is a handle, not a private key.
-		key, _, perr := parseSKAdd(bytes.Clone(b))
-		if err = perr; err == nil {
+		var key sshagent.AddedKey
+		if key, _, err = parseSKAdd(bytes.Clone(b)); err == nil {
 			err = c.agent.Add(key)
 		}
-	} else if reply, handled = c.extendSecretly(b); handled {
-		return reply, true
-	} else if handled, err = c.addSecretly(b); !handled {
+		handled = true
+	}
+	if !handled {
+		handled, err = c.lockSecretly(b)
+	}
+	if !handled {
+		handled, err = c.addSecretly(b)
+	}
+	if !handled {
 		return nil, false
 	}
 	if err != nil {

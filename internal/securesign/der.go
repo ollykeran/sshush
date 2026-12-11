@@ -2,6 +2,7 @@ package securesign
 
 import (
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rsa"
 	"errors"
@@ -135,6 +136,9 @@ func MarshalRSA(k RSAParts) ([]byte, error) {
 	if len(k.P) == 0 || len(k.Q) == 0 || len(k.D) == 0 || len(k.Qinv) == 0 {
 		return nil, errors.New("securesign: incomplete RSA key")
 	}
+	if !checkQinv(k.P, k.Q, k.Qinv) {
+		return nil, errors.New("securesign: RSA key's CRT coefficient is wrong")
+	}
 	dp, err := dModPrimeMinusOne(k.D, k.P)
 	if err != nil {
 		return nil, err
@@ -234,6 +238,42 @@ func MarshalKey(key any) ([]byte, error) {
 	}
 }
 
+// ErrUnsupportedKey is Encode's error for a key of a kind it does not keep.
+var ErrUnsupportedKey = errors.New("securesign: unsupported private key type")
+
+// Encode writes key in the encoding [Private.Encoded] has, into secure
+// memory: an Ed25519 key's seed (ed25519's Seed copies it onto the heap), an
+// RSA or ECDSA key as PKCS#8 (see MarshalKey; an RSA key's Precomputed values
+// are worked out first if they are missing). Others are ErrUnsupportedKey.
+func Encode(key any) ([]byte, error) {
+	switch k := key.(type) {
+	case ed25519.PrivateKey:
+		return seedOf(k)
+	case *ed25519.PrivateKey:
+		if k == nil {
+			return nil, errors.New("securesign: nil Ed25519 key")
+		}
+		return seedOf(*k)
+	case *rsa.PrivateKey:
+		if k.Precomputed.Qinv == nil {
+			k.Precompute()
+		}
+		return MarshalKey(k)
+	case *ecdsa.PrivateKey:
+		return MarshalKey(k)
+	}
+	return nil, ErrUnsupportedKey
+}
+
+func seedOf(k ed25519.PrivateKey) ([]byte, error) {
+	if len(k) != ed25519.PrivateKeySize {
+		return nil, errors.New("securesign: malformed Ed25519 key")
+	}
+	seed := securemem.New(ed25519.SeedSize)
+	copy(seed, k[:ed25519.SeedSize])
+	return seed, nil
+}
+
 // fill is n, unsigned big-endian, in secure memory.
 func fill(n *big.Int) []byte {
 	b := securemem.New((n.BitLen() + 7) / 8)
@@ -241,45 +281,137 @@ func fill(n *big.Int) []byte {
 	return b
 }
 
-// dModPrimeMinusOne is d mod (p-1), in secure memory, worked out a bit at a
-// time with no branch on the numbers. p is odd, so p-1 is p with its low bit
-// clear.
+// dModPrimeMinusOne is d mod (p-1), in secure memory. p is odd, so p-1 is p
+// with its low bit clear.
 func dModPrimeMinusOne(d, p []byte) ([]byte, error) {
-	for len(p) > 0 && p[0] == 0 {
-		p = p[1:]
-	}
+	p = trim(p)
 	if len(p) == 0 || p[len(p)-1]&1 == 0 {
 		return nil, errors.New("securesign: RSA prime is not odd")
 	}
-	n := len(p) + 1 // room for r < 2m
+	m := securemem.New(len(p))
+	defer securemem.Free(m)
+	copy(m, p)
+	m[len(m)-1] &^= 1
+	return modOf(d, m), nil
+}
+
+// checkQinv is whether qinv is the inverse of q mod p, as PKCS #1 has it.
+func checkQinv(p, q, qinv []byte) bool {
+	p = trim(p)
+	if len(p) == 0 || len(trim(qinv)) > len(p) {
+		return false
+	}
+	qp := modOf(q, p)
+	defer securemem.Free(qp)
+	got := mulMod(qp, qinv, p)
+	defer securemem.Free(got)
+	var diff byte
+	for i, b := range got {
+		want := byte(0)
+		if i == len(got)-1 {
+			want = 1
+		}
+		diff |= b ^ want
+	}
+	return diff == 0
+}
+
+func trim(b []byte) []byte {
+	for len(b) > 0 && b[0] == 0 {
+		b = b[1:]
+	}
+	return b
+}
+
+// The arithmetic below works on unsigned big-endian numbers in secure
+// memory, a bit at a time, with no branch on the numbers: slow, but for a
+// key being added, once.
+
+// work is m with a zero byte in front, and room for numbers below 2m, which
+// fit in as many bytes.
+type work struct {
+	m, r, t []byte
+}
+
+func newWork(m []byte) (w work, free func()) {
+	n := len(m) + 1
 	buf := securemem.New(3 * n)
-	defer securemem.Free(buf)
-	m, r, t := buf[:n], buf[n:2*n], buf[2*n:]
-	copy(m[1:], p)
-	m[n-1] &^= 1
-	for _, by := range d {
+	w = work{m: buf[:n], r: buf[n : 2*n], t: buf[2*n:]}
+	copy(w.m[1:], m)
+	return w, func() { securemem.Free(buf) }
+}
+
+// reduce has r, below 2m, be r mod m.
+func (w work) reduce() {
+	var borrow int
+	for i := len(w.r) - 1; i >= 0; i-- {
+		v := int(w.r[i]) - int(w.m[i]) - borrow
+		w.t[i] = byte(v)
+		borrow = (v >> 8) & 1
+	}
+	mask := byte(borrow) - 1 // 0xff to keep t
+	for i := range w.r {
+		w.r[i] = w.r[i]&^mask | w.t[i]&mask
+	}
+}
+
+// double has r, below m, be 2r+bit mod m.
+func (w work) double(bit byte) {
+	for i := len(w.r) - 1; i >= 0; i-- {
+		v := w.r[i]
+		w.r[i] = v<<1 | bit
+		bit = v >> 7
+	}
+	w.reduce()
+}
+
+// add has r, below m, be r+a mod m, for a below m.
+func (w work) add(a []byte) {
+	var carry uint16
+	for i, j := len(w.r)-1, len(a)-1; i >= 0; i, j = i-1, j-1 {
+		v := uint16(w.r[i]) + carry
+		if j >= 0 {
+			v += uint16(a[j])
+		}
+		w.r[i], carry = byte(v), v>>8
+	}
+	w.reduce()
+}
+
+// result is r, as long as m, in secure memory.
+func (w work) result() []byte {
+	out := securemem.New(len(w.r) - 1)
+	copy(out, w.r[1:])
+	return out
+}
+
+// modOf is x mod m, for m above zero.
+func modOf(x, m []byte) []byte {
+	w, free := newWork(m)
+	defer free()
+	for _, by := range x {
 		for bit := 7; bit >= 0; bit-- {
-			// r = r<<1 | bit
-			carry := (by >> bit) & 1
-			for i := n - 1; i >= 0; i-- {
-				v := r[i]
-				r[i] = v<<1 | carry
-				carry = v >> 7
-			}
-			// t = r - m; keep t unless that borrowed
-			var borrow int
-			for i := n - 1; i >= 0; i-- {
-				v := int(r[i]) - int(m[i]) - borrow
-				t[i] = byte(v)
-				borrow = (v >> 8) & 1
-			}
-			mask := byte(borrow) - 1 // 0xff to keep t
-			for i := range r {
-				r[i] = r[i]&^mask | t[i]&mask
-			}
+			w.double((by >> bit) & 1)
 		}
 	}
-	out := securemem.New(n - 1)
-	copy(out, r[1:])
-	return out, nil
+	return w.result()
+}
+
+// mulMod is a*b mod m, for a below m.
+func mulMod(a, b, m []byte) []byte {
+	w, free := newWork(m)
+	defer free()
+	masked := securemem.New(len(a))
+	defer securemem.Free(masked)
+	for _, by := range b {
+		for bit := 7; bit >= 0; bit-- {
+			w.double(0)
+			mask := -((by >> bit) & 1) // 0xff to add a
+			for i := range a {
+				masked[i] = a[i] & mask
+			}
+			w.add(masked)
+		}
+	}
+	return w.result()
 }

@@ -1,12 +1,9 @@
 package vault
 
 import (
-	"crypto/ecdsa"
 	"crypto/ed25519"
-	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
-	"errors"
 	"fmt"
 
 	"github.com/ollykeran/sshush/internal/agent"
@@ -28,33 +25,13 @@ func marshalPrivateKey(key interface{}) ([]byte, error) {
 			return nil, fmt.Errorf("vault: %w", err)
 		}
 		return pem.EncodeToMemory(block), nil
-	case ed25519.PrivateKey:
-		return seedOf(k)
-	case *ed25519.PrivateKey:
-		if k != nil {
-			return seedOf(*k)
-		}
-		return nil, errors.New("vault: nil ed25519 private key")
-	case *rsa.PrivateKey:
-		if k.Precomputed.Qinv == nil {
-			k.Precompute()
-		}
-		return securesign.MarshalKey(k)
-	case *ecdsa.PrivateKey:
-		return securesign.MarshalKey(k)
 	default:
-		return nil, fmt.Errorf("vault: unsupported private key type %T", key)
+		b, err := securesign.Encode(key)
+		if err != nil {
+			return nil, fmt.Errorf("vault: %w", err)
+		}
+		return b, nil
 	}
-}
-
-// seedOf is k's seed, in secure memory (ed25519's Seed copies it onto the heap).
-func seedOf(k ed25519.PrivateKey) ([]byte, error) {
-	if len(k) != ed25519.PrivateKeySize {
-		return nil, errors.New("vault: malformed ed25519 private key")
-	}
-	seed := securemem.New(ed25519.SeedSize)
-	copy(seed, k[:ed25519.SeedSize])
-	return seed, nil
 }
 
 // newKey is a private key being added: its public key, and its private key
