@@ -9,10 +9,11 @@ import (
 	"strings"
 	"sync"
 
-	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/ollykeran/sshush/internal/keys"
+	"github.com/ollykeran/sshush/internal/secretinput"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/style"
 	"github.com/ollykeran/sshush/internal/utils"
 	"golang.org/x/term"
@@ -23,12 +24,10 @@ var errPassphraseCancelled = errors.New("cli: passphrase input cancelled")
 // ErrPassphrasesDoNotMatch is returned when confirmation does not match the first entry.
 var ErrPassphrasesDoNotMatch = errors.New("cli: passphrases do not match")
 
-// ClearBytes overwrites b with zeros. Use after handling sensitive passphrase material.
-func ClearBytes(b []byte) {
-	for i := range b {
-		b[i] = 0
-	}
-}
+// ClearBytes overwrites b with zeros, and gives it back if it is from
+// securemem.New, as the passphrases read here are. Use after handling
+// sensitive passphrase material.
+func ClearBytes(b []byte) { securemem.Free(b) }
 
 // ReadPassphraseWithConfirm prompts twice (with two blank lines between, matching vault init UX)
 // and returns the passphrase if both entries match. The confirmation buffer is cleared before return.
@@ -45,7 +44,7 @@ func ReadPassphraseWithConfirm(firstPrompt, confirmPrompt string) ([]byte, error
 		ClearBytes(passphrase)
 		return nil, err
 	}
-	if string(passphrase) != string(confirm) {
+	if string(passphrase) != string(confirm) { // compared, not copied
 		ClearBytes(passphrase)
 		ClearBytes(confirm)
 		return nil, ErrPassphrasesDoNotMatch
@@ -62,8 +61,8 @@ var stdinLineReader struct {
 }
 
 // readPassphrase reads a line from stdin. If stdin is a TTY, runs a Bubble Tea
-// prompt with theme-styled box and password input. The returned slice must be
-// cleared by the caller (e.g. ClearBytes).
+// prompt with theme-styled box and password input. The returned slice is in
+// secure memory and must be cleared by the caller (ClearBytes).
 func readPassphrase(prompt string) ([]byte, error) {
 	fd := int(os.Stdin.Fd())
 	if term.IsTerminal(fd) {
@@ -73,18 +72,48 @@ func readPassphrase(prompt string) ([]byte, error) {
 	// Use a single shared reader so multiple prompts consume one line each.
 	stdinLineReader.Do(func() { stdinLineReader.r = bufio.NewReader(os.Stdin) })
 	fmt.Fprint(os.Stderr, prompt)
-	line, err := stdinLineReader.r.ReadString('\n')
+	line, err := readSecretLine(stdinLineReader.r)
 	if err != nil {
 		return nil, fmt.Errorf("cli: read passphrase from stdin: %w", err)
 	}
 	// A line piped from PowerShell ends in CRLF; the CR is not part of the passphrase.
-	return []byte(strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")), nil
+	n := len(line) - 1 // the \n
+	if n > 0 && line[n-1] == '\r' {
+		n--
+	}
+	clear(line[n:])
+	return line[:n], nil
+}
+
+// readSecretLine reads up to and including a newline into secure memory. It
+// reads with ReadSlice, which hands back r's own buffer, so the line is copied
+// out of it once and r's copy cleared, leaving none on the heap. Like
+// ReadString, a line with no newline before the end is an error.
+func readSecretLine(r *bufio.Reader) ([]byte, error) {
+	var line []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		longer := securemem.New(len(line) + len(chunk))
+		copy(longer, line)
+		copy(longer[len(line):], chunk)
+		securemem.Free(line)
+		clear(chunk)
+		line = longer
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if err != nil {
+			securemem.Free(line)
+			return nil, err
+		}
+		return line, nil
+	}
 }
 
 // passphraseModel is a Bubble Tea model for a single passphrase prompt with styled box.
 type passphraseModel struct {
 	prompt        string
-	input         textinput.Model
+	input         secretinput.Model
 	boxStyle      lipgloss.Style
 	done          bool
 	cancelled     bool
@@ -93,20 +122,14 @@ type passphraseModel struct {
 
 func readPassphraseStyled(prompt string) ([]byte, error) {
 	boxStyle, focusStyle, blurredStyle := style.StylesForInput()
-	in := textinput.New()
+	in := secretinput.New()
 	in.Placeholder = "••••••••"
-	in.EchoMode = textinput.EchoPassword
-	in.EchoCharacter = '•'
-	in.SetWidth(40)
-	st := in.Styles()
-	st.Cursor.Color = style.InputCursorColor()
-	st.Focused.Prompt = focusStyle
-	st.Focused.Text = focusStyle
-	st.Focused.Placeholder = focusStyle
-	st.Blurred.Prompt = blurredStyle
-	st.Blurred.Text = blurredStyle
-	st.Blurred.Placeholder = blurredStyle
-	in.SetStyles(st)
+	in.Width = 40
+	in.Styles = secretinput.Styles{
+		Focused: secretinput.StyleState{Prompt: focusStyle, Text: focusStyle, Placeholder: focusStyle},
+		Blurred: secretinput.StyleState{Prompt: blurredStyle, Text: blurredStyle, Placeholder: blurredStyle},
+		Cursor:  lipgloss.NewStyle().Background(style.InputCursorColor()),
+	}
 	m := passphraseModel{
 		prompt:   prompt,
 		input:    in,
@@ -125,13 +148,14 @@ func readPassphraseStyled(prompt string) ([]byte, error) {
 		return nil, fmt.Errorf("cli: passphrase prompt failed")
 	}
 	if pm.cancelled {
+		pm.input.Reset()
 		return nil, errPassphraseCancelled
 	}
-	return []byte(pm.input.Value()), nil
+	return pm.input.Take(), nil
 }
 
 func (m *passphraseModel) Init() tea.Cmd {
-	return tea.Batch(m.input.Focus(), textinput.Blink)
+	return m.input.Focus()
 }
 
 func (m *passphraseModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

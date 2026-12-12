@@ -129,6 +129,7 @@ func Checks(o Options) []Check {
 		{ID: "agent.running", Title: "Agent", Run: e.agentRunning},
 		{ID: "agent.version", Title: "Agent version", Run: e.agentVersion},
 		{ID: "agent.keys", Title: "Loaded keys", Run: e.agentKeys},
+		{ID: "agent.memory", Title: "Memory protection", Run: e.agentMemory},
 		{ID: "agent.sign", Title: "Signing", Run: e.agentSign, Asked: true},
 		{ID: "agent.login", Title: "SSH login", Run: e.agentLogin, Asked: true, Timeout: loginTimeout},
 		{ID: "win.sshagent-service", Title: "Windows ssh-agent service", Run: e.service},

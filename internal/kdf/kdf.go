@@ -5,7 +5,8 @@ import (
 	"crypto/subtle"
 	"fmt"
 
-	"golang.org/x/crypto/argon2"
+	"github.com/ollykeran/sshush/internal/kdf/argon2"
+	"github.com/ollykeran/sshush/internal/securemem"
 )
 
 const (
@@ -20,8 +21,14 @@ var (
 )
 
 // DeriveKey derives a 32-byte key from passphrase and salt using Argon2id.
+// The key is in memory from securemem, for the caller to securemem.Free; the
+// derivation's own memory and the stack it used are zeroed.
 func DeriveKey(passphrase, salt []byte) []byte {
-	return argon2.IDKey(passphrase, salt, argon2Time, argon2Memory, argon2Threads, KeyLen)
+	var key []byte
+	securemem.Do(func() {
+		key = argon2.IDKey(passphrase, salt, argon2Time, argon2Memory, argon2Threads, KeyLen)
+	})
+	return key
 }
 
 // SetInsecureFastParamsForTesting weakens the Argon2id cost parameters to

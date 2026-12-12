@@ -314,7 +314,7 @@ func TestVaultInitSuccessGeneratesRecovery(t *testing.T) {
 	if result.err != nil {
 		t.Fatalf("unexpected init error: %v", result.err)
 	}
-	if result.mnemonic == "" {
+	if len(result.mnemonic) == 0 {
 		t.Fatal("expected a recovery mnemonic when withRecovery=true")
 	}
 	if result.recoveryFile == "" {
@@ -412,7 +412,7 @@ func TestVaultUnlockRecoveryFailsWithoutRecoveryEnabled(t *testing.T) {
 	socketPath, _ := startTestVaultAgentTUI(t, []byte("no-recovery-pass"))
 	lockTestAgent(t, socketPath)
 
-	msg := unlockVaultRecoveryCmd(socketPath, "abandon abandon abandon")().(vaultOpResultMsg)
+	msg := unlockVaultRecoveryCmd(socketPath, []byte("abandon abandon abandon"))().(vaultOpResultMsg)
 	if msg.err == nil {
 		t.Fatal("expected recovery unlock to fail when the vault has no recovery metadata")
 	}
@@ -808,7 +808,7 @@ func TestVaultInitWithoutRecoveryLeavesNoPhrase(t *testing.T) {
 	if msg.err != nil {
 		t.Fatalf("init: %v", msg.err)
 	}
-	if msg.mnemonic != "" || msg.recoveryFile != "" {
+	if len(msg.mnemonic) != 0 || msg.recoveryFile != "" {
 		t.Fatalf("want no recovery phrase, got mnemonic %q file %q", msg.mnemonic, msg.recoveryFile)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "recovery.txt")); !os.IsNotExist(err) {

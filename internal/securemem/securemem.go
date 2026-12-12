@@ -4,7 +4,10 @@
 //
 // It covers the bytes that are put in it and no more: what the crypto packages
 // derive from them, such as an expanded AES key or a parsed private key, is on
-// the heap like anything else.
+// the heap like anything else. For those: [Do] runs the work so what it leaves
+// on the stack (and, with the Go runtime's help, the heap) is erased, [Wipe]
+// and [WipeKey] clear what it made, and [Sealed] keeps a secret unreadable
+// between uses.
 package securemem
 
 import (
@@ -26,6 +29,7 @@ func New(n int) []byte {
 	}
 	block, err := alloc(n)
 	if err != nil || len(block) < n {
+		noteAlloc(BackendHeap, false)
 		return make([]byte, n)
 	}
 	mu.Lock()
@@ -34,12 +38,27 @@ func New(n int) []byte {
 	return block[:n:n]
 }
 
-// Move returns a copy of b from [New], and zeroes b.
+// Move returns b in memory from [New]: b itself if it is already there,
+// otherwise a copy, and b is zeroed.
 func Move(b []byte) []byte {
+	if owned(b) {
+		return b
+	}
 	out := New(len(b))
 	copy(out, b)
 	clear(b)
 	return out
+}
+
+// owned is whether b starts a block from New.
+func owned(b []byte) bool {
+	if len(b) == 0 {
+		return false
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	_, ok := blocks[unsafe.SliceData(b)]
+	return ok
 }
 
 // Free zeroes b, and gives its memory back if it came from [New]. Nothing may

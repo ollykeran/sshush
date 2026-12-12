@@ -65,7 +65,7 @@ type fixture struct {
 	store      *vault.VaultStore
 	va         *vault.VaultAgent
 	pass       []byte
-	mnemonic   string // empty unless the vault was built with recovery
+	mnemonic   []byte // nil unless the vault was built with recovery
 	ask        *countingAsk
 }
 

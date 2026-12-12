@@ -15,6 +15,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/openssh"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/transport"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
@@ -53,10 +54,15 @@ func newHWKeyring(inner sshagent.ExtendedAgent) *hwKeyring {
 	return &hwKeyring{ExtendedAgent: inner}
 }
 
-// newKeyring is an empty keyring.
+// newKeyring is an empty keyring, which keeps keys sealed (see
+// sealedKeyring).
 func newKeyring() *hwKeyring {
-	return newHWKeyring(sshagent.NewKeyring().(sshagent.ExtendedAgent))
+	return newHWKeyring(newSealedKeyring())
 }
+
+// CopiesAddedKeys implements [KeyCopier]: a key in hardware is kept as it
+// is, and is no secret; any other is the inner keyring's.
+func (r *hwKeyring) CopiesAddedKeys() bool { return copiesAddedKeys(r.ExtendedAgent) }
 
 func (r *hwKeyring) Add(key sshagent.AddedKey) error {
 	raw, ok := key.PrivateKey.(*hw.Key)
@@ -467,29 +473,69 @@ func (c *skConn) Read(p []byte) (int, error) {
 			c.buf = head // for ServeAgent to refuse
 			break
 		}
-		body := make([]byte, n)
+		// In secure memory: it may be a key being added (see addSecretly).
+		body := securemem.New(int(n))
 		if _, err := io.ReadFull(c.Conn, body); err != nil {
+			securemem.Free(body)
 			return 0, err
 		}
-		key, ok, err := parseSKAdd(body)
-		if !ok {
+		reply, handled := c.serveSecretly(body)
+		if !handled {
 			c.buf = append(head, body...)
+			securemem.Free(body)
 			break
 		}
-		if err == nil {
-			err = c.agent.Add(key)
-		}
-		reply := byte(msgSuccess)
+		err := c.reply(reply)
+		securemem.Free(body) // after the reply, which may be part of it
 		if err != nil {
-			reply = msgFailure
-		}
-		if _, err := c.Conn.Write([]byte{0, 0, 0, 1, reply}); err != nil {
 			return 0, err
 		}
 	}
 	n := copy(p, c.buf)
 	c.buf = c.buf[n:]
 	return n, nil
+}
+
+// reply writes a reply to a request.
+func (c *skConn) reply(b []byte) error {
+	if _, err := c.Conn.Write(binary.BigEndian.AppendUint32(nil, uint32(len(b)))); err != nil {
+		return err
+	}
+	_, err := c.Conn.Write(b)
+	return err
+}
+
+// serveSecretly answers request b itself if it is one ServeAgent is not to
+// see, and reports whether it did: adding a security key's key, which it does
+// not know, and requests that carry secrets (see addkey.go), which it would
+// leave copies of. b is the caller's to free.
+func (c *skConn) serveSecretly(b []byte) (reply []byte, handled bool) {
+	if reply, handled = c.extendSecretly(b); handled {
+		return reply, true
+	}
+	var err error
+	if _, ok, _ := parseSKAdd(b); ok {
+		// What a security key's key is parsed into is kept, and slices b:
+		// parsed again from a copy. It is a handle, not a private key.
+		var key sshagent.AddedKey
+		if key, _, err = parseSKAdd(bytes.Clone(b)); err == nil {
+			err = c.agent.Add(key)
+		}
+		handled = true
+	}
+	if !handled {
+		handled, err = c.lockSecretly(b)
+	}
+	if !handled {
+		handled, err = c.addSecretly(b)
+	}
+	if !handled {
+		return nil, false
+	}
+	if err != nil {
+		return []byte{msgFailure}, true
+	}
+	return []byte{msgSuccess}, true
 }
 
 // maxServedMessage is the longest request [sshagent.ServeAgent] takes.
@@ -529,34 +575,8 @@ func parseSKAdd(b []byte) (key sshagent.AddedKey, ok bool, err error) {
 		return key, true, err
 	}
 	key.PrivateKey, key.Comment = hw.FromSK(sk), c.Comment
-	rest = c.Rest
-	for len(rest) > 0 {
-		switch rest[0] {
-		case constrainLifetime:
-			if len(rest) < 5 {
-				return key, true, ErrBadRequest
-			}
-			key.LifetimeSecs, rest = binary.BigEndian.Uint32(rest[1:]), rest[5:]
-		case constrainConfirm:
-			key.ConfirmBeforeUse, rest = true, rest[1:]
-		case constrainExtension, 3:
-			var e struct {
-				Name    string
-				Details []byte
-				Rest    []byte `ssh:"rest"`
-			}
-			if ssh.Unmarshal(rest[1:], &e) != nil {
-				return key, true, ErrBadRequest
-			}
-			// Which library to use the security key with is not for the one
-			// who adds it to say: it is always Windows'.
-			if e.Name != constraintSKProvider {
-				key.ConstraintExtensions = append(key.ConstraintExtensions, sshagent.ConstraintExtension{ExtensionName: e.Name, ExtensionDetails: e.Details})
-			}
-			rest = e.Rest
-		default:
-			return key, true, ErrBadRequest
-		}
+	if err := parseConstraints(&key, c.Rest, true); err != nil {
+		return key, true, err
 	}
 	return key, true, nil
 }

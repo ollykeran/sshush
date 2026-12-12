@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/table"
-	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -18,6 +17,8 @@ import (
 	"github.com/ollykeran/sshush/internal/config"
 	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/runtime"
+	"github.com/ollykeran/sshush/internal/secretinput"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/sshushd"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
@@ -152,7 +153,7 @@ type AgentScreen struct {
 
 	fileSelector *FileSelector
 
-	passInput  textinput.Model
+	passInput  secretinput.Model
 	showPass   bool
 	passAction string                // "lock" or "unlock", or "key" for a key file's passphrase
 	passKey    keyNeedsPassphraseMsg // the key file, when passAction is "key"
@@ -176,10 +177,9 @@ type AgentScreen struct {
 func NewAgentScreen(sk *Skeleton, configPath, socketPath string) *AgentScreen {
 	prefix := zone.NewPrefix()
 
-	pi := textinput.New()
+	pi := secretinput.New()
 	pi.Placeholder = "passphrase"
-	pi.EchoMode = textinput.EchoPassword
-	pi.EchoCharacter = '*'
+	pi.EchoChar = '*'
 
 	btns := NewButtonRow("[s]tart", "[x]stop", "[r]eload", "[L]ock", "[u]nlock")
 	btns.Focused = true
@@ -588,15 +588,14 @@ func (s *AgentScreen) handlePassInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 		s.focus = agentFocusTable
 		return s, nil
 	case "enter":
-		passphrase := s.passInput.Value()
+		passphrase := s.passInput.Take()
 		if s.passAction == "key" {
 			s.showPass = false
 			s.passInput.Blur()
-			s.passInput.SetValue("")
 			s.focus = agentFocusTable
 			s.status = "decrypting " + s.passKey.name + "..."
 			s.statusErr = false
-			return s, addKeyWithPassphraseCmd(s.socketPath, s.passKey, []byte(passphrase))
+			return s, addKeyWithPassphraseCmd(s.socketPath, s.passKey, passphrase)
 		}
 		if s.passAction == "lock" {
 			return s, lockAgentCmd(s.socketPath, passphrase)
@@ -669,7 +668,7 @@ func (s *AgentScreen) pressButton(btn int) (tea.Model, tea.Cmd) {
 func (s *AgentScreen) startPassphrase(action string) tea.Cmd {
 	s.showPass = true
 	s.passAction = action
-	s.passInput.SetValue("")
+	s.passInput.Reset()
 	switch action {
 	case "lock":
 		s.passInput.Placeholder = "lock passphrase"
@@ -1276,14 +1275,15 @@ func addKeyToAgentCmd(socketPath, path string) tea.Cmd {
 	}
 }
 
-func lockAgentCmd(socketPath, passphrase string) tea.Cmd {
+func lockAgentCmd(socketPath string, passphrase []byte) tea.Cmd {
 	return func() tea.Msg {
+		defer securemem.Free(passphrase)
 		session, err := agent.Open(socketPath)
 		if err != nil {
 			return agentLockResultMsg{err: err}
 		}
 		defer session.Close()
-		return agentLockResultMsg{err: session.Lock([]byte(passphrase))}
+		return agentLockResultMsg{err: session.Lock(passphrase)}
 	}
 }
 
@@ -1300,14 +1300,15 @@ func lockVaultCmd(socketPath string) tea.Cmd {
 	}
 }
 
-func unlockAgentCmd(socketPath, passphrase string) tea.Cmd {
+func unlockAgentCmd(socketPath string, passphrase []byte) tea.Cmd {
 	return func() tea.Msg {
+		defer securemem.Free(passphrase)
 		session, err := agent.Open(socketPath)
 		if err != nil {
 			return agentUnlockResultMsg{err: err}
 		}
 		defer session.Close()
-		return agentUnlockResultMsg{err: session.Unlock([]byte(passphrase))}
+		return agentUnlockResultMsg{err: session.Unlock(passphrase)}
 	}
 }
 

@@ -65,7 +65,7 @@ func TestUnlockRecovery_noRecoveryEnabled(t *testing.T) {
 	f := startVaultAgent(t, false)
 	f.lock(t)
 
-	err := UnlockRecovery(f.silentEnv(), "word word word")
+	err := UnlockRecovery(f.silentEnv(), []byte("word word word"))
 	if got := CodeOf(err); got != CodeNoRecovery {
 		t.Fatalf("code: want %v, got %v (err %v)", CodeNoRecovery, got, err)
 	}
@@ -75,7 +75,7 @@ func TestUnlockRecovery_wrongPhrase(t *testing.T) {
 	f := startVaultAgent(t, true)
 	f.lock(t)
 
-	err := UnlockRecovery(f.silentEnv(), "abandon abandon abandon")
+	err := UnlockRecovery(f.silentEnv(), []byte("abandon abandon abandon"))
 	if got := CodeOf(err); got != CodeWrongPassphrase {
 		t.Fatalf("code: want %v, got %v (err %v)", CodeWrongPassphrase, got, err)
 	}

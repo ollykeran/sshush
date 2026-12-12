@@ -232,12 +232,18 @@ func TestFollow(t *testing.T) {
 		})
 	}()
 	next := func() agent.Event {
-		select {
-		case e := <-got:
-			return e
-		case <-time.After(5 * time.Second):
-			t.Fatal("no event")
-			return agent.Event{}
+		for {
+			select {
+			case e := <-got:
+				// Lock goes over a connection of its own, whose end is recorded
+				// (at debug) whenever the agent comes to see it.
+				if e.Op != agent.EventClose {
+					return e
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("no event")
+				return agent.Event{}
+			}
 		}
 	}
 	if e := next(); e.Op != agent.EventLock {

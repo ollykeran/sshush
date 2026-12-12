@@ -2,7 +2,6 @@ package tray
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/vaultops"
@@ -44,12 +43,11 @@ func askCredential(owner uintptr, title, errText string) (vault.Credential, erro
 	if err != nil {
 		return vault.Credential{}, err
 	}
-	phrase := strings.Join(strings.Fields(strings.ToLower(string(b))), " ")
-	clear(b)
 	if button != idOK {
+		clear(b)
 		return vault.Credential{}, errCancelled
 	}
-	return vault.Credential{Mnemonic: phrase}, nil
+	return vault.Credential{Mnemonic: b}, nil // the vault collapses its whitespace and case
 }
 
 // withCredential asks for a credential and runs change with it, asking again
@@ -63,6 +61,7 @@ func withCredential(owner uintptr, title string, change func(vault.Credential) e
 		}
 		err = change(cred)
 		clear(cred.Passphrase)
+		clear(cred.Mnemonic)
 		switch vaultops.CodeOf(err) {
 		case vaultops.CodeWrongPassphrase:
 			errText = "That does not unlock this vault. Try again."

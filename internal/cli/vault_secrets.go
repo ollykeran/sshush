@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/ollykeran/sshush/internal/style"
 	"github.com/ollykeran/sshush/internal/utils"
@@ -61,11 +60,11 @@ func readCredential(useRecovery bool) (vault.Credential, error) {
 		return vault.Credential{Passphrase: pass}, nil
 	}
 	fmt.Fprint(os.Stderr, "Recovery phrase (24 words): ")
-	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	line, err := readSecretLine(bufio.NewReader(os.Stdin))
 	if err != nil {
 		return vault.Credential{}, style.NewOutput().Error("read recovery phrase: " + err.Error()).AsError()
 	}
-	return vault.Credential{Mnemonic: strings.TrimSpace(line)}, nil
+	return vault.Credential{Mnemonic: line}, nil // its whitespace is the vault's to collapse
 }
 
 func runVaultPasswd(cmd *cobra.Command, _ []string) error {
@@ -80,6 +79,7 @@ func runVaultPasswd(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	defer ClearBytes(cred.Passphrase)
+	defer ClearBytes(cred.Mnemonic)
 	newPass, err := ReadPassphraseWithConfirm("New passphrase: ", "Confirm new passphrase: ")
 	if err != nil {
 		if errors.Is(err, ErrPassphrasesDoNotMatch) {
@@ -96,7 +96,7 @@ func runVaultPasswd(cmd *cobra.Command, _ []string) error {
 	if res.HelloOff != "" {
 		defer style.NewOutput().Info("Quick unlock (" + res.HelloOff.String() + ") is off now, as it was of the old passphrase. Turn it on again with 'sshush vault hello enable'.").PrintErr()
 	}
-	if res.Mnemonic == "" {
+	if len(res.Mnemonic) == 0 {
 		out := style.NewOutput().Success("Passphrase changed. The vault has no recovery phrase.")
 		if res.RecoveryFile != "" {
 			out.Info("Removed " + utils.DisplayPath(res.RecoveryFile) + ": its phrase no longer opens the vault.")
@@ -120,6 +120,7 @@ func runVaultRecoveryRegenerate(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	defer ClearBytes(cred.Passphrase)
+	defer ClearBytes(cred.Mnemonic)
 	res, err := vaultops.RegenerateRecovery(e, cred)
 	if err != nil {
 		return vaultError(err)

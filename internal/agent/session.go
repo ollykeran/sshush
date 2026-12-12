@@ -31,6 +31,7 @@ type Session struct {
 	conn       net.Conn
 	client     sshagent.ExtendedAgent
 	socketPath string
+	redial     func() (net.Conn, error) // in place of dialling socketPath again, for tests
 	closed     atomic.Bool
 }
 
@@ -72,10 +73,14 @@ func (s *Session) SocketPath() string { return s.socketPath }
 // List returns the keys the agent currently holds.
 func (s *Session) List() ([]*sshagent.Key, error) { return s.client.List() }
 
-// Add adds a private key to the agent.
+// Add adds a private key to the agent. A software key is sent from secure
+// memory (see sendsecret.go).
 func (s *Session) Add(key sshagent.AddedKey) error {
 	if k, ok := key.PrivateKey.(*hw.Key); ok {
 		return s.addHardware(key, k)
+	}
+	if handled, err := s.addSecret(key); handled {
+		return err
 	}
 	return s.client.Add(key)
 }
@@ -91,7 +96,7 @@ func (s *Session) Lock(passphrase []byte) error {
 	if _, err := s.Op(OpLock, passphrase); !errors.Is(err, ErrOpUnsupported) {
 		return err
 	}
-	return s.client.Lock(passphrase)
+	return s.lockSecret(msgLock, passphrase)
 }
 
 // Unlock unlocks the agent with passphrase, reporting [ErrNotLocked] when it
@@ -101,7 +106,7 @@ func (s *Session) Unlock(passphrase []byte) error {
 	if _, err := s.Op(OpUnlock, passphrase); !errors.Is(err, ErrOpUnsupported) {
 		return err
 	}
-	return s.client.Unlock(passphrase)
+	return s.lockSecret(msgUnlock, passphrase)
 }
 
 // Sign signs data with the private key the agent holds for key.

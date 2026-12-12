@@ -173,12 +173,11 @@ func BenchmarkSignChain_Raw(b *testing.B) {
 	}
 	fp := fingerprint(sshPub.PublicKey())
 	encrypted, _, _ := store.GetIdentity(fp)
-	masterKey := va.masterKey
 	data := []byte("benchmark data to sign for SSH agent performance test")
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		plain, _ := decryptBlob(masterKey, encrypted)
+		plain, _ := va.decrypt(encrypted)
 		priv, _ := unmarshalPrivateKey(plain, "ssh-ed25519")
 		signer, _ := ssh.NewSignerFromKey(priv)
 		_, _ = signer.Sign(nil, data)
@@ -353,7 +352,7 @@ func TestVaultAgent_Recovery(t *testing.T) {
 	va := NewVaultAgent(store)
 	// A phrase that does not unwrap the master key is a wrong phrase, and says
 	// so; it used to come back as an unexplained internal failure.
-	if err := va.UnlockWithRecovery("abandon abandon abandon"); err != errWrongPassphrase {
+	if err := va.UnlockWithRecovery([]byte("abandon abandon abandon")); err != errWrongPassphrase {
 		t.Errorf("UnlockWithRecovery with a wrong phrase: want errWrongPassphrase, got %v", err)
 	}
 	if err := va.UnlockWithRecovery(mnemonic); err != nil {

@@ -7,7 +7,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/quickunlock"
-	"github.com/ollykeran/sshush/internal/secfile"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/vault"
 )
 
@@ -18,10 +18,11 @@ import (
 // made to the file; with no agent the file is changed directly.
 
 // SecretResult reports a change of the vault's secrets. Mnemonic is the new
-// recovery phrase, or "" when the vault no longer has one: show it once, and
-// neither log nor store it.
+// recovery phrase, or nil when the vault no longer has one, in memory from
+// securemem.New: show it once, neither log nor store it, and securemem.Free
+// it.
 type SecretResult struct {
-	Mnemonic string
+	Mnemonic []byte
 	// RecoveryFile is recovery.txt beside the vault, rewritten with the new
 	// phrase, or removed when there is none; "" when there is no such file
 	// on this machine to keep current.
@@ -65,6 +66,7 @@ func ChangePassphrase(env Env, cred vault.Credential, newPass []byte, recovery b
 			return err
 		})
 	if err != nil {
+		securemem.Free(res.Mnemonic)
 		return SecretResult{}, err
 	}
 	res.RecoveryFile = keepRecoveryFile(env, res.Mnemonic)
@@ -83,6 +85,7 @@ func RegenerateRecovery(env Env, cred vault.Credential) (SecretResult, error) {
 		func(s *agent.Session) error { return vault.SetRecoveryOp(s, cred, m) },
 		func(store *vault.VaultStore) error { return vault.SetRecovery(store, cred, m) })
 	if err != nil {
+		securemem.Free(m)
 		return SecretResult{}, err
 	}
 	return SecretResult{Mnemonic: m, RecoveryFile: keepRecoveryFile(env, m)}, nil
@@ -134,7 +137,7 @@ func secretError(c *conn, err error, cred vault.Credential) error {
 		return nil
 	}
 	what := "passphrase"
-	if cred.Mnemonic != "" {
+	if len(cred.Mnemonic) != 0 {
 		what = "recovery phrase"
 	}
 	switch {
@@ -152,7 +155,7 @@ func secretError(c *conn, err error, cred vault.Credential) error {
 // the new phrase, or no file when there is no phrase. It only touches a file
 // that is already there, beside a vault file on this machine, and returns its
 // path, or "".
-func keepRecoveryFile(env Env, mnemonic string) string {
+func keepRecoveryFile(env Env, mnemonic []byte) string {
 	vaultFile := env.agentVaultFile()
 	if vaultFile == "" {
 		vaultFile = env.vaultFile()
@@ -164,13 +167,13 @@ func keepRecoveryFile(env Env, mnemonic string) string {
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
-	if mnemonic == "" {
+	if len(mnemonic) == 0 {
 		if os.Remove(path) != nil {
 			return ""
 		}
 		return path
 	}
-	if secfile.WriteFile(path, []byte(mnemonic+"\n")) != nil {
+	if writeRecoveryFile(path, mnemonic) != nil {
 		return ""
 	}
 	return path

@@ -32,7 +32,7 @@ This page matches the implementation in `internal/vault/` (the store and the age
 - **At-rest secrecy**: Without the passphrase (or recovery phrase, if enabled), disk theft or backup leakage does not expose private keys; only ciphertext, salts, and public data are present.
 - **Strong KDF**: Argon2id is a modern memory-hard password hash, intended to resist GPU and ASIC guessing compared to fast hashes.
 - **Authenticated encryption**: GCM provides confidentiality and integrity for each blob; tampering should fail at decrypt.
-- **Memory**: The master key, and an identity's bytes while they are decrypted for a signature, are in memory off Go's heap that is locked against being paged out (`internal/securemem`). Signing itself makes copies on the heap, which are not.
+- **Memory**: The master key is kept sealed while unlocked, and keys are decrypted only for the moment of a signature, in memory that is locked and wiped. See [What a memory dump can reveal](#what-a-memory-dump-can-reveal).
 - **Lock**: `Lock` zeroes the master key in process memory and frees it; until unlock, operations that need decryption fail.
 
 **Limits (honest caveats)**:
@@ -41,6 +41,42 @@ This page matches the implementation in `internal/vault/` (the store and the age
 - Passphrase **strength** is your responsibility. Policy enforces structural rules for new vaults but is not an entropy meter; a short or guessable passphrase weakens offline attacks against the vault file.
 - Recovery phrase storage is as sensitive as the passphrase; anyone with the phrase and the vault file can derive the recovery key and unwrap the master key.
 - The vault file and `recovery.txt` must be protected by filesystem permissions and backups you trust.
+
+## What a memory dump can reveal
+
+A dump of the agent's memory (a crash dump, a debugger, `/proc/<pid>/mem`, Task Manager's "Create dump file", a hibernation file) is how keys leave a machine that has no copy of them on disk. sshush keeps secrets out of what such a dump holds:
+
+- **Locked**: nothing (but see the Linux AES caveat below). Not the passphrase, the master key, Argon2's work memory or any private key. Lock wipes the master key and has Go return freed memory to the system.
+- **Unlocked**: no private key, and the master key only sealed, except for the instant of a signature. Each signature decrypts its key into memory that is wiped as soon as it is made.
+
+The same holds in key files mode (`[agent].type = "keys"`): loaded keys are kept sealed, and signed with as the vault does.
+
+How it is done (`internal/securemem`, `internal/securesign`):
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Where secrets are kept | locked memory (`VirtualLock`) | `memfd_secret` where the kernel has it (off the kernel's own map of memory), else locked memory left out of core dumps | locked memory |
+| Master key and keys between uses | sealed with `CryptProtectMemory` | sealed in the kernel keyring, readable by the agent's keyring thread alone | locked memory, not sealed |
+| Argon2's 64 MiB | locked memory, wiped | locked memory, wiped | locked memory, wiped |
+| RSA and ECDSA signatures | CNG, from a key blob in locked memory; CNG's stack wiped after | Go's crypto, in `runtime/secret` | Go's crypto, then wiped as far as Go allows |
+| Ed25519 signatures | in locked memory | in locked memory | in locked memory |
+| Others reading the process | the process's access list lets no other program of yours read it; no crash reports | not dumpable, no core dumps | no core dumps, no debugger may attach |
+
+The programs that hand the agent its secrets keep them the same way. `sshush`, the TUI and the tray read a passphrase or recovery phrase into locked memory, send it to the agent from there (a key being added too) rather than through Go's SSH agent client, which copies each request, and wipe it after. A recovery phrase is made and checked in locked memory as well. Like the agent, they let no other program of yours read them and write no crash reports.
+
+`sshush doctor` and `sshush info` show how the running agent keeps secrets ("Memory protection"), and doctor says what would keep them safer.
+
+What remains, by platform:
+
+- **macOS**: Go's RSA and ECDSA code makes copies of a key's values that cannot be wiped; they stay in freed memory until it is reused. Ed25519 keys are not affected. Nothing is sealed between uses.
+- **Linux, built without `runtime/secret`**: release builds for amd64 and arm64 are made with `GOEXPERIMENT=runtimesecret`. A build without it leaves the same RSA and ECDSA copies as macOS, and doctor warns of it.
+- **Linux, the master key's AES key schedule**: Go's AES expands the master key into round keys for each blob it decrypts, and on Linux a copy of them is now and then still found after lock. It is the one leftover there is not yet a fix for.
+- **Linux, many keys**: the kernel keyring has a quota per user (`/proc/sys/kernel/keys/maxbytes`, 20000 bytes by default). Keys beyond it are kept in locked memory instead of sealed, and doctor says so. Raise the quota for many large RSA keys.
+- **Locked memory limit**: where `ulimit -l` is too low for what the agent locks, secrets may be written to swap. Doctor says so; raise the limit (`LimitMEMLOCK=` for a systemd service).
+- **Typing and showing secrets**: a terminal's keystrokes reach the CLI and the TUI one key at a time as strings of their own, and a paste all at once; a recovery phrase shown in the TUI, or copied to the clipboard by any of them, is made into a string to do so; and a Windows text box keeps its own copy of what is typed into it, which Windows frees but does not wipe. Those copies are left to be reused, not wiped.
+- **Hibernation**: Linux will not hibernate while the agent holds `memfd_secret` memory. On Windows, sealed secrets are written to `hiberfil.sys` only encrypted.
+
+What no program can keep from a dump: an administrator, root or SYSTEM can read any process, as can a kernel debugger, and memory can be read from a machine's chips while it is on ("cold boot"). Lock the agent when you are away from the machine: `sshush lock`, or have it lock itself with [`[lock]`](config.md) (`on_session_lock`, `on_sleep`, `idle_minutes`).
 
 ## Comparison to classic `ssh-agent` and in-memory keys
 
@@ -51,7 +87,7 @@ OpenSSH’s `ssh-agent` loads **decrypted** key material into the agent and keep
 | Aspect | Typical ssh-agent + encrypted PEM on disk | sshush vault |
 |--------|-------------------------------------------|--------------|
 | On-disk private keys | PEM may be passphrase-encrypted per file; many keys mean many passphrases or scripts | Single vault file; one master passphrase encrypts all identities |
-| Agent memory while running | Decrypted keys often stay in agent memory for the session | Master key in memory when unlocked; signing decrypts per operation and wipes decrypted material after `Sign` |
+| Agent memory while running | Decrypted keys often stay in agent memory for the session | Master key sealed when unlocked; signing decrypts per operation into memory that is wiped after |
 | Lock | OpenSSH agent supports lock with a password; behavior depends on client | `sshush lock` wipes the master key; list/sign stop until unlock |
 | Recovery | Usually backup of PEM files or export | Optional BIP-39 phrase wrapping the master key (`unlock-recovery`) |
 | Portability | Copy key files | Copy `vault.json` (and protect recovery material if used) |

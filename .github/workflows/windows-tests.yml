@@ -19,6 +19,9 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      # What a memory dump of the daemon would show: fails for any secret
+      # left where it must not be.
+      - run: go test -tags memdump -run MemoryDump -count=1 -v ./test/e2e
       # Stops and disables the runner's own ssh-agent service, through doctor.
       - run: go test ./internal/doctor -run TestServiceFix -count=1 -v
         env:

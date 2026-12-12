@@ -23,6 +23,8 @@ jobs:
       GOOS: ${{ matrix.goos }}
       GOARCH: ${{ matrix.goarch }}
       CGO_ENABLED: "0"
+      # As releases are built: Linux's have runtime/secret (just/build.just).
+      GOEXPERIMENT: ${{ matrix.goos == 'linux' && 'runtimesecret' || '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6

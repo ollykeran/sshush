@@ -3,6 +3,7 @@ package vaultops
 import (
 	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/quickunlock"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 )
@@ -87,9 +88,6 @@ func resolveVaultPath(path string) string {
 	return vault.ResolveToFile(utils.ExpandHomeDirectory(path))
 }
 
-// zero overwrites b, for passphrase material this package obtained itself.
-func zero(b []byte) {
-	for i := range b {
-		b[i] = 0
-	}
-}
+// zero overwrites b, for passphrase material this package obtained itself,
+// and gives it back if it is from securemem.New, as a prompt's answer is.
+func zero(b []byte) { securemem.Free(b) }

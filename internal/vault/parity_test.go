@@ -205,5 +205,5 @@ func TestDestinations_sessionOrPersisted(t *testing.T) {
 
 // changePassphraseForTest changes b's passphrase from old.
 func changePassphraseForTest(b *VaultAgent, old []byte) error {
-	return b.changePassphrase(Credential{Passphrase: old}, []byte("another passphrase entirely"), "")
+	return b.changePassphrase(Credential{Passphrase: old}, []byte("another passphrase entirely"), nil)
 }

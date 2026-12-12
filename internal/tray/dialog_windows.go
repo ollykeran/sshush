@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/ollykeran/sshush/internal/securemem"
 	"golang.org/x/sys/windows"
 )
 
@@ -194,16 +195,18 @@ func enableOK(hwnd uintptr) {
 // phraseDialog is what the recovery phrase dialog shows.
 var phraseDialog struct {
 	sync.Mutex
-	phrase string
+	phrase []byte
 }
 
 // showRecoveryPhrase shows a new vault's recovery phrase until the user says
-// it is saved. message says what it is for and where else it was written.
-func showRecoveryPhrase(owner uintptr, message, phrase string) {
+// it is saved, then frees it. message says what it is for and where else it
+// was written.
+func showRecoveryPhrase(owner uintptr, message string, phrase []byte) {
+	defer securemem.Free(phrase)
 	phraseDialog.Lock()
 	defer phraseDialog.Unlock()
 	phraseDialog.phrase = phrase
-	defer func() { phraseDialog.phrase = "" }()
+	defer func() { phraseDialog.phrase = nil }()
 	goruntime.LockOSThread()
 	defer goruntime.UnlockOSThread()
 	runTemplate(owner, phraseTemplate(message), phraseDialogProc)
@@ -213,7 +216,9 @@ func phraseProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	switch msg {
 	case wmInitDialog:
 		edit := control(hwnd, idEdit)
-		setText(edit, phraseLines(phraseDialog.phrase))
+		lines := phraseLines(phraseDialog.phrase)
+		setSecretText(edit, lines)
+		securemem.Free(lines)
 		themeWindow(hwnd)
 		procSetForegroundWindow.Call(hwnd)
 		procSetFocus.Call(control(hwnd, idOK))
@@ -240,7 +245,8 @@ func phraseProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	case wmCommand:
 		switch wParam & 0xFFFF {
 		case idExtra:
-			if err := osCopySecret(phraseDialog.phrase); err != nil {
+			// The clipboard takes a string, the one copy of the phrase made.
+			if err := osCopySecret(string(phraseDialog.phrase)); err != nil {
 				messageBoxOwned(hwnd, "Could not copy the phrase: "+err.Error(), mbIconError)
 			} else {
 				setText(control(hwnd, idExtra), "Copied")
@@ -253,6 +259,21 @@ func phraseProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		// No Cancel: the dialog closes only once the user says the phrase is saved.
 	}
 	return 0
+}
+
+// setSecretText sets a control's text from UTF-8 b, by way of UTF-16 that
+// is cleared after, not a Go string, which could not be. The control keeps
+// a copy of its own; clear it with setText(hwnd, "") when done.
+func setSecretText(hwnd uintptr, b []byte) {
+	text := make([]uint16, 0, len(b)+1) // one UTF-16 unit or two to each UTF-8 byte or more: never grown
+	defer func() { clear(text[:cap(text)]) }()
+	for len(b) > 0 {
+		r, size := utf8.DecodeRune(b)
+		text = utf16.AppendRune(text, r)
+		b = b[size:]
+	}
+	text = append(text, 0)
+	procSetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&text[0])))
 }
 
 // readPassphrase takes the edit control's text as UTF-8 and empties the

@@ -16,7 +16,7 @@ func TestChangePassphrase_throughTheAgent(t *testing.T) {
 	f := startVaultAgent(t, true)
 	f.addKey(t, "id_a", "a@test", true)
 	recoveryTxt := filepath.Join(f.dir, "recovery.txt")
-	if err := os.WriteFile(recoveryTxt, []byte(f.mnemonic+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(recoveryTxt, append(append([]byte(nil), f.mnemonic...), '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	newPass := []byte("brand-new-passphrase")
@@ -32,10 +32,10 @@ func TestChangePassphrase_throughTheAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(strings.Fields(res.Mnemonic)) != 24 || res.RecoveryFile != recoveryTxt {
+	if len(strings.Fields(string(res.Mnemonic))) != 24 || res.RecoveryFile != recoveryTxt {
 		t.Errorf("result %+v", res)
 	}
-	if got, _ := os.ReadFile(recoveryTxt); string(got) != res.Mnemonic+"\n" {
+	if got, _ := os.ReadFile(recoveryTxt); string(got) != string(res.Mnemonic)+"\n" {
 		t.Error("recovery.txt does not hold the new phrase")
 	}
 	// The agent kept serving, unlocked, and the file opens with the new one.
@@ -51,7 +51,7 @@ func TestChangePassphrase_throughTheAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Mnemonic != "" || res.RecoveryFile != recoveryTxt {
+	if len(res.Mnemonic) != 0 || res.RecoveryFile != recoveryTxt {
 		t.Errorf("result %+v", res)
 	}
 	if _, err := os.Stat(recoveryTxt); !os.IsNotExist(err) {
@@ -83,7 +83,7 @@ func TestChangePassphrase_inTheFileWithNoAgent(t *testing.T) {
 
 func TestRegenerateRecovery(t *testing.T) {
 	f := startVaultAgent(t, false)
-	if _, err := RegenerateRecovery(f.env(), vault.Credential{Mnemonic: strings.Repeat("abandon ", 23) + "art"}); CodeOf(err) != CodeNoRecovery {
+	if _, err := RegenerateRecovery(f.env(), vault.Credential{Mnemonic: []byte(strings.Repeat("abandon ", 23) + "art")}); CodeOf(err) != CodeNoRecovery {
 		t.Fatalf("phrase on a vault without one: got %v", err)
 	}
 	res, err := RegenerateRecovery(f.env(), vault.Credential{Passphrase: f.pass})

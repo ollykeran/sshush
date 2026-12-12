@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"sync"
 
 	"github.com/ollykeran/sshush/internal/keys"
 	"github.com/ollykeran/sshush/internal/openssh"
+	"github.com/ollykeran/sshush/internal/securemem"
+	"github.com/ollykeran/sshush/internal/securesign"
 	"github.com/ollykeran/sshush/internal/style"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
@@ -92,10 +95,37 @@ func AddKeyFromPathWithPassphrase(keyring Adder, path string, ask keys.Passphras
 // addKeyAndCertificate adds the key file at path and the certificate beside
 // it, as ssh-add does. certErr is why there is one that was not added, which
 // does not keep the key out.
+//
+// An agent that keeps its own copy of keys ([KeyCopier]) is given an
+// unencrypted OpenSSH file's key as read in secure memory, and any other
+// key is zeroed once it has it.
 func addKeyAndCertificate(keyring Adder, path string, ask keys.PassphraseFunc) (certErr, err error) {
+	c, copies := keyring.(KeyCopier)
+	copies = copies && c.CopiesAddedKeys()
+	if copies {
+		if p, err := readSealable(path); err == nil {
+			defer securemem.Free(p.Encoded)
+			RegisterFilepath(ssh.FingerprintSHA256(p.Public), path)
+			comment := p.Comment
+			if comment == "" {
+				comment = filepath.Base(path)
+			}
+			if err := keyring.Add(sshagent.AddedKey{PrivateKey: p, Comment: comment}); err != nil {
+				return nil, err
+			}
+			cert, certErr := CertificateBeside(path, p.Public)
+			if cert != nil {
+				certErr = keyring.Add(sshagent.AddedKey{PrivateKey: p, Comment: comment, Certificate: cert})
+			}
+			return certErr, nil
+		}
+	}
 	pubKey, comment, key, err := ParseKeyFromPathWithPassphrase(path, ask)
 	if err != nil {
 		return nil, err
+	}
+	if copies {
+		defer securemem.WipeKey(key)
 	}
 	RegisterFilepath(ssh.FingerprintSHA256(pubKey), path)
 	if err := keyring.Add(sshagent.AddedKey{PrivateKey: key, Comment: comment}); err != nil {
@@ -106,6 +136,29 @@ func addKeyAndCertificate(keyring Adder, path string, ask keys.PassphraseFunc) (
 		certErr = keyring.Add(sshagent.AddedKey{PrivateKey: key, Comment: comment, Certificate: cert})
 	}
 	return certErr, nil
+}
+
+// readSealable reads an unencrypted OpenSSH key file in secure memory (see
+// securesign.ReadPEM). Any other file is an error, to be read some other way.
+func readSealable(path string) (*securesign.Private, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if st.Size() > 1<<20 || st.Size() == 0 {
+		return nil, securesign.ErrNotHandled
+	}
+	data := securemem.New(int(st.Size()))
+	defer securemem.Free(data)
+	if _, err := io.ReadFull(f, data); err != nil {
+		return nil, err
+	}
+	return securesign.ReadPEM(data)
 }
 
 // Reasons a key file in [agent].key_paths was not loaded, as [PendingKey]

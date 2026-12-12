@@ -13,7 +13,8 @@ import (
 	"math/big"
 	"strings"
 
-	"golang.org/x/crypto/argon2"
+	"github.com/ollykeran/sshush/internal/kdf/argon2"
+	"github.com/ollykeran/sshush/internal/securemem"
 	ssh "golang.org/x/crypto/ssh"
 )
 
@@ -78,7 +79,7 @@ func Marshal(key any, comment string, passphrase []byte) ([]byte, error) {
 	var cipherKey, iv, macKey []byte
 	if encrypted {
 		out := argon2.IDKey(passphrase, f.argonSalt, f.argonPass, f.argonMem, f.argonPar, 80)
-		defer clear(out)
+		defer securemem.Free(out)
 		cipherKey, iv, macKey = out[:32], out[32:48], out[48:]
 	} else {
 		macKey = []byte{}
@@ -93,6 +94,7 @@ func Marshal(key any, comment string, passphrase []byte) ([]byte, error) {
 		}
 		stored = make([]byte, len(private))
 		cipher.NewCBCEncrypter(block, iv).CryptBlocks(stored, private)
+		securemem.Wipe(block)
 	}
 
 	var b strings.Builder

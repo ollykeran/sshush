@@ -35,7 +35,7 @@ func TestInit_withRecoveryWritesPhraseAndFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v", err)
 	}
-	if res.Mnemonic == "" {
+	if len(res.Mnemonic) == 0 {
 		t.Fatal("mnemonic: want a phrase, got empty")
 	}
 	want := filepath.Join(dir, "recovery.txt")
@@ -46,8 +46,8 @@ func TestInit_withRecoveryWritesPhraseAndFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(body) != res.Mnemonic+"\n" {
-		t.Fatalf("recovery.txt: want %q, got %q", res.Mnemonic+"\n", string(body))
+	if string(body) != string(res.Mnemonic)+"\n" {
+		t.Fatalf("recovery.txt: want %q, got %q", string(res.Mnemonic)+"\n", string(body))
 	}
 	if private, err := secfile.IsPrivate(res.RecoveryFile); err != nil || !private {
 		t.Fatalf("recovery.txt is readable by other users (private=%v, err=%v)", private, err)
@@ -70,8 +70,8 @@ func TestInit_extraRecoveryFileGetsTheSamePhrase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(body) != res.Mnemonic+"\n" {
-		t.Fatalf("extra file: want %q, got %q", res.Mnemonic+"\n", string(body))
+	if string(body) != string(res.Mnemonic)+"\n" {
+		t.Fatalf("extra file: want %q, got %q", string(res.Mnemonic)+"\n", string(body))
 	}
 	if private, err := secfile.IsPrivate(extra); err != nil || !private {
 		t.Fatalf("the extra recovery file is readable by other users (private=%v, err=%v)", private, err)
@@ -86,7 +86,7 @@ func TestInit_noRecoveryLeavesMnemonicEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("init: %v", err)
 	}
-	if res.Mnemonic != "" || res.RecoveryFile != "" {
+	if len(res.Mnemonic) != 0 || res.RecoveryFile != "" {
 		t.Fatalf("want no recovery, got mnemonic %q file %q", res.Mnemonic, res.RecoveryFile)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "recovery.txt")); !os.IsNotExist(err) {

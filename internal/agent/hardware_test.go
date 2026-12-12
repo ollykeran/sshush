@@ -52,10 +52,14 @@ func keysAgent() *KDFLockedKeyring { return NewKeysAgent(nil, "", nil) }
 // session is a Session with ext, as from sshush itself.
 func session(t *testing.T, ext sshagent.ExtendedAgent, opts ...ClientOption) *Session {
 	t.Helper()
-	near, far := net.Pipe()
-	go ServeClient(ext, far, Client{Via: ViaPipe, Exe: "sshush.exe"}, nil, opts...)
+	dial := func() (net.Conn, error) {
+		near, far := net.Pipe()
+		go ServeClient(ext, far, Client{Via: ViaPipe, Exe: "sshush.exe"}, nil, opts...)
+		return near, nil
+	}
+	near, _ := dial()
 	t.Cleanup(func() { near.Close() })
-	return &Session{conn: near, client: sshagent.NewClient(near)}
+	return &Session{conn: near, client: sshagent.NewClient(near), redial: dial}
 }
 
 func hwCert(t *testing.T, pub ssh.PublicKey) *ssh.Certificate {

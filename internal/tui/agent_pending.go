@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/keys"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vault"
 )
@@ -73,7 +74,7 @@ func (s *AgentScreen) renderPending() string {
 // passphrase asks again.
 func addKeyWithPassphraseCmd(socketPath string, key keyNeedsPassphraseMsg, pass []byte) tea.Cmd {
 	return func() tea.Msg {
-		defer clear(pass)
+		defer securemem.Free(pass)
 		session, err := agent.Open(socketPath)
 		if err != nil {
 			return agentStatusMsg{text: "add failed: " + err.Error(), isErr: true}
@@ -85,7 +86,9 @@ func addKeyWithPassphraseCmd(socketPath string, key keyNeedsPassphraseMsg, pass 
 				return nil, errAskAgain
 			}
 			given = true
-			return append([]byte(nil), pass...), nil
+			out := securemem.New(len(pass))
+			copy(out, pass)
+			return out, nil
 		}
 		backend, backendErr := session.Backend()
 		if backendErr == nil && backend.Mode == "vault" {
