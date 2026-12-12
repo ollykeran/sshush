@@ -18,6 +18,7 @@ import (
 	"github.com/ollykeran/sshush/internal/pageant"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/platform/wincng"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/selftest"
 	"github.com/ollykeran/sshush/internal/sshushd"
 	"github.com/ollykeran/sshush/internal/transport"
@@ -38,6 +39,8 @@ type AgentInfo struct {
 	Keys       []*sshagent.Key
 	KeysErr    error
 	Pending    []agent.PendingKey
+	// Memory is how it keeps secrets in memory, nil when it did not say.
+	Memory *securemem.Info
 	// Server is the process that serves the pipe, where that can be told.
 	Server transport.Peer
 }
@@ -67,6 +70,9 @@ type System interface {
 	Agent(socketPath string) AgentInfo
 	// Sign has the agent sign with its key k.
 	Sign(socketPath string, k *sshagent.Key) error
+	// Login logs in over SSH with the agent's key to a temporary sshush server
+	// on loopback, as 'sshush selftest --extended' does.
+	Login(socketPath string) selftest.Check
 	// Answers reports whether anything listens at path.
 	Answers(path string) bool
 	// DaemonPID is the process the pidfile names.
@@ -214,6 +220,9 @@ func (local) Agent(socketPath string) AgentInfo {
 	}
 	info.Version, info.VersionErr = s.Version()
 	info.Keys, info.KeysErr = s.List()
+	if i, err := s.Info(); err == nil {
+		info.Memory = i.Memory
+	}
 	if info.Backend.Mode != "vault" && info.Backend.SpeaksOps {
 		info.Pending, _ = s.PendingKeys()
 	}
@@ -228,6 +237,8 @@ func (local) Sign(socketPath string, k *sshagent.Key) error {
 	defer s.Close()
 	return selftest.Sign(s, k)
 }
+
+func (local) Login(socketPath string) selftest.Check { return selftest.Extended(socketPath) }
 
 func (local) Answers(path string) bool {
 	conn, err := transport.Dial(path)

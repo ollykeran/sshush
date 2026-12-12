@@ -125,3 +125,77 @@ func TestExtensionsHaveLabels(t *testing.T) {
 		t.Errorf("%s has no label", got)
 	}
 }
+
+func TestActivityFuzzyFilter(t *testing.T) {
+	e := signed("git.exe", "work-laptop", time.Now())
+	e.HostName = "github.com"
+	for filter, want := range map[string]bool{
+		"":             true,
+		"gt":           true,  // git.exe
+		"sgn":          true,  // Sign
+		"wrklp":        true,  // work-laptop
+		"ghub sgn":     true,  // every word, each anywhere
+		"GITHUB":       true,  // case is not minded
+		`c:\git`:       true,  // the program's path
+		"tig":          false, // letters out of order
+		"sgn nowhere":  false,
+		"gitwork":      false, // one word is within one column, not across two
+		"laptop.exe":   false,
+		"failed":       false,
+		"wsl":          false,
+		"SHA256:work-": true,  // the fingerprint
+		"s256":         false, // but not loosely: a fingerprint has nearly any letters
+		"cgte":         false, // nor the path
+	} {
+		if got := activityMatches(e, filter); got != want {
+			t.Errorf("%q matches: %v, want %v", filter, got, want)
+		}
+	}
+}
+
+func TestSortActivity(t *testing.T) {
+	now := time.Now()
+	newestFirst := []agent.Event{
+		signed("ssh.exe", "b", now.Add(3*time.Second)),
+		signed("git.exe", "a", now.Add(2*time.Second)),
+		signed("Git.exe", "c", now.Add(time.Second)),
+		signed("ssh.exe", "a", now),
+	}
+	keys := func(o listOrder) string {
+		events := append([]agent.Event(nil), newestFirst...)
+		sortActivity(events, o)
+		var b strings.Builder
+		for _, e := range events {
+			b.WriteString(e.KeyComment)
+		}
+		return b.String()
+	}
+	for _, tc := range []struct {
+		o    listOrder
+		want string
+	}{
+		{activityNewest, "baca"},
+		{listOrder{0, false}, "acab"},
+		{listOrder{1, false}, "acba"}, // git and Git together, ties newest first
+		{listOrder{1, true}, "baac"},
+		{listOrder{3, false}, "aabc"},
+		{listOrder{3, true}, "cbaa"},
+	} {
+		if got := keys(tc.o); got != tc.want {
+			t.Errorf("%+v: %s, want %s", tc.o, got, tc.want)
+		}
+	}
+	o := activityNewest
+	if o = o.activityClicked(0); o != (listOrder{0, false}) {
+		t.Errorf("Time again: %+v", o)
+	}
+	if o = o.activityClicked(3); o != (listOrder{3, false}) {
+		t.Errorf("Key: %+v", o)
+	}
+	if o = o.activityClicked(3); o != (listOrder{3, true}) {
+		t.Errorf("Key again: %+v", o)
+	}
+	if o = o.activityClicked(0); o != activityNewest {
+		t.Errorf("back to Time: %+v", o)
+	}
+}

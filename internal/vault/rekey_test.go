@@ -20,7 +20,7 @@ type rekeyFixture struct {
 	store    *VaultStore
 	va       *VaultAgent
 	pass     []byte
-	mnemonic string
+	mnemonic []byte
 	pubs     []ssh.PublicKey
 }
 
@@ -119,7 +119,7 @@ func TestChangePassphrase_overTheOp(t *testing.T) {
 func TestChangePassphrase_withTheRecoveryPhraseAndNoNewOne(t *testing.T) {
 	f := newRekeyFixture(t)
 	newPass := []byte("new-passphrase")
-	if err := f.va.changePassphrase(Credential{Mnemonic: "  " + f.mnemonic + "\n"}, newPass, ""); err != nil {
+	if err := f.va.changePassphrase(Credential{Mnemonic: []byte("  " + string(f.mnemonic) + "\n")}, newPass, nil); err != nil {
 		t.Fatal(err)
 	}
 	if Describe(f.store).Recovery {
@@ -143,13 +143,13 @@ func TestChangePassphrase_refusalsLeaveTheVaultAlone(t *testing.T) {
 		name    string
 		cred    Credential
 		newPass string
-		phrase  string
+		phrase  []byte
 		status  error
 	}{
 		{"wrong passphrase", Credential{Passphrase: []byte("not-the-passphrase")}, "new-passphrase", good, agent.ErrWrongPassphrase},
 		{"wrong phrase", Credential{Mnemonic: good}, "new-passphrase", good, agent.ErrWrongPassphrase},
 		{"weak new passphrase", Credential{Passphrase: f.pass}, "short", good, agent.ErrBadRequest},
-		{"bad new phrase", Credential{Passphrase: f.pass}, "new-passphrase", "not a phrase", agent.ErrBadRequest},
+		{"bad new phrase", Credential{Passphrase: f.pass}, "new-passphrase", []byte("not a phrase"), agent.ErrBadRequest},
 	}
 	for _, tc := range cases {
 		_, err := callOp(t, f.va, agent.OpChangePassphrase, BuildChangePassphrasePayload(tc.cred, []byte(tc.newPass), tc.phrase))
@@ -175,7 +175,7 @@ func TestChangePassphrase_failurePartWayLeavesTheVaultWhole(t *testing.T) {
 	before, _ := os.ReadFile(f.path)
 	metaBefore := f.store.GetMetadata()
 
-	if _, err := ChangePassphrase(f.store, Credential{Passphrase: f.pass}, []byte("new-passphrase"), ""); err == nil {
+	if _, err := ChangePassphrase(f.store, Credential{Passphrase: f.pass}, []byte("new-passphrase"), nil); err == nil {
 		t.Fatal("no error")
 	}
 	if after, _ := os.ReadFile(f.path); !bytes.Equal(before, after) {
@@ -194,7 +194,7 @@ func TestChangePassphrase_lockedAgentStaysLocked(t *testing.T) {
 	if err := f.va.Lock(nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.va.changePassphrase(Credential{Passphrase: f.pass}, []byte("new-passphrase"), ""); err != nil {
+	if err := f.va.changePassphrase(Credential{Passphrase: f.pass}, []byte("new-passphrase"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := callOp(t, f.va, agent.OpListIdentities, nil); !errors.Is(err, agent.ErrVaultLocked) {
@@ -228,7 +228,7 @@ func TestSetRecovery(t *testing.T) {
 	}
 
 	// A vault made without recovery can be given a phrase.
-	if err := SetRecovery(f.store, Credential{Passphrase: f.pass}, ""); !errors.Is(err, ErrBadMnemonic) {
+	if err := SetRecovery(f.store, Credential{Passphrase: f.pass}, nil); !errors.Is(err, ErrBadMnemonic) {
 		t.Errorf("empty phrase: got %v", err)
 	}
 }

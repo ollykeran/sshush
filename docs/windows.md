@@ -46,13 +46,13 @@ If your profile already exists, sshush adds the line for you the first time it r
 
 ## Doctor
 
-`sshush doctor` looks for what gets in the way: Windows' ssh-agent service and the keys left in it, another program answering as Pageant or on the pipe, an `SSH_AUTH_SOCK` that points elsewhere, a Git or VS Code that runs an ssh which cannot open a pipe, `~/.ssh/config` lines that bypass the agent, too many keys, and WSL distros whose sshush is not this version. It only looks. Each check takes two seconds at most, and the exit status is 1 when one fails.
+`sshush doctor` looks for what gets in the way: Windows' ssh-agent service and the keys left in it, another program answering as Pageant or on the pipe, an `SSH_AUTH_SOCK` that points elsewhere, a Git or VS Code that runs an ssh which cannot open a pipe, `~/.ssh/config` lines that bypass the agent, too many keys, and WSL distros whose sshush is not this version. It also runs the selftest: the agent signs with a key, then logs in with it over SSH to a temporary sshush server on 127.0.0.1, as `sshush selftest --extended` does. It only looks. Each check takes two seconds at most (the SSH login fifteen), and the exit status is 1 when one fails.
 
 - `--fix` goes through the fixes and asks before each; `--fix=ID` does one. A fix that needs an administrator has Windows ask as well.
 - `--yes` does not ask, and leaves the administrator's fixes alone.
 - `--json` is for scripts. It may hold paths and account names from your PC.
 
-Nothing it finds is sent anywhere. The checksum check downloads the published checksums, as `sshush selftest` does. Running WSL distros are asked; stopped ones are not started.
+Nothing it finds is sent anywhere, and the SSH login does not leave your PC. The checksum check downloads the published checksums, as `sshush selftest` does. Running WSL distros are asked; stopped ones are not started.
 
 Coming from another agent: [Windows' ssh-agent](migrate-from-windows-ssh-agent.md), [Pageant](migrate-from-pageant.md), [1Password](migrate-from-1password.md).
 
@@ -184,13 +184,15 @@ Copying a public key or a recovery phrase goes to the Windows clipboard directly
 
 ![The tray's Keys page](../demos/tray/keys.png)
 
-The Known hosts page searches `known_hosts` and removes hosts from it; **More…** beside a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
+The Connections page lists what you can open `ssh` to, each row named by where it came from: **Windows** for a host in `~/.ssh/config` and the files it includes, leaving out patterns and `Match`; **WSL** and a distro's name for one in the `~/.ssh/config` of a distro set up to use this agent, opened in that distro with its own config; **PuTTY** and **MobaXterm** for their saved sessions. Each source but the first is turned on under **Connections** in Settings ([options](config.md#tray)). Hosts you signed in to lately come first, where the agent knows their names. Double-click a row, or select it and press Enter, to open it in a window of its own. A distro that is stopped is not started to read it: what it had last is listed, marked stopped.
+
+The Known hosts page searches and sorts `known_hosts`, adds host keys to it, by asking a host or from lines pasted, and removes hosts from it, several at once if you select them with Ctrl or Shift; **More…** beside a key on the Keys page deploys it, adds it to GitHub or GitLab, signs git commits with it and says which hosts it is offered to ([Servers, GitHub and git](developer.md)).
 
 The tray is told by the agent when something changes, so what is done in a terminal or in WSL shows at once. An agent that cannot tell it, such as another program's, is asked every 2 seconds, or every 10 when nothing has happened for a while.
 
 **Menu** (right-click the icon)
 
-- **Connect** opens `ssh` to a host in `~/.ssh/config` and the files it includes, leaving out patterns and `Match`. Hosts you signed in to lately come first, where the agent knows their names. PuTTY's saved sessions can be listed too. It is greyed when there are no hosts to list;
+- **Connections…** opens the window on its Connections page;
 - **Lock now** or **Unlock…**, which can also have a [hotkey](config.md#tray);
 - **Info** (also a button in the window, `sshush info` and a tab of the TUI) shows the version, where everything is, how the agent can be reached, how long it has run and how much it has signed. **Copy diagnostics** copies that and what doctor finds, with your home folder shortened to `~`, for a bug report;
 - **Update available**, where the [update check](config.md#tray) is on and found one. It opens the release's page, or runs `winget upgrade` if winget installed sshush.
@@ -244,17 +246,15 @@ This is a hurdle for casual snooping and no more. An administrator gets past it,
 
 ![The tray's Activity page](../demos/tray/activity.png)
 
-**Activity** lists what the agent was asked to do, newest first, as it happens: the program (a program in WSL with its distro), the key, the host where OpenSSH gave one, and how it went. Type in **Filter** to narrow it. **Open log file** opens the whole log (see [Config](config.md#log)). In Settings, under **Notifications**, **Each use of a key** shows a notification such as "id_ed25519 used by git (Ubuntu · WSL)", for every key or only for those with **Notify when used** ticked on the Keys tab. It is off by default, and kept in the registry, under `HKCU\Software\sshush\Tray`; the marks are kept with the keys, by the agent.
+**Activity** lists what the agent was asked to do, newest first, as it happens: the program (a program in WSL with its distro), the key, the host where OpenSSH gave one, and how it went. Click a column's heading to sort by it, and again to reverse it. Type in **Filter** to narrow it: each word has to be in some column, its letters in that order but not necessarily together, so `sgn gthb` finds signatures with the github key. **Open log file** opens the whole log (see [Config](config.md#log)). In Settings, under **Notifications**, **Each use of a key** shows a notification such as "id_ed25519 used by git (Ubuntu · WSL)", for every key or only for those with **Notify when used** ticked on the Keys tab. It is off by default, and kept in the registry, under `HKCU\Software\sshush\Tray`; the marks are kept with the keys, by the agent.
 
 **Ask before a key is used**, in Settings under **Approval**, turns on approval (see [Config](config.md#approval)): a dialog above every window names the program, what started it, the key and, where OpenSSH gave one, the host. Click a button, or press its letter: Deny is selected when it opens, and nothing counts for the first moment, so what you were typing is not an answer. **Verify with Windows Hello** has Windows verify you as well. **Remembered approvals** lists what may use keys without asking, and revokes it. Tick **Ask before each use** for a key on the Keys page to be asked about that one every time. Its **Ask** column says what each key asks for itself.
 
 **Show log**, at the foot of the window and in the tray's menu, opens a panel docked to the window's side that shows the log line by line as it is written. It follows the window when it moves; drag its edge to make it wider. **Pause** holds it still, and selecting text does too. **Record what the agent does**, in Settings under **General**, sets how much there is to show: *Off*, *Info*, *Info + listings* or *Debug*. A new level is saved to `[log]` in the config and takes effect at once, without restarting the agent or locking the vault.
 
-**Settings** edits what the agent serves and where: the agent type, its pipe, whether it also answers as Pageant and on a Cygwin socket for Git Bash, the vault file, the key files and the folders searched for keys. They are under **Agent** and **Keys and folders**, and are saved with **Save**; changes to what the agent does take effect when you press **Restart agent**. The other categories act at once: the theme, starting at sign-in, the log level and setup under **General**, WSL, approval, notifications, and the hotkeys and terminal under **Shortcuts and Connect**.
+**Settings** edits what the agent serves and where: the agent type, its pipe, whether it also answers as Pageant and on a Cygwin socket for Git Bash, the vault file, the key files and the folders searched for keys. They are under **Agent** and **Keys and folders**, and are saved with **Save**; changes to what the agent does take effect when you press **Restart agent**. The other categories act at once: the theme, starting at sign-in, the log level and setup under **General**, WSL, approval, notifications, the hotkeys under **Shortcuts**, and the terminal and the sources of the Connections page under **Connections**.
 
-The footer runs `sshush selftest`. When it passes, the report offers the extended test (`sshush selftest --extended`): Yes starts a temporary sshush SSH server on 127.0.0.1, logs in to it with the agent's first key, and shuts it down again.
-
-**Doctor…**, beside it, runs [`sshush doctor`](#doctor) and lists what it found, with a button that applies the selected fix, after asking. The tray also runs the checks by itself, every hour and when the agent changes, leaving out those that use a key, the network or WSL. When one fails, the icon gets a red dot.
+**Doctor…**, in the footer, runs [`sshush doctor`](#doctor), the selftest included, and lists what it found, with a button that applies the selected fix, after asking. The tray also runs the checks by itself, every hour and when the agent changes, leaving out those that use a key, the network or WSL. When one fails, the icon gets a red dot.
 
 The first time the window opens, it offers to **set up** sshush: where your keys are now, importing them, making sshush the agent `ssh`, Git and PuTTY use, WSL, security, and a test. Any page can be skipped, and nothing is done but by a button that says so. **Run setup again…** on the Settings page brings it back.
 
@@ -289,7 +289,7 @@ or **WSL** on the tray's Settings page, which asks each distro that runs how it 
 - adds a few lines to your shell's startup file (bash, zsh, fish, or `~/.profile` for another), which start the relay and set `SSH_AUTH_SOCK`. Where there is no `sshush` they also define one that runs `sshush.exe`, so `sshush list` works in the distro;
 - with `--systemd`, adds a user unit that starts the relay before a shell has.
 
-Only your home directory in the distro is written to. `sshush wsl setup` again updates the relay after sshush on Windows was updated, and `sshush wsl remove Ubuntu` undoes it. `sshush wsl list` says how each distro that runs reaches the agent, and which version is in it; `--all` starts the others to ask them. A distro whose sshush already has an agent of its own is left alone.
+Only your home directory in the distro is written to. After sshush on Windows is updated, by the MSI, winget or the Store, the tray updates the relay in each distro as it first sees the distro running, and says so in a notification. It asks instead, by pointing to Settings > WSL, when your shell's startup file would change too. `sshush wsl setup` again does the same by hand, keeping a systemd unit it wrote before, and `sshush wsl remove Ubuntu` undoes it. `sshush wsl list` says how each distro that runs reaches the agent, and which version is in it; `--all` starts the others to ask them. A distro whose sshush already has an agent of its own is left alone.
 
 `~/.local/bin/sshush-wsl-relay status` in the distro says how the relay reaches Windows.
 

@@ -19,23 +19,16 @@ const (
 // encryptBlob encrypts plain with AES-256-GCM using masterKey. A random IV is
 // prepended to the returned ciphertext (iv + ciphertext + tag).
 func encryptBlob(masterKey, plain []byte) ([]byte, error) {
-	if len(masterKey) != kdf.KeyLen {
-		return nil, errors.New("vault: master key must be 32 bytes")
-	}
-	block, err := aes.NewCipher(masterKey)
-	if err != nil {
-		return nil, fmt.Errorf("vault: create AES cipher: %w", err)
-	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("vault: create GCM: %w", err)
-	}
 	iv := make([]byte, gcmIVSize)
 	if _, err := io.ReadFull(rand.Reader, iv); err != nil {
 		return nil, fmt.Errorf("vault: generate IV: %w", err)
 	}
-	ciphertext := aead.Seal(iv, iv, plain, nil)
-	return ciphertext, nil
+	var ciphertext []byte
+	err := withGCM(masterKey, func(aead cipher.AEAD) error {
+		ciphertext = aead.Seal(iv, iv, plain, nil)
+		return nil
+	})
+	return ciphertext, err
 }
 
 // decryptBlob decrypts ciphertext (iv + ciphertext + tag) with masterKey.
@@ -56,34 +49,51 @@ func decryptBlobSecure(masterKey, ciphertext []byte) ([]byte, error) {
 
 // decryptBlobInto is decryptBlob, appending to dst.
 func decryptBlobInto(dst, masterKey, ciphertext []byte) ([]byte, error) {
-	if len(masterKey) != kdf.KeyLen {
-		return nil, errors.New("vault: master key must be 32 bytes")
-	}
 	if len(ciphertext) < gcmIVSize {
 		return nil, errors.New("vault: ciphertext too short")
 	}
-	block, err := aes.NewCipher(masterKey)
-	if err != nil {
-		return nil, fmt.Errorf("vault: create AES cipher: %w", err)
-	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("vault: create GCM: %w", err)
-	}
-	iv, ct := ciphertext[:gcmIVSize], ciphertext[gcmIVSize:]
-	plain, err := aead.Open(dst, iv, ct, nil)
-	if err != nil {
-		return nil, fmt.Errorf("vault: decrypt: %w", err)
-	}
-	return plain, nil
+	var plain []byte
+	err := withGCM(masterKey, func(aead cipher.AEAD) error {
+		iv, ct := ciphertext[:gcmIVSize], ciphertext[gcmIVSize:]
+		var err error
+		if plain, err = aead.Open(dst, iv, ct, nil); err != nil {
+			return fmt.Errorf("vault: decrypt: %w", err)
+		}
+		return nil
+	})
+	return plain, err
 }
 
-// wipe overwrites b with zeros. Call before discarding sensitive slices.
-func wipe(b []byte) {
-	for i := range b {
-		b[i] = 0
+// withGCM calls f with AES-256-GCM under masterKey, then zeroes the expanded
+// key: the AES block and the GCM state, which hold the master key's round
+// keys, would otherwise stay on the heap long after. It runs in securemem.Do,
+// so the stack it used is zeroed too.
+func withGCM(masterKey []byte, f func(cipher.AEAD) error) error {
+	if len(masterKey) != kdf.KeyLen {
+		return errors.New("vault: master key must be 32 bytes")
 	}
+	var err error
+	securemem.Do(func() {
+		var block cipher.Block
+		if block, err = aes.NewCipher(masterKey); err != nil {
+			err = fmt.Errorf("vault: create AES cipher: %w", err)
+			return
+		}
+		defer securemem.Wipe(block)
+		var aead cipher.AEAD
+		if aead, err = cipher.NewGCM(block); err != nil {
+			err = fmt.Errorf("vault: create GCM: %w", err)
+			return
+		}
+		defer securemem.Wipe(aead)
+		err = f(aead)
+	})
+	return err
 }
+
+// wipe zeroes b, and frees it if it is from securemem (as kdf.DeriveKey's keys
+// are). Call before discarding sensitive slices.
+func wipe(b []byte) { securemem.Free(b) }
 
 const canaryPlaintext = "SSHUSH_VALID"
 

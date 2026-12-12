@@ -235,7 +235,13 @@ func errorForStatus(status byte) error {
 // a typed error naming the reason it failed. An agent that does not implement
 // [ExtensionOp] yields [ErrOpUnsupported]; callers fall back to the legacy
 // per-operation extensions in that case.
+//
+// An op in secretOps is sent from secure memory, leaving no copy of payload;
+// the caller still owns, and should free, payload itself.
 func (s *Session) Op(op byte, payload []byte) ([]byte, error) {
+	if secretOps[op] {
+		return s.opSecret(op, payload)
+	}
 	resp, err := s.client.Extension(ExtensionOp, EncodeOpRequest(op, payload))
 	if err != nil {
 		if errors.Is(err, sshagent.ErrExtensionUnsupported) {

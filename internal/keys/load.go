@@ -14,6 +14,8 @@ import (
 	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/openssh"
 	"github.com/ollykeran/sshush/internal/ppk"
+	"github.com/ollykeran/sshush/internal/securemem"
+	"github.com/ollykeran/sshush/internal/securesign"
 	ssh "golang.org/x/crypto/ssh"
 )
 
@@ -210,7 +212,7 @@ func withPassphrase(path string, ask PassphraseFunc, decrypt func([]byte) (any, 
 			continue
 		}
 		key, err := decrypt(pass)
-		clear(pass)
+		securemem.Free(pass)
 		if errors.Is(err, x509.IncorrectPasswordError) {
 			continue
 		}
@@ -246,6 +248,8 @@ func pemFormat(data []byte) string {
 	if block == nil {
 		return ""
 	}
+	// Only the type is wanted, and the bytes may be a private key's.
+	clear(block.Bytes)
 	switch block.Type {
 	case "OPENSSH PRIVATE KEY":
 		return FormatOpenSSH
@@ -340,6 +344,18 @@ func ReadPublic(path string) (*PublicInfo, error) {
 		}
 		return &PublicInfo{PublicKey: k.PublicKey, Comment: comment, Encrypted: k.Encrypted, Format: FormatPPK}, nil
 	}
+	// The agent reads its key files' public keys whenever it looks for the
+	// file of a key (ResolveFilepath), so the private key read with it must
+	// not be left behind: an unencrypted OpenSSH file's is read in secure
+	// memory, and any other's is wiped.
+	if p, err := securesign.ReadPEM(data); err == nil {
+		securemem.Free(p.Encoded)
+		comment := p.Comment
+		if comment == "" {
+			comment = filepath.Base(path)
+		}
+		return &PublicInfo{PublicKey: p.Public, Comment: comment, Format: FormatOpenSSH}, nil
+	}
 	format := pemFormat(data)
 	if format == FormatOpenSSH {
 		blob, encrypted, err := openssh.PublicKeyBlob(data)
@@ -357,6 +373,7 @@ func ReadPublic(path string) (*PublicInfo, error) {
 	}
 	d, err := Decode(data, path, nil)
 	if err == nil {
+		defer securemem.WipeKey(d.Raw)
 		return &PublicInfo{PublicKey: d.Signer.PublicKey(), Comment: d.Comment, Format: d.Format}, nil
 	}
 	if !errors.Is(err, openssh.ErrEncryptedPrivateKey) {

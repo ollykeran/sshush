@@ -30,6 +30,7 @@ import (
 	"os"
 
 	"github.com/ollykeran/sshush/internal/config"
+	"github.com/ollykeran/sshush/internal/harden"
 	"github.com/ollykeran/sshush/internal/runtime"
 	"github.com/ollykeran/sshush/internal/tray"
 	"github.com/ollykeran/sshush/internal/vaultops"
@@ -37,6 +38,8 @@ import (
 )
 
 func main() {
+	// It handles passphrases: not fatal, as one easier to read beats none.
+	_ = harden.Client()
 	background := flag.Bool("background", false, "start in the notification area without opening the window")
 	quit := flag.Bool("quit", false, "stop the sshush programs that run from this folder, and exit")
 	resume := flag.Bool("resume", false, "start the agent if --quit stopped it")

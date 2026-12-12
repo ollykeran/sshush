@@ -41,7 +41,6 @@ const (
 	idMainRemove
 	idMainLoad
 	idMainAutoload
-	idMainSelftest
 	idMainDoctor
 	idMainThemeLabel
 	idMainTheme
@@ -164,7 +163,6 @@ var buttonGlyphs = map[uint16]rune{
 	idKeyCopy:         0xE8C8, // Copy
 	idKeyMore:         0xE712, // More
 	idMainAttachCert:  0xEB95, // Certificate
-	idMainSelftest:    0xE9D9, // Diagnostic
 	idMainDoctor:      0xE95E, // Health
 	idMainAudit:       0xE9D5, // CheckList
 	idMainRefresh:     0xE72C, // Refresh
@@ -182,6 +180,9 @@ var buttonGlyphs = map[uint16]rune{
 	idMainInfo:        0xE946, // Info
 	idHostsRefresh:    0xE72C, // Refresh
 	idHostsRemove:     0xE74D, // Delete
+	idHostsAdd:        0xE710, // Add
+	idConnRefresh:     0xE72C, // Refresh
+	idConnOpen:        0xE756, // CommandPrompt
 }
 
 // hasGlyph reports whether the button id shows an icon.
@@ -245,6 +246,7 @@ func mainTemplate() []uint16 {
 		{style: stop | tab, id: idMainTabVault, class: classButton, text: "&Vault"},
 		{style: stop | tab, id: idMainTabActivity, class: classButton, text: "A&ctivity"},
 		{style: stop | tab, id: idMainTabHosts, class: classButton, text: "Known hos&ts"},
+		{style: stop | tab, id: idMainTabConnections, class: classButton, text: "Conn&ections"},
 		{style: stop | tab, id: idMainTabSettings, class: classButton, text: "Settin&gs"},
 		label(idMainTabLine, 0, ""),
 		// The Keys page's command bar. Add ends the tabs' group.
@@ -334,11 +336,11 @@ func mainTemplate() []uint16 {
 	)
 	items = append(items, activityTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, hostsTemplate(hiddenBtn, hiddenLabel)...)
+	items = append(items, connectionsTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, settingsTemplate(hiddenBtn, hiddenLabel)...)
 	items = append(items, []dlgItem{
 		// Status and footer.
 		label(idMainStatus, ssEndEllipsis, ""),
-		btn(idMainSelftest, "Run s&elftest"),
 		btn(idMainDoctor, "Doctor…"),
 		btn(idMainLogPanel, "Show log"),
 		btn(idMainInfo, "Info…"),

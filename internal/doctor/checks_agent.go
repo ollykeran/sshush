@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/audit"
 	"github.com/ollykeran/sshush/internal/openssh"
+	"github.com/ollykeran/sshush/internal/selftest"
 	"github.com/ollykeran/sshush/internal/transport"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/version"
@@ -56,6 +58,24 @@ func (e *env) serverName(a AgentInfo) string {
 		}
 	}
 	return "another program"
+}
+
+// agentMemory says how the agent keeps secrets in memory, and what would
+// keep them safer.
+func (e *env) agentMemory(context.Context) Result {
+	a := e.agent()
+	switch {
+	case a.Err != nil:
+		return skip("the agent is not running")
+	case !a.Backend.SpeaksOps:
+		return skip("the agent is not sshush's")
+	case a.Memory == nil:
+		return skip("the agent did not say: it is older than this sshush")
+	}
+	if w := a.Memory.Weakness(); w != "" {
+		return warn("%s: %s", audit.Clean(a.Memory.String()), audit.Clean(w))
+	}
+	return ok("%s", audit.Clean(a.Memory.String()))
 }
 
 func (e *env) agentVersion(context.Context) Result {
@@ -142,6 +162,31 @@ func (e *env) agentSign(context.Context) Result {
 		return fail("could not sign with %s: %v", k.Comment, err)
 	}
 	return ok("signed with %s", k.Comment)
+}
+
+// agentLogin does what 'sshush selftest --extended' does: logs in over SSH to
+// a temporary sshush server on 127.0.0.1 with the agent's key. Nothing leaves
+// the machine.
+func (e *env) agentLogin(context.Context) Result {
+	a := e.agent()
+	if r, unknown := keysUnknown(a); unknown {
+		return r
+	}
+	if len(a.Keys) == 0 {
+		return skip("no keys loaded")
+	}
+	if !slices.ContainsFunc(a.Keys, func(k *sshagent.Key) bool { return !openssh.IsSKType(agent.BaseKey(k).Type()) }) {
+		return skip("every key is in a security key, which would have to be touched")
+	}
+	c := e.sys.Login(e.SocketPath)
+	detail := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(c.Detail, "✗ "), "  ✓"))
+	switch c.Status {
+	case selftest.OK:
+		return ok("%s, on a temporary sshush server on this machine", detail)
+	case selftest.Warn:
+		return warn("%s", detail)
+	}
+	return fail("could not log in over SSH to a temporary sshush server on this machine: %s", detail)
 }
 
 func (e *env) tooManyKeys(context.Context) Result {

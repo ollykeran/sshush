@@ -48,6 +48,9 @@ func wslDetail(d wslDistro) string {
 		return d.Name + "\r\n\r\nIt is not running. Set up starts it, and looks first at what is there."
 	}
 	text := d.Name + "\r\n\r\n" + upperFirstRune(strings.Join(strings.Fields(d.State()), " ")) + "."
+	if relayBehind(d.Distro) {
+		text += " Set up updates its relay."
+	}
 	if v := d.InstalledVersion(); v != "" {
 		text += "\r\n\r\nVersion: " + v
 	}

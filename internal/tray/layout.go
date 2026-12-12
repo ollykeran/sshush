@@ -106,7 +106,7 @@ var sectionHeaders = []uint16{idVaultSecHeader, idAutoLockTitle, idVaultFileHead
 // explanations. The Settings page's are in settingsCaptionIDs.
 var secondaryLabels = map[uint16]bool{
 	idVaultPasswdCaption: true, idVaultRecoveryCaption: true, idVaultFileCaption: true,
-	idVaultHelloCaption: true, idAutoLockCaption: true, idKeyAskCaption: true, idHostsCaption: true,
+	idVaultHelloCaption: true, idAutoLockCaption: true, idKeyAskCaption: true, idHostsCaption: true, idConnCaption: true,
 }
 
 // detailButtons are the selected key's actions, in reading order. Remove is
@@ -166,12 +166,13 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 
 	// The page tabs, side by side, the same width.
 	tabY := margin + s(lyTitleH+lyLabelH) + gap
-	tw := max(nat(idMainTabKeys, 90), nat(idMainTabVault, 90), nat(idMainTabSettings, 90), nat(idMainTabActivity, 90), nat(idMainTabHosts, 90))
+	tw := max(nat(idMainTabKeys, 90), nat(idMainTabVault, 90), nat(idMainTabSettings, 90), nat(idMainTabActivity, 90), nat(idMainTabHosts, 90), nat(idMainTabConnections, 90))
 	out[idMainTabKeys] = box{margin, tabY, tw, btnH}
 	out[idMainTabVault] = box{margin + tw, tabY, tw, btnH}
 	out[idMainTabActivity] = box{margin + 2*tw, tabY, tw, btnH}
 	out[idMainTabHosts] = box{margin + 3*tw, tabY, tw, btnH}
-	out[idMainTabSettings] = box{margin + 4*tw, tabY, tw, btnH}
+	out[idMainTabConnections] = box{margin + 4*tw, tabY, tw, btnH}
+	out[idMainTabSettings] = box{margin + 5*tw, tabY, tw, btnH}
 	out[idMainTabLine] = box{margin, tabY + btnH, right - margin, max(s(1), 1)}
 
 	// Command bar: what is not about one key.
@@ -191,16 +192,14 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	// Footer and the status line above it.
 	footY := ch - margin - btnH
 	statusY := footY - gap - s(lyLabelH)
-	out[idMainSelftest] = box{margin, footY, nat(idMainSelftest, 110), btnH}
-	doctorX := margin + out[idMainSelftest].w + gap
-	out[idMainDoctor] = box{doctorX, footY, nat(idMainDoctor, 100), btnH}
-	panelX := doctorX + out[idMainDoctor].w + gap
+	out[idMainDoctor] = box{margin, footY, nat(idMainDoctor, 100), btnH}
+	panelX := margin + out[idMainDoctor].w + gap
 	out[idMainLogPanel] = box{panelX, footY, nat(idMainLogPanel, 110), btnH}
 	// The version is the least of the footer: it shortens, then goes.
 	infoX := panelX + out[idMainLogPanel].w + gap
 	out[idMainInfo] = box{infoX, footY, nat(idMainInfo, 76), btnH}
-	afterSelftest := infoX + out[idMainInfo].w + s(lyMargin)
-	vw := max(min(nat(idMainVersion, 80), right-afterSelftest), 0)
+	afterInfo := infoX + out[idMainInfo].w + s(lyMargin)
+	vw := max(min(nat(idMainVersion, 80), right-afterInfo), 0)
 	out[idMainVersion] = box{right - vw, footY + (btnH-s(lyLabelH))/2, vw, s(lyLabelH)}
 	out[idMainStatus] = box{margin, statusY, right - margin, s(lyLabelH)}
 
@@ -259,6 +258,7 @@ func mainLayout(cw, ch int, m layoutMetrics) map[uint16]box {
 	vaultLayout(out, page, m)
 	activityLayout(out, page, m)
 	hostsLayout(out, page, m)
+	connectionsLayout(out, page, m)
 	settingsLayout(out, page, m)
 	return out
 }

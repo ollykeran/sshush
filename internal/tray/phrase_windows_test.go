@@ -11,7 +11,7 @@ const testPhrase = "one two three four five six seven eight nine ten eleven twel
 
 func openPhrase(t *testing.T) (*uiThread, *testDialog) {
 	t.Helper()
-	u := onDesktop(t, func() { showRecoveryPhrase(0, "Keep it safe.", testPhrase) })
+	u := onDesktop(t, func() { showRecoveryPhrase(0, "Keep it safe.", []byte(testPhrase)) })
 	return u, u.dialog()
 }
 
@@ -28,7 +28,7 @@ func TestPhraseShown(t *testing.T) {
 	}
 	d.click(idOK)
 	u.wait()
-	if phraseDialog.phrase != "" {
+	if phraseDialog.phrase != nil {
 		t.Error("the phrase is kept")
 	}
 }

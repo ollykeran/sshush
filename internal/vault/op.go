@@ -79,8 +79,8 @@ func (a *VaultAgent) handleOp(contents []byte) []byte {
 		return resultFor(a.Unlock(payload))
 
 	case agent.OpUnlockRecovery:
-		mnemonic := strings.Join(strings.Fields(strings.TrimSpace(string(payload))), " ")
-		return resultFor(a.UnlockWithRecovery(mnemonic))
+		defer clear(payload)
+		return resultFor(a.UnlockWithRecovery(payload))
 
 	case agent.OpSessionLoad:
 		fp := strings.TrimSpace(string(payload))
@@ -111,11 +111,16 @@ func (a *VaultAgent) handleOp(contents []byte) []byte {
 		return resultFor(a.setIdentityComment(fp, comment))
 
 	case agent.OpAddKey:
-		addedKey, autoload, keyFilepath, perr := parseAddKeyOptsPayload(payload)
+		pemData, autoload, keyFilepath, perr := splitAddKeyOptsPayload(payload)
 		if perr != nil {
 			return agent.EncodeOpResponse(agent.StatusBadRequest, nil)
 		}
-		return resultFor(a.addKeyWithAutoload(addedKey, autoload, keyFilepath))
+		k, perr := newKeyFromPEM(pemData)
+		if perr != nil {
+			return agent.EncodeOpResponse(agent.StatusBadRequest, nil)
+		}
+		defer k.free()
+		return resultFor(a.addNew(k, sshagent.AddedKey{}, nil, autoload, keyFilepath))
 
 	case agent.OpListIdentities:
 		listing, lerr := a.listing()
@@ -164,15 +169,16 @@ func (a *VaultAgent) handleOp(contents []byte) []byte {
 func (a *VaultAgent) DescribeOp(op byte, payload []byte) (fp, comment string) {
 	switch op {
 	case agent.OpAddKey:
-		key, _, _, err := parseAddKeyOptsPayload(payload)
+		pemData, _, _, err := splitAddKeyOptsPayload(payload)
 		if err != nil {
 			return "", ""
 		}
-		signer, err := hw.NewSigner(key.PrivateKey)
+		k, err := newKeyFromPEM(pemData)
 		if err != nil {
 			return "", ""
 		}
-		return fingerprint(signer.PublicKey()), key.Comment
+		k.free()
+		return fingerprint(k.pub), k.comment
 	case agent.OpSessionLoad, agent.OpSessionUnload:
 		fp = strings.TrimSpace(string(payload))
 	case agent.OpSetAutoload:

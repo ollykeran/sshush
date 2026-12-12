@@ -12,6 +12,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	zone "github.com/lrstanley/bubblezone"
 	"github.com/ollykeran/sshush/internal/agent"
+	"github.com/ollykeran/sshush/internal/secretinput"
+	"github.com/ollykeran/sshush/internal/securemem"
 	"github.com/ollykeran/sshush/internal/utils"
 	"github.com/ollykeran/sshush/internal/vaultops"
 )
@@ -51,7 +53,7 @@ type vaultOpResultMsg struct {
 // only when recovery was generated (the caller must show it once and never store it
 // anywhere but recoveryFile).
 type vaultInitResultMsg struct {
-	mnemonic     string
+	mnemonic     []byte // in secure memory
 	recoveryFile string
 	err          error
 }
@@ -99,7 +101,7 @@ type VaultScreen struct {
 
 	fileSelector *FileSelector
 
-	passInput      textinput.Model
+	passInput      secretinput.Model
 	showPass       bool
 	passAction     string // "init-pass", "init-confirm", "unlock"
 	initPassphrase []byte
@@ -117,9 +119,12 @@ type VaultScreen struct {
 	metaField metaField
 	metaKey   string
 
+	// recoveryDisplay shows a new vault's recovery phrase, kept in secure
+	// memory and freed when the display is dismissed. Drawing it makes
+	// strings of it, which nothing can clear: the view is the one place.
 	recoveryDisplay struct {
 		visible bool
-		phrase  string
+		phrase  []byte
 		file    string
 	}
 
@@ -135,10 +140,9 @@ type VaultScreen struct {
 func NewVaultScreen(sk *Skeleton, configPath, socketPath, vaultPath string) *VaultScreen {
 	prefix := zone.NewPrefix()
 
-	pi := textinput.New()
+	pi := secretinput.New()
 	pi.Placeholder = "passphrase"
-	pi.EchoMode = textinput.EchoPassword
-	pi.EchoCharacter = '*'
+	pi.EchoChar = '*'
 
 	ri := textinput.New()
 	ri.Placeholder = "24-word recovery phrase"
@@ -297,13 +301,14 @@ func (s *VaultScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		s.statusErr = false
 		s.vaultInitialized = true
-		if msg.mnemonic != "" {
+		if len(msg.mnemonic) != 0 {
+			securemem.Free(s.recoveryDisplay.phrase)
 			s.recoveryDisplay.visible = true
 			s.recoveryDisplay.phrase = msg.mnemonic
 			s.recoveryDisplay.file = msg.recoveryFile
 		}
 		s.status = "vault initialized"
-		if msg.mnemonic == "" {
+		if len(msg.mnemonic) == 0 {
 			s.status = "vault initialized without a recovery phrase"
 		}
 		return s, listVaultIdentitiesCmd(s.vaultPath, s.socketPath)
@@ -323,6 +328,8 @@ func (s *VaultScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if s.recoveryDisplay.visible {
 			s.recoveryDisplay.visible = false
+			securemem.Free(s.recoveryDisplay.phrase)
+			s.recoveryDisplay.phrase = nil
 			return s, nil
 		}
 		if s.showPass {
@@ -464,10 +471,12 @@ func (s *VaultScreen) handlePassInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 	case "esc":
 		s.showPass = false
 		s.passInput.Blur()
+		s.passInput.Reset()
+		securemem.Free(s.initPassphrase)
 		s.initPassphrase = nil
 		return s, nil
 	case "enter":
-		value := []byte(s.passInput.Value())
+		value := s.passInput.Take()
 		switch s.passAction {
 		case "init-pass":
 			if len(value) == 0 {
@@ -477,16 +486,17 @@ func (s *VaultScreen) handlePassInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 			}
 			s.initPassphrase = value
 			s.passAction = "init-confirm"
-			s.passInput.SetValue("")
 			s.passInput.Placeholder = "confirm passphrase"
 			return s, nil
 		case "init-confirm":
-			if string(value) != string(s.initPassphrase) {
+			match := string(value) == string(s.initPassphrase)
+			securemem.Free(value)
+			if !match {
 				s.status = "passphrases do not match"
 				s.statusErr = true
 				s.passAction = "init-pass"
-				s.passInput.SetValue("")
 				s.passInput.Placeholder = "new vault passphrase"
+				securemem.Free(s.initPassphrase)
 				s.initPassphrase = nil
 				return s, nil
 			}
@@ -504,6 +514,7 @@ func (s *VaultScreen) handlePassInput(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 			s.statusErr = false
 			return s, unlockVaultPassphraseCmd(s.socketPath, value)
 		}
+		securemem.Free(value)
 		return s, nil
 	}
 	var cmd tea.Cmd
@@ -518,7 +529,8 @@ func (s *VaultScreen) handleRecoveryInput(msg tea.KeyPressMsg) (tea.Model, tea.C
 		s.recoveryInput.Blur()
 		return s, nil
 	case "enter":
-		mnemonic := strings.TrimSpace(s.recoveryInput.Value())
+		mnemonic := []byte(s.recoveryInput.Value()) // its whitespace is the vault's to collapse
+		s.recoveryInput.SetValue("")
 		s.showRecovery = false
 		s.recoveryInput.Blur()
 		s.status = "unlocking..."
@@ -649,9 +661,10 @@ func (s *VaultScreen) startAdd(autoload bool) tea.Cmd {
 func (s *VaultScreen) startInit(withRecovery bool) tea.Cmd {
 	s.showPass = true
 	s.passAction = "init-pass"
+	securemem.Free(s.initPassphrase)
 	s.initPassphrase = nil
 	s.initRecovery = withRecovery
-	s.passInput.SetValue("")
+	s.passInput.Reset()
 	s.passInput.Placeholder = "new vault passphrase"
 	if !withRecovery {
 		s.passInput.Placeholder = "new vault passphrase (no recovery phrase)"
@@ -669,7 +682,7 @@ func (s *VaultScreen) startUnlockPassphrase() tea.Cmd {
 	}
 	s.showPass = true
 	s.passAction = "unlock"
-	s.passInput.SetValue("")
+	s.passInput.Reset()
 	s.passInput.Placeholder = "unlock passphrase"
 	return s.passInput.Focus()
 }
@@ -899,7 +912,7 @@ func (s *VaultScreen) View() tea.View {
 	if s.recoveryDisplay.visible {
 		title := st.SectionTitleStyle.Render("Vault initialized — recovery phrase (write these down)")
 		boxW := sectionBoxWidth(width) - 4
-		body := lipgloss.NewStyle().Width(boxW).Render(s.recoveryDisplay.phrase)
+		body := lipgloss.NewStyle().Width(boxW).Render(string(s.recoveryDisplay.phrase))
 		box := st.FocusedBorderStyle.Width(boxW).Render(body)
 		hint := st.DimStyle.Render("Also written to " + utils.DisplayPath(s.recoveryDisplay.file) + " (readable only by you). Press any key to continue.")
 		return tea.NewView(lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center,
@@ -1096,11 +1109,7 @@ func listVaultIdentitiesCmd(vaultPath, socketPath string) tea.Cmd {
 
 func initVaultCmd(vaultPath string, passphrase []byte, withRecovery bool) tea.Cmd {
 	return func() tea.Msg {
-		defer func() {
-			for i := range passphrase {
-				passphrase[i] = 0
-			}
-		}()
+		defer securemem.Free(passphrase)
 		res, err := vaultops.Init(vaultEnv(vaultPath, ""), passphrase, vaultops.InitOptions{Recovery: withRecovery})
 		if err != nil {
 			return vaultInitResultMsg{err: vaultStatusErr(err)}
@@ -1151,11 +1160,7 @@ func setVaultAutoloadCmd(socketPath, fingerprint string, on bool) tea.Cmd {
 
 func unlockVaultPassphraseCmd(socketPath string, passphrase []byte) tea.Cmd {
 	return func() tea.Msg {
-		defer func() {
-			for i := range passphrase {
-				passphrase[i] = 0
-			}
-		}()
+		defer securemem.Free(passphrase)
 		if err := vaultops.UnlockPassphrase(vaultEnv("", socketPath), passphrase); err != nil {
 			return vaultOpResultMsg{err: vaultStatusErr(err)}
 		}
@@ -1163,8 +1168,9 @@ func unlockVaultPassphraseCmd(socketPath string, passphrase []byte) tea.Cmd {
 	}
 }
 
-func unlockVaultRecoveryCmd(socketPath, mnemonic string) tea.Cmd {
+func unlockVaultRecoveryCmd(socketPath string, mnemonic []byte) tea.Cmd {
 	return func() tea.Msg {
+		defer clear(mnemonic)
 		if err := vaultops.UnlockRecovery(vaultEnv("", socketPath), mnemonic); err != nil {
 			return vaultOpResultMsg{err: vaultStatusErr(err)}
 		}

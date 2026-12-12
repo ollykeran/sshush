@@ -17,6 +17,7 @@ import (
 	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/platform"
 	"github.com/ollykeran/sshush/internal/platform/wincng"
+	"github.com/ollykeran/sshush/internal/selftest"
 	"github.com/ollykeran/sshush/internal/transport"
 	"github.com/ollykeran/sshush/internal/version"
 	ssh "golang.org/x/crypto/ssh"
@@ -50,6 +51,7 @@ type fake struct {
 	checksum           version.ChecksumResult
 	checksumErr        error
 	signErr            error
+	login              selftest.Check
 	noDevice           string
 	running, probe     string // what wsl.exe says
 	elevated           bool
@@ -119,9 +121,15 @@ func (f *fake) RunElevated(_ context.Context, args ...string) error {
 	f.note(append([]string{"elevated"}, args...)...)
 	return nil
 }
-func (f *fake) IsElevated() bool                              { return f.elevated }
-func (f *fake) Agent(string) AgentInfo                        { return f.agent }
-func (f *fake) Sign(string, *sshagent.Key) error              { return f.signErr }
+func (f *fake) IsElevated() bool                 { return f.elevated }
+func (f *fake) Agent(string) AgentInfo           { return f.agent }
+func (f *fake) Sign(string, *sshagent.Key) error { return f.signErr }
+func (f *fake) Login(string) selftest.Check {
+	if f.login == (selftest.Check{}) {
+		return selftest.Check{Name: "ssh", Detail: "logged in to 127.0.0.1:2222 with me  ✓", Status: selftest.OK}
+	}
+	return f.login
+}
 func (f *fake) Answers(path string) bool                      { return f.answers[path] }
 func (f *fake) DaemonPID() (int, bool)                        { return f.daemonPID, f.daemonPID != 0 }
 func (f *fake) UsePipe(p string) error                        { f.note("pipe", p); return nil }
@@ -223,6 +231,15 @@ func TestChecks(t *testing.T) {
 		{"list fails", "agent.keys", func(f *fake, o *Options) { f.agent.KeysErr = errors.New("no") }, Fail, "", ""},
 		{"signs", "agent.sign", nil, OK, "", ""},
 		{"does not", "agent.sign", func(f *fake, o *Options) { f.signErr = errors.New("refused") }, Fail, "refused", ""},
+		{"logs in", "agent.login", nil, OK, "logged in to 127.0.0.1:2222 with me,", ""},
+		{"cannot log in", "agent.login", func(f *fake, o *Options) {
+			f.login = selftest.Check{Name: "ssh", Detail: "✗ login to 127.0.0.1:2222: refused", Status: selftest.Fail}
+		}, Fail, "machine: login to 127.0.0.1:2222: refused", ""},
+		{"constrained", "agent.login", func(f *fake, o *Options) {
+			f.login = selftest.Check{Name: "ssh", Detail: "every key is constrained", Status: selftest.Warn}
+		}, Warn, "constrained", ""},
+		{"no keys to log in with", "agent.login", func(f *fake, o *Options) { f.agent = up(t, 0) }, Skip, "", ""},
+		{"down, no login", "agent.login", func(f *fake, o *Options) { f.agent = down }, Skip, "", ""},
 
 		{"absent", "win.sshagent-service", nil, OK, "", ""},
 		{"holds the pipe", "win.sshagent-service", func(f *fake, o *Options) { f.service = platform.ServiceState{Exists: true, Running: true} }, Fail, "holds the pipe",
@@ -487,7 +504,7 @@ func TestBackground(t *testing.T) {
 	_, o := healthy(t)
 	o.Background = true
 	for _, c := range Checks(o) {
-		if c.ID == "agent.sign" || c.ID == "binaries.checksum" || c.ID == "wsl.distros" {
+		if c.ID == "agent.sign" || c.ID == "agent.login" || c.ID == "binaries.checksum" || c.ID == "wsl.distros" {
 			t.Errorf("%s runs in the background", c.ID)
 		}
 	}
@@ -576,5 +593,12 @@ func TestDevices(t *testing.T) {
 		if got, err := RunOne(context.Background(), o, tc.id); err != nil || got.Status != tc.want {
 			t.Errorf("%+v: %+v %v", tc, got, err)
 		}
+	}
+}
+
+func TestParseProbeHomeAndSocket(t *testing.T) {
+	d := parseProbe("Ubuntu", "home /home/a b\nsshconfig /home/a b/dots/ssh_config\nversion \nrelay sshush-wsl-relay 1\nsocket /home/a b/.ssh/s.sock\nanswers 0\nconfig\n")
+	if d.Home != "/home/a b" || d.Socket != "/home/a b/.ssh/s.sock" || !d.Answers || d.SSHConfig != "/home/a b/dots/ssh_config" {
+		t.Errorf("got %+v", d)
 	}
 }

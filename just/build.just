@@ -8,9 +8,15 @@ build arch="": deps
       mkdir -p "$out_dir"
       local ext=""
       if [ "$os" = "windows" ]; then ext=".exe"; fi
-      CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshushd$ext" ./cmd/sshushd
-      CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshush$ext" ./cmd/sshush
-      CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshush-sign$ext" ./cmd/sshush-sign
+      # runtime/secret, where Go has it: securemem.Do erases what work on
+      # secrets leaves in registers, on the stack and in the heap.
+      local experiment="${GOEXPERIMENT:-}"
+      if [ "$os" = "linux" ] && { [ "$goarch" = "amd64" ] || [ "$goarch" = "arm64" ]; }; then
+        experiment="${experiment:+$experiment,}runtimesecret"
+      fi
+      GOEXPERIMENT="$experiment" CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshushd$ext" ./cmd/sshushd
+      GOEXPERIMENT="$experiment" CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshush$ext" ./cmd/sshush
+      GOEXPERIMENT="$experiment" CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshush-sign$ext" ./cmd/sshush-sign
       if [ "$os" = "windows" ]; then
         # GUI subsystem: Windows opens no console window for the tray.
         CGO_ENABLED=0 GOOS="$os" GOARCH="$goarch" go build "$@" -ldflags "-H=windowsgui -X github.com/ollykeran/sshush/internal/version.Version={{ version }}" -o "$out_dir/sshush-tray$ext" ./cmd/sshush-tray

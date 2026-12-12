@@ -1,11 +1,13 @@
 package tray
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/audit"
@@ -116,16 +118,75 @@ func requestLabel(e agent.Event) string {
 	return e.Op
 }
 
-// activityMatches reports whether e has every word of filter somewhere in
-// what its row says, or in its program's path, its fingerprint or its way in.
+// activityMatches reports whether every word of filter is in what e's row
+// says, or in its program's path, its fingerprint or its way in. A word is
+// matched loosely in a column: its letters in order within the one column,
+// with anything between them, so "gt" finds git and "sgn" Sign. The rest,
+// which is not shown, has to have the word as it is: a fingerprint or a long
+// path has nearly any letters in some order.
 func activityMatches(e agent.Event, filter string) bool {
-	text := strings.ToLower(strings.Join(append(activityRow(e), e.Exe, e.KeyFP, e.Via, e.Op, e.Detail), "\n"))
+	row := activityRow(e)
+	for i, f := range row {
+		row[i] = strings.ToLower(f)
+	}
+	hidden := strings.ToLower(strings.Join([]string{e.Exe, e.KeyFP, e.Via, e.Op, e.Detail}, "\n"))
 	for _, word := range strings.Fields(strings.ToLower(filter)) {
-		if !strings.Contains(text, word) {
+		if !strings.Contains(hidden, word) && !slices.ContainsFunc(row, func(f string) bool { return fuzzyContains(f, word) }) {
 			return false
 		}
 	}
 	return true
+}
+
+// fuzzyContains reports whether the runes of word are in text in order, not
+// necessarily side by side.
+func fuzzyContains(text, word string) bool {
+	for _, r := range word {
+		i := strings.IndexRune(text, r)
+		if i < 0 {
+			return false
+		}
+		text = text[i+utf8.RuneLen(r):]
+	}
+	return true
+}
+
+// activityNewest is the order the Activity list starts in: by time, newest
+// first.
+var activityNewest = listOrder{col: 0, desc: true}
+
+// sortActivity puts events, newest first, in the order o. Events that tie
+// stay newest first, whichever way the column goes.
+func sortActivity(events []agent.Event, o listOrder) {
+	if o == activityNewest {
+		return
+	}
+	slices.SortStableFunc(events, func(a, b agent.Event) int {
+		var c int
+		if o.col == 0 {
+			c = a.Time.Compare(b.Time)
+		} else if o.col < len(activityColumns) {
+			c = cmp.Compare(strings.ToLower(activityRow(a)[o.col]), strings.ToLower(activityRow(b)[o.col]))
+		}
+		if o.desc {
+			return -c
+		}
+		return c
+	})
+}
+
+// activityClicked is the order after the heading of col is clicked: as
+// listOrder.clicked, but Time, which was not the order, starts newest first.
+func (o listOrder) activityClicked(col int) listOrder {
+	if col == 0 && o.col != 0 {
+		return activityNewest
+	}
+	return o.clicked(col)
+}
+
+// sameEvent reports whether a and b are the one event.
+func sameEvent(a, b agent.Event) bool {
+	return a.Run == b.Run && a.Seq == b.Seq && a.Time.Equal(b.Time)
 }
 
 // activityMax is how many events the tray keeps.
@@ -343,6 +404,6 @@ func activityTemplate(btn func(uint16, string) dlgItem, label func(uint16, uint3
 		label(idActFilterLabel, 0, "Filter"),
 		{style: wsChild | wsTabStop | esAutoHScroll, exStyle: wsExClientEdge, id: idActFilter, class: classEdit},
 		btn(idActOpenLog, "Open log file"),
-		{style: wsChild | wsTabStop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway | lvsNoSortHeader, id: idActList, className: classListView, text: "Activity"},
+		{style: wsChild | wsTabStop | wsBorder | lvsReport | lvsSingleSel | lvsShowSelAlway, id: idActList, className: classListView, text: "Activity"},
 	}
 }

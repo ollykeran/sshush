@@ -21,6 +21,7 @@ func TestDialogNames(t *testing.T) {
 		"hello":         inputTemplate(helloUnlockSpec(quickunlock.Hello)),
 		"TPM":           inputTemplate(helloUnlockSpec(quickunlock.TPM)),
 		"phrase":        phraseTemplate("Keep it safe."),
+		"host keys":     hostsAddTemplate(),
 		"approval":      approvalTemplate(local, agent.ApprovalState{}),
 		"approval once": approvalTemplate(once, agent.ApprovalState{}),
 	} {

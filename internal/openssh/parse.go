@@ -1,6 +1,7 @@
 package openssh
 
 import (
+	"bytes"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -126,6 +127,8 @@ func PublicKeyBlob(data []byte) (pub []byte, encrypted bool, err error) {
 		return nil, false, ErrNotOpenSSHKey
 	}
 	key := block.Bytes
+	// It holds the private key too, unencrypted in an unencrypted file.
+	defer clear(key)
 	if len(key) < len(openssh_auth_magic) || string(key[:len(openssh_auth_magic)]) != openssh_auth_magic {
 		return nil, false, ErrNotOpenSSHKey
 	}
@@ -140,5 +143,5 @@ func PublicKeyBlob(data []byte) (pub []byte, encrypted bool, err error) {
 	if err := ssh.Unmarshal(key[len(openssh_auth_magic):], &outer); err != nil || outer.NumKeys != 1 {
 		return nil, false, ErrNotOpenSSHKey
 	}
-	return outer.PublicKey, outer.CipherName != "none", nil
+	return bytes.Clone(outer.PublicKey), outer.CipherName != "none", nil
 }

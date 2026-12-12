@@ -11,6 +11,7 @@ import (
 	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/kdf"
 	"github.com/ollykeran/sshush/internal/securemem"
+	"github.com/ollykeran/sshush/internal/securesign"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
@@ -23,7 +24,7 @@ const ExtensionQuery = "query"
 type VaultAgent struct {
 	store            *VaultStore
 	mu               sync.RWMutex
-	masterKey        []byte               // nil when locked; freed on Lock(), so used only under mu (see setMasterKey)
+	masterKey        *securemem.Sealed    // nil when locked; destroyed on Lock(), so used only under mu (see setMasterKey)
 	unlockedAt       time.Time            // when masterKey was set
 	sessionAutoload0 map[string]struct{}  // fingerprints added this run with autoload=0 (visible until restart)
 	sessionExpiry    map[string]time.Time // when keys in sessionAutoload0 leave it, for those that do
@@ -181,6 +182,10 @@ func (a *VaultAgent) listing() (Listing, error) {
 	return Listing{VaultPath: a.store.Path(), Identities: identities, Info: Describe(a.store), HasInfo: true}, nil
 }
 
+// CopiesAddedKeys implements agent.KeyCopier: Add keeps a key encrypted, so
+// what it was given may be zeroed after.
+func (a *VaultAgent) CopiesAddedKeys() bool { return true }
+
 // Add encrypts the private key and adds it to the store with autoload=false,
 // and adds the fingerprint to the session set so the key is visible until restart.
 // A certificate is kept with the identity of its key.
@@ -207,13 +212,20 @@ func (a *VaultAgent) addKeyWithAutoload(key sshagent.AddedKey, autoload bool, ke
 // addKey is addKeyWithAutoload with what the key is constrained to for this
 // run, or nil to leave that as it is.
 func (a *VaultAgent) addKey(key sshagent.AddedKey, dest *agent.Destinations, autoload bool, keyFilepath string) error {
+	k, err := newKeyOf(key.PrivateKey, key.Comment)
+	if err != nil {
+		return err
+	}
+	defer k.free()
+	return a.addNew(k, key, dest, autoload, keyFilepath)
+}
+
+// addNew adds k, with the certificate and constraints of key, whose private
+// key it does not use.
+func (a *VaultAgent) addNew(k newKey, key sshagent.AddedKey, dest *agent.Destinations, autoload bool, keyFilepath string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	signer, err := hw.NewSigner(key.PrivateKey)
-	if err != nil {
-		return fmt.Errorf("vault: create signer: %w", err)
-	}
-	pub := signer.PublicKey()
+	pub := k.pub
 	pubBlob := pub.Marshal()
 	fp := fingerprint(pub)
 	if a.masterKey == nil {
@@ -224,24 +236,23 @@ func (a *VaultAgent) addKey(key sshagent.AddedKey, dest *agent.Destinations, aut
 			return err
 		}
 	}
-	key.PrivateKey = a.keepProtection(key.PrivateKey, fp)
-	plain, err := marshalPrivateKey(key.PrivateKey)
+	plain, hardware, err := a.encodedFor(k, fp)
 	if err != nil {
-		return fmt.Errorf("vault: marshal private key: %w", err)
+		return err
 	}
-	encrypted, err := encryptBlob(a.masterKey, plain)
+	encrypted, err := a.encrypt(plain)
+	wipe(plain)
 	if err != nil {
 		return fmt.Errorf("vault: encrypt key blob: %w", err)
 	}
-	wipe(plain)
 	id := Identity{
 		Fingerprint:   fp,
 		PublicKey:     pubBlob,
 		EncryptedBlob: encrypted,
-		Comment:       key.Comment,
+		Comment:       k.comment,
 		Filepath:      keyFilepath,
 		Autoload:      autoload,
-		Hardware:      hardwareOf(key.PrivateKey),
+		Hardware:      hardware,
 	}
 	// Adding a key again never takes away what must be asked before its use.
 	old, stored := a.identity(fp)
@@ -348,7 +359,8 @@ func (a *VaultAgent) Lock(passphrase []byte) error {
 }
 
 // UnlockWithRecovery restores the master key using the recovery phrase and marks the vault unlocked.
-func (a *VaultAgent) UnlockWithRecovery(mnemonic string) error {
+// The phrase's whitespace is collapsed first, as typed phrases' are.
+func (a *VaultAgent) UnlockWithRecovery(mnemonic []byte) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.adopt()
@@ -358,7 +370,9 @@ func (a *VaultAgent) UnlockWithRecovery(mnemonic string) error {
 		// Legacy callers still see a generic failure; sshush-op reports the reason.
 		return errNoRecovery
 	}
-	recoveryKey := kdf.DeriveKey([]byte(mnemonic), meta.RecoverySalt)
+	phrase := normalizeMnemonic(mnemonic)
+	defer securemem.Free(phrase)
+	recoveryKey := kdf.DeriveKey(phrase, meta.RecoverySalt)
 	defer wipe(recoveryKey)
 	masterKey, err := decryptBlob(recoveryKey, meta.WrappedMasterKey)
 	if err != nil {
@@ -397,66 +411,82 @@ func (a *VaultAgent) adopt() {
 	}
 }
 
-// signerForKey decrypts the identity blob for key and returns an ssh.Signer.
-// Only allows signing for keys that are listed (autoload=true or in session set).
-// The decrypted key material is wiped before returning.
-func (a *VaultAgent) signerForKey(key ssh.PublicKey) (ssh.Signer, error) {
-	// Held until the key is decrypted: locking frees the master key.
+// sign signs data with key's private key, which only keys that are listed
+// (autoload=true or in session set) may do. The key is decrypted into secure
+// memory and signed with by securesign.Sign, which leaves nothing of it in
+// memory. One in hardware is signed with after the lock is released: it
+// waits for the user, and counts for nothing if the vault was locked
+// meanwhile.
+func (a *VaultAgent) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
+	if err := a.purgeExpired(); err != nil {
+		return nil, err
+	}
+	sig, hwSigner, err := a.signSoftware(key, data, flags)
+	if err != nil || hwSigner == nil {
+		return sig, err
+	}
+	sig, err = agent.SignWithSigner(hwSigner, data, flags)
+	if err == nil && a.Locked() {
+		return nil, errLocked
+	}
+	return sig, err
+}
+
+// signSoftware is sign under the lock: the signature, or for a key in
+// hardware its signer.
+func (a *VaultAgent) signSoftware(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlags) (sig *ssh.Signature, hwSigner ssh.Signer, err error) {
+	// Held until the key is decrypted: locking destroys the master key.
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.masterKey == nil {
-		return nil, errLocked
+		return nil, nil, errLocked
 	}
 	fp := fingerprint(key)
 	encrypted, autoload, found := a.store.GetIdentity(fp)
 	_, inSession := a.sessionAutoload0[fp]
 	if !found {
-		return nil, errKeyNotFound
+		return nil, nil, errKeyNotFound
 	}
 	if !autoload && !inSession {
-		return nil, errKeyNotFound
+		return nil, nil, errKeyNotFound
 	}
 	// A certificate's signatures are its key's, but it must be one of ours.
 	base := agent.BaseKey(key)
 	if cert := agent.CertOf(key); cert != nil && !a.hasCertificate(fp, cert) {
-		return nil, errKeyNotFound
+		return nil, nil, errKeyNotFound
 	}
-	plain, err := decryptBlobSecure(a.masterKey, encrypted)
+	plain, err := a.decryptSecure(encrypted)
 	if err != nil {
-		return nil, fmt.Errorf("vault: decrypt key for signing: %w", err)
+		return nil, nil, fmt.Errorf("vault: decrypt key for signing: %w", err)
 	}
 	defer securemem.Free(plain)
-	priv, err := unmarshalPrivateKey(plain, base.Type())
-	if err != nil {
-		return nil, fmt.Errorf("vault: unmarshal private key: %w", err)
+	if k, _, ok, err := hw.Parse(plain, nil); ok {
+		if err != nil {
+			return nil, nil, fmt.Errorf("vault: %w", err)
+		}
+		signer, err := hw.NewSigner(k)
+		if err != nil {
+			return nil, nil, fmt.Errorf("vault: create signer: %w", err)
+		}
+		return nil, signer, nil
 	}
-	signer, err := hw.NewSigner(priv)
-	if err != nil {
-		return nil, fmt.Errorf("vault: create signer: %w", err)
+	algorithm := ""
+	switch flags {
+	case 0:
+	case sshagent.SignatureFlagRsaSha256:
+		algorithm = ssh.KeyAlgoRSASHA256
+	case sshagent.SignatureFlagRsaSha512:
+		algorithm = ssh.KeyAlgoRSASHA512
+	default:
+		return nil, nil, fmt.Errorf("agent: unsupported signature flags: %d", flags)
 	}
-	return signer, nil
+	sig, err = securesign.Sign(base, plain, data, algorithm)
+	return sig, nil, err
 }
 
-// Sign decrypts the key blob, signs data, then zeros the decrypted buffer.
+// Sign signs data with key: see sign.
 func (a *VaultAgent) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error) {
-	if err := a.purgeExpired(); err != nil {
-		return nil, err
-	}
-	signer, err := a.signerForKey(key)
-	if err != nil {
-		return nil, err
-	}
-	return a.signWith(signer, data, 0)
-}
-
-// signWith has signer sign. One whose key is in hardware waits for the user,
-// and it counts for nothing if the vault was locked in the meantime.
-func (a *VaultAgent) signWith(signer ssh.Signer, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
-	sig, err := agent.SignWithSigner(signer, data, flags)
-	if _, ok := hw.InfoOf(signer); ok && err == nil && a.Locked() {
-		return nil, errLocked
-	}
-	return sig, err
+	return a.sign(key, data, 0)
 }
 
 // Signers is not supported: we do not keep decrypted keys in memory.
@@ -468,17 +498,7 @@ func (a *VaultAgent) Signers() ([]ssh.Signer, error) {
 // keyring: flags == 0 signs with the default algorithm; rsa-sha2-256/512 use
 // SignWithAlgorithm; any other flags are unsupported.
 func (a *VaultAgent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
-	if flags == 0 {
-		return a.Sign(key, data)
-	}
-	if err := a.purgeExpired(); err != nil {
-		return nil, err
-	}
-	signer, err := a.signerForKey(key)
-	if err != nil {
-		return nil, err
-	}
-	return a.signWith(signer, data, flags)
+	return a.sign(key, data, flags)
 }
 
 // sessionLoad marks a non-autoload identity as visible in this session (until daemon restart).

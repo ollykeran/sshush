@@ -80,4 +80,4 @@ What changes is shown, and you are asked before anything you had set is replaced
 | `sshush known-hosts remove <host>` | take a host out, as `ssh-keygen -R` does, keeping `known_hosts.old` |
 | `sshush known-hosts check <host>` | ask the host for its key and compare it, signing in to nothing |
 
-The tray has a page for it. When ssh says "REMOTE HOST IDENTIFICATION HAS CHANGED", find out why before you remove the host: somebody may be posing as it.
+The tray has a page for it, sorted by any column with a click on its heading. Its **Add…** asks a host for its keys, as `ssh-keyscan` does, or takes lines pasted from `ssh-keyscan` or another `known_hosts`, and shows their fingerprints before it adds them: compare those with ones whoever runs the host gave you. A key that differs from the one already there is not added from a host asked. When ssh says "REMOTE HOST IDENTIFICATION HAS CHANGED", find out why before you remove the host: somebody may be posing as it.

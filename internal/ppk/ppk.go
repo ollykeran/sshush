@@ -35,7 +35,8 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/crypto/argon2"
+	"github.com/ollykeran/sshush/internal/kdf/argon2"
+	"github.com/ollykeran/sshush/internal/securemem"
 	ssh "golang.org/x/crypto/ssh"
 )
 
@@ -146,7 +147,7 @@ func Parse(data, passphrase []byte) (*Key, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer clear(cipherKey)
+	defer securemem.Free(cipherKey) // the start of Argon2's output, so all of it
 	defer clear(macKey)
 
 	private := f.private
@@ -160,6 +161,7 @@ func Parse(data, passphrase []byte) (*Key, error) {
 		}
 		private = make([]byte, len(f.private))
 		cipher.NewCBCDecrypter(block, iv).CryptBlocks(private, f.private)
+		securemem.Wipe(block)
 		defer clear(private)
 	}
 

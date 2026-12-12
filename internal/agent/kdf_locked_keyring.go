@@ -13,6 +13,7 @@ import (
 
 	"github.com/ollykeran/sshush/internal/hw"
 	"github.com/ollykeran/sshush/internal/kdf"
+	"github.com/ollykeran/sshush/internal/securemem"
 	ssh "golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
@@ -47,7 +48,7 @@ type KDFLockedKeyring struct {
 
 	locked     bool
 	salt       []byte
-	derivedKey []byte // 32-byte kdf.DeriveKey output
+	derivedKey *securemem.Sealed // 32-byte kdf.DeriveKey output
 
 	pending  []PendingKey
 	mode     string // an Encrypted constant, for rescans
@@ -181,7 +182,13 @@ func (k *KDFLockedKeyring) addInner(key sshagent.AddedKey) error {
 		return err
 	}
 	key.ConstraintExtensions = nil
-	signer, err := hw.NewSigner(key.PrivateKey)
+	pub, err := publicKeyOf(key.PrivateKey)
+	if h, ok := key.PrivateKey.(*hw.Key); ok {
+		var signer ssh.Signer
+		if signer, err = hw.NewSigner(h); err == nil {
+			pub = signer.PublicKey()
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -191,12 +198,12 @@ func (k *KDFLockedKeyring) addInner(key sshagent.AddedKey) error {
 		}
 	}
 	if key.Certificate != nil {
-		if err := CheckCertificate(key.Certificate, signer.PublicKey()); err != nil {
+		if err := CheckCertificate(key.Certificate, pub); err != nil {
 			return err
 		}
 	}
 	// Before the key is there to be used.
-	fp := KeyFingerprint(signer.PublicKey())
+	fp := KeyFingerprint(pub)
 	if confirm {
 		p := k.policies[fp]
 		p.Confirm = true
@@ -385,7 +392,11 @@ func (k *KDFLockedKeyring) unlockDeferred(i int) error {
 		k.logf("sign with %s refused: %v", p.Path, err)
 		return fmt.Errorf("%w: %s: %v", ErrKeyNeedsPassphrase, p.Name(), err)
 	}
-	if err := k.addInner(sshagent.AddedKey{PrivateKey: raw, Comment: p.Name()}); err != nil {
+	err = k.addInner(sshagent.AddedKey{PrivateKey: raw, Comment: p.Name()})
+	if copiesAddedKeys(k.inner) {
+		securemem.WipeKey(raw)
+	}
+	if err != nil {
 		return err
 	}
 	if cert, err := CertificateBeside(p.Path, p.PublicKey); err != nil {
@@ -405,16 +416,14 @@ func (k *KDFLockedKeyring) logf(format string, args ...any) {
 
 func (k *KDFLockedKeyring) wipeVerifier() {
 	wipeBytes(k.salt)
-	wipeBytes(k.derivedKey)
+	k.derivedKey.Destroy()
 	k.salt = nil
 	k.derivedKey = nil
 }
 
-func wipeBytes(b []byte) {
-	for i := range b {
-		b[i] = 0
-	}
-}
+// wipeBytes zeroes b, and frees it if it is from securemem (as kdf.DeriveKey's
+// keys are).
+func wipeBytes(b []byte) { securemem.Free(b) }
 
 // Lock implements sshagent.Agent. Passphrase is used only to derive and store a verifier; it is not retained.
 func (k *KDFLockedKeyring) Lock(passphrase []byte) error {
@@ -429,8 +438,9 @@ func (k *KDFLockedKeyring) Lock(passphrase []byte) error {
 	}
 	derived := kdf.DeriveKey(passphrase, salt)
 	k.salt = append([]byte(nil), salt...)
-	k.derivedKey = derived
+	k.derivedKey, _ = securemem.Seal(derived) // fails only for an empty one
 	k.locked = true
+	securemem.Purge() // what signing left in freed memory
 	return nil
 }
 
@@ -442,7 +452,11 @@ func (k *KDFLockedKeyring) Unlock(passphrase []byte) error {
 		return errKDFAgentNotLocked
 	}
 	got := kdf.DeriveKey(passphrase, k.salt)
-	ok := kdf.ConstantTimeCompare(got, k.derivedKey)
+	ok := false
+	_ = k.derivedKey.Open(func(want []byte) error {
+		ok = kdf.ConstantTimeCompare(got, want)
+		return nil
+	})
 	wipeBytes(got)
 	if !ok {
 		return errKDFAgentIncorrectPassphrase
@@ -608,7 +622,12 @@ func (k *KDFLockedKeyring) Extension(extensionType string, contents []byte) ([]b
 	return k.inner.Extension(extensionType, contents)
 }
 
+// CopiesAddedKeys implements [KeyCopier], as the keyring it holds keys in
+// does.
+func (k *KDFLockedKeyring) CopiesAddedKeys() bool { return copiesAddedKeys(k.inner) }
+
 var (
+	_ KeyCopier         = (*KDFLockedKeyring)(nil)
 	_ CertificateSetter = (*KDFLockedKeyring)(nil)
 	_ DestinationKeeper = (*KDFLockedKeyring)(nil)
 	_ ExpiryNotifier    = (*KDFLockedKeyring)(nil)

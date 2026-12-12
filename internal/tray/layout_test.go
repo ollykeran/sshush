@@ -43,7 +43,7 @@ func TestMainLayoutFitsAtEverySize(t *testing.T) {
 			for id := range buttonGlyphs {
 				buttons = append(buttons, id)
 			}
-			buttons = append(buttons, idMainLock, idMainAgentToggle, idMainLoad, idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabSettings)
+			buttons = append(buttons, idMainLock, idMainAgentToggle, idMainLoad, idMainTabKeys, idMainTabVault, idMainTabActivity, idMainTabHosts, idMainTabConnections, idMainTabSettings)
 			for i, a := range buttons {
 				for _, b := range buttons[i+1:] {
 					// The pages share the body; only one is shown.
@@ -130,6 +130,8 @@ func pageOfControl(id uint16) int {
 		return 3
 	case hostsPage[id]:
 		return 4
+	case connectionsPage[id]:
+		return 5
 	}
 	return 0
 }
@@ -147,15 +149,15 @@ func viewOfControl(id uint16) int {
 }
 
 func isDropDown(id uint16) bool {
-	return id == idMainTheme || id == idAutoLockIdle || id == idSetType || id == idAskMode || id == idAppLock || id == idAppUnlock || id == idAppTerminal || id == idLogLevel || id == idMainProfile
+	return id == idMainTheme || id == idAutoLockIdle || id == idSetType || id == idAskMode || id == idAppLock || id == idAppUnlock || id == idAppTerminal || id == idAppMobaOpen || id == idLogLevel || id == idMainProfile
 }
 
-func TestFooterGivesWayToSelftest(t *testing.T) {
+func TestFooterGivesWayToInfo(t *testing.T) {
 	m := layoutMetrics{dpi: 96, natural: map[uint16]int{idMainVersion: 900}}
 	mw, mh := mainMinSize(m)
 	boxes := mainLayout(mw, mh, m)
-	if a, b := boxes[idMainSelftest], boxes[idMainVersion]; b.w > 0 && overlaps(a, b) {
-		t.Errorf("the version %+v runs into selftest %+v", b, a)
+	if a, b := boxes[idMainInfo], boxes[idMainVersion]; b.w > 0 && overlaps(a, b) {
+		t.Errorf("the version %+v runs into Info %+v", b, a)
 	}
 }
 
@@ -176,7 +178,7 @@ func TestVaultCardsStayNarrow(t *testing.T) {
 // window, between the tabs and the status line, and nothing on a page over
 // anything else on it.
 func TestCardPagesFitAtEverySize(t *testing.T) {
-	for _, page := range []map[uint16]bool{vaultPage, activityPage, hostsPage} {
+	for _, page := range []map[uint16]bool{vaultPage, activityPage, hostsPage, connectionsPage} {
 		for _, dpi := range []int{96, 144, 192} {
 			m := layoutMetrics{dpi: dpi}
 			mw, mh := mainMinSize(m)

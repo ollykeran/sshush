@@ -111,8 +111,48 @@ func TestRequestLabel_signedMessage(t *testing.T) {
 // No two controls of the main window have the same ID.
 func TestHostsIDsAreTheirOwn(t *testing.T) {
 	for id := range hostsPage {
+		if vaultPage[id] || settingsPage[id] || activityPage[id] || connectionsPage[id] {
+			t.Errorf("%d is another page's too", id)
+		}
+	}
+	for id := range connectionsPage {
 		if vaultPage[id] || settingsPage[id] || activityPage[id] {
 			t.Errorf("%d is another page's too", id)
+		}
+	}
+}
+
+func TestHostsRemoveQuestion(t *testing.T) {
+	key := hostKey(t)
+	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+	entries := knownhosts.Parse([]byte("a.example " + line + "\n" + xknownhosts.HashHostname("secret.example") + " " + line +
+		"\n@revoked b.example " + line + "\n@revoked c.example " + line + "\n"))
+	if q := hostsRemoveQuestion(entries[:1]); q != hostsQuestion(entries[0]) {
+		t.Error(q)
+	}
+	q := hostsRemoveQuestion(entries)
+	for _, want := range []string{"Remove these 4 entries", "a.example", "line 2, hashed", "b.example  @revoked", "2 of them mark keys as REVOKED", "known_hosts.old"} {
+		if !strings.Contains(q, want) {
+			t.Errorf("no %q in %q", want, q)
+		}
+	}
+	if strings.Contains(q, "|1|") {
+		t.Error(q)
+	}
+	if q := hostsRemoveQuestion(entries[1:3]); !strings.Contains(q, "One of them marks") {
+		t.Error(q)
+	}
+	for _, tc := range []struct {
+		asked, gone int
+		want        string
+	}{
+		{1, 1, "Removed a.example from known_hosts."}, {1, 0, "It was no longer in known_hosts."},
+		{4, 4, "Removed 4 entries from known_hosts."}, {4, 3, "Removed 3 entries from known_hosts; 1 was no longer there."},
+		{4, 2, "Removed 2 entries from known_hosts; 2 were no longer there."},
+		{2, 0, "They were no longer in known_hosts."},
+	} {
+		if got := hostsRemoved(entries[:tc.asked], tc.gone); got != tc.want {
+			t.Errorf("%d of %d: %q", tc.gone, tc.asked, got)
 		}
 	}
 }

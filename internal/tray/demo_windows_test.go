@@ -16,6 +16,8 @@ import (
 
 	"github.com/ollykeran/sshush/internal/agent"
 	"github.com/ollykeran/sshush/internal/doctor"
+	"github.com/ollykeran/sshush/internal/mobaxterm"
+	"github.com/ollykeran/sshush/internal/sshconfig"
 	"github.com/ollykeran/sshush/internal/vault"
 	"github.com/ollykeran/sshush/internal/vaultops"
 	"github.com/ollykeran/sshush/internal/version"
@@ -195,16 +197,29 @@ func (d *demo) run(t *testing.T, stdin, name string, args ...string) string {
 }
 
 func (d *demo) tray() *tray {
-	return &tray{env: d.venv, kick: make(chan struct{}, 1), recheck: make(chan struct{}, 1), redraw: make(chan struct{}, 1),
+	t := &tray{env: d.venv, kick: make(chan struct{}, 1), recheck: make(chan struct{}, 1), redraw: make(chan struct{}, 1),
 		flashes: make(chan struct{}, 1), connects: make(chan struct{}, 1), updates: make(chan struct{}, 1),
 		approvalKick: make(chan struct{}, 1)}
+	t.sources.Store(&demoSources)
+	return t
+}
+
+// demoSources is what the Connections page lists.
+var demoSources = connectSources{
+	Windows: []sshconfig.Alias{{Name: "bastion", HostName: "bastion.corp.example"}, {Name: "git", HostName: "git.corp.example"},
+		{Name: "build-01", HostName: "build-01.corp.example"}, {Name: "build-02", HostName: "build-02.corp.example"}},
+	WSL: []wslSource{{Distro: "Ubuntu", Socket: "/home/me/.ssh/sshush-windows.sock", Relay: true,
+		Hosts: []sshconfig.Alias{{Name: "devbox", HostName: "devbox.lan"}, {Name: "gpu", HostName: "10.0.0.40"}}},
+		{Distro: "Debian", Socket: "/home/me/.ssh/sshush-windows.sock", Stale: true, Hosts: []sshconfig.Alias{{Name: "pi", HostName: "pi.lan"}}}},
+	PuTTY: []string{"router"},
+	Moba:  []mobaxterm.Session{{Name: "nas", Folder: "Home", Host: "nas.home.example", Port: "2222", User: "admin"}},
 }
 
 // demoPages are the main window's pages, by the name of their pictures.
 var demoPages = []struct {
 	name string
 	tab  int
-}{{"keys", idMainTabKeys}, {"vault", idMainTabVault}, {"activity", idMainTabActivity}, {"known-hosts", idMainTabHosts}, {"settings", idMainTabSettings}}
+}{{"keys", idMainTabKeys}, {"vault", idMainTabVault}, {"activity", idMainTabActivity}, {"known-hosts", idMainTabHosts}, {"connections", idMainTabConnections}, {"settings", idMainTabSettings}}
 
 // openMain opens the main window, at its first size or at w by h, and returns
 // it with what closes it. A window restores the size the last one had, so each
@@ -273,6 +288,8 @@ func (d *demo) extra(t *testing.T, out string) {
 
 	d.keyStates(t, file)
 	d.categories(t, file)
+	d.hostsAdd(t, file)
+	d.activitySorted(t, file)
 
 	// The log panel, and the main window with it.
 	w, done = d.openMain(t, d.tray(), 0, 0)
@@ -337,6 +354,59 @@ func (d *demo) extra(t *testing.T, out string) {
 	for name, r := range demoRequests() {
 		d.ask(t, r, file("approval-"+name))
 	}
+}
+
+// hostsAdd pictures Known hosts sorted by host, from the last, and the dialog
+// that adds to it, empty and with an error.
+func (d *demo) hostsAdd(t *testing.T, file func(string) string) {
+	t.Helper()
+	w, done := d.openMain(t, d.tray(), 0, 0)
+	d.page(w, idMainTabHosts, 0)
+	for range 2 {
+		click := nmListView{hdr: nmHdr{idFrom: idHostsList, code: lvnColumnClick}}
+		w.send(w.hwnd, wmNotify, idHostsList, uintptr(unsafe.Pointer(&click)))
+	}
+	time.Sleep(300 * time.Millisecond)
+	shoot(t, w.hwnd, file("hosts-sorted"))
+	for _, row := range []int{0, 2, 3} {
+		sel := lvItem{stateMask: lvisSelected, state: lvisSelected}
+		procSendMessageW.Call(w.item(idHostsList), lvmSetItemState, uintptr(row), uintptr(unsafe.Pointer(&sel)))
+	}
+	w.send(w.hwnd, wmNextDlgCtl, w.item(idHostsList), 1)
+	time.Sleep(300 * time.Millisecond)
+	shoot(t, w.hwnd, file("hosts-selected"))
+	done()
+
+	for _, s := range []struct{ name, host, hostErr, lines, linesErr string }{
+		{name: "hosts-add"},
+		{name: "hosts-add-error", host: "build-03.corp.example", hostErr: "Could not ask build-03.corp.example for its keys: it refused the connection."},
+		{name: "hosts-add-lines", lines: "build-03.corp.example ssh-ed25519 AAAA\r\nnot a key", linesErr: "Line 1 is not a line of known_hosts."},
+	} {
+		hostsAddDialog.host, hostsAddDialog.hostErr, hostsAddDialog.lines, hostsAddDialog.linesErr = s.host, s.hostErr, s.lines, s.linesErr
+		u := onDesktop(t, func() { _, _ = runTemplate(0, hostsAddTemplate(), hostsAddDialogProc) })
+		dl := u.dialog()
+		time.Sleep(500 * time.Millisecond)
+		shoot(t, dl.hwnd, file(s.name))
+		dl.escape()
+		u.wait()
+	}
+	hostsAddDialog.host, hostsAddDialog.hostErr, hostsAddDialog.lines, hostsAddDialog.linesErr = "", "", "", ""
+}
+
+// activitySorted pictures Activity sorted by key, and filtered by letters of
+// a word that are not side by side.
+func (d *demo) activitySorted(t *testing.T, file func(string) string) {
+	t.Helper()
+	w, done := d.openMain(t, d.tray(), 0, 0)
+	d.page(w, idMainTabActivity, 0)
+	click := nmListView{hdr: nmHdr{idFrom: idActList, code: lvnColumnClick}, subItem: 3}
+	w.send(w.hwnd, wmNotify, idActList, uintptr(unsafe.Pointer(&click)))
+	time.Sleep(300 * time.Millisecond)
+	shoot(t, w.hwnd, file("activity-sorted"))
+	setText(w.item(idActFilter), "sgn gthb")
+	time.Sleep(300 * time.Millisecond)
+	shoot(t, w.hwnd, file("activity-filtered"))
+	done()
 }
 
 // keyStates pictures the details pane's views and states.
@@ -412,13 +482,13 @@ func (d *demo) categories(t *testing.T, file func(string) string) {
 		w, done := d.openMain(t, d.tray(), size.w, size.h)
 		w.click(idMainTabSettings)
 		time.Sleep(700 * time.Millisecond)
-		for i, name := range []string{"general", "agent", "keys", "wsl", "approval", "notifications", "connect"} {
+		for i, name := range []string{"general", "agent", "keys", "wsl", "approval", "notifications", "shortcuts", "connect"} {
 			onWindow(w, func() { activeMain.selectCategory(i); activeMain.updateButtons(); activeMain.categoryShown() })
 			time.Sleep(300 * time.Millisecond)
 			shoot(t, w.hwnd, file(size.name+"settings-"+name))
 		}
 		onWindow(w, func() {
-			activeMain.app.caption, activeMain.app.problem = idAppCommandCaption, "The command needs %h, where the host goes."
+			activeMain.app.caption, activeMain.app.problem = idAppCommandCaption, "The command needs %h, where the host goes, or %c, where the command goes."
 			activeMain.updateButtons()
 		})
 		shoot(t, w.hwnd, file(size.name+"settings-connect-error"))
