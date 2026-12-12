@@ -272,3 +272,21 @@ func TestSealed(t *testing.T) {
 		t.Error("sealed nothing")
 	}
 }
+
+// TestPlainSealerOwnsItsCopy: Seal frees what it is given, so the fallback
+// must not keep that same memory, even when it came from New.
+func TestPlainSealerOwnsItsCopy(t *testing.T) {
+	b := New(32)
+	copy(b, "a secret that has to outlive b")
+	want := string(b)
+	s := plain(b)
+	defer s.destroy()
+	if &s.(*plainSealer).b[0] == &b[0] {
+		t.Fatal("the fallback keeps its input, which Seal frees")
+	}
+	Free(b)
+	got := make([]byte, len(want))
+	if err := s.open(got); err != nil || string(got) != want {
+		t.Errorf("got %q, %v", got, err)
+	}
+}

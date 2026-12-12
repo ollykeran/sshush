@@ -81,7 +81,12 @@ const (
 // plainSealer is the fallback: the secret in memory from New.
 type plainSealer struct{ b []byte }
 
-func plain(b []byte) sealer { return &plainSealer{Move(b)} }
+// plain copies b, which stays the caller's to free: Seal frees it.
+func plain(b []byte) sealer {
+	own := New(len(b))
+	copy(own, b)
+	return &plainSealer{own}
+}
 
 func (p *plainSealer) open(buf []byte) error { copy(buf, p.b); return nil }
 func (p *plainSealer) destroy()              { Free(p.b) }

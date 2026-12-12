@@ -142,3 +142,30 @@ func TestSecretOpReplies(t *testing.T) {
 		t.Error("extension failure: want an error")
 	}
 }
+
+// lockKeeper keeps the passphrase it is locked with, as x/crypto's keyring does.
+type lockKeeper struct {
+	sshagent.ExtendedAgent
+	kept []byte
+}
+
+func (l *lockKeeper) Lock(passphrase []byte) error { l.kept = passphrase; return nil }
+
+// TestLockPassphraseOutlivesItsRequest: an agent that keeps the passphrase it
+// is locked with is not left holding the request's freed memory.
+func TestLockPassphraseOutlivesItsRequest(t *testing.T) {
+	keeper := &lockKeeper{ExtendedAgent: sshagent.NewKeyring().(sshagent.ExtendedAgent)}
+	near, far := net.Pipe()
+	defer near.Close()
+	go ServeClient(keeper, far, Client{Via: ViaPipe}, nil)
+	client := sshagent.NewClient(near)
+	if err := client.Lock([]byte("correct horse")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.List(); err != nil { // the lock request is freed by now
+		t.Fatal(err)
+	}
+	if string(keeper.kept) != "correct horse" {
+		t.Errorf("the agent was left with %q", keeper.kept)
+	}
+}

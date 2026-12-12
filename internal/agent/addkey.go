@@ -74,7 +74,8 @@ const (
 
 // lockSecretly answers a request, b, to lock or unlock the agent, as
 // ServeAgent would, and reports whether it was one: in securemem.Do, leaving
-// no copy of the passphrase. b is the caller's to free.
+// no copy of the passphrase, but for an agent that is no [KeyCopier], which may
+// keep what it is given. b is the caller's to free.
 func (c *skConn) lockSecretly(b []byte) (handled bool, err error) {
 	if len(b) == 0 || (b[0] != msgLock && b[0] != msgUnlock) {
 		return false, nil
@@ -83,6 +84,11 @@ func (c *skConn) lockSecretly(b []byte) (handled bool, err error) {
 	pass := r.string()
 	if !r.ok || len(r.b) != 0 {
 		return true, ErrBadRequest
+	}
+	if b[0] == msgLock && !copiesAddedKeys(c.agent.inner) {
+		// x/crypto's keyring keeps the slice itself to check Unlock's against,
+		// and b is freed after this.
+		pass = bytes.Clone(pass)
 	}
 	securemem.Do(func() {
 		if b[0] == msgLock {
